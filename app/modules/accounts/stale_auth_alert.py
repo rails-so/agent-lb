@@ -288,11 +288,12 @@ class StaleAuthAlertScheduler:
 
 def build_stale_auth_alert_scheduler() -> StaleAuthAlertScheduler:
     settings = get_settings()
+    is_mirror = bool(settings.federation_peer_url)
     return StaleAuthAlertScheduler(
         interval_seconds=settings.stale_auth_alert_interval_seconds,
         stale_threshold_seconds=settings.stale_auth_alert_threshold_hours * 3600,
         cooldown_seconds=settings.stale_auth_alert_cooldown_seconds,
         target=settings.stale_auth_alert_target.strip(),
         state_path=settings.stale_auth_alert_state_path,
-        enabled=settings.stale_auth_alert_enabled,
+        enabled=settings.stale_auth_alert_enabled and not is_mirror,
     )

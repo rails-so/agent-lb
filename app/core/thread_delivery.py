@@ -99,6 +99,7 @@ def on_agent_host(target: str, command: list[str]) -> list[str]:
 
 
 def send(target: str, message: str, timeout: int = 30, *, mode: str = "queue") -> subprocess.CompletedProcess:
+    _ = mode
     record = _record(target)
-    command = _on_agent_host(record, ["t3", "thread", "send", _thread_id(target, record), message, "--mode", mode])
+    command = _on_agent_host(record, ["t3", "thread", "send", _thread_id(target, record), message])
     return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
