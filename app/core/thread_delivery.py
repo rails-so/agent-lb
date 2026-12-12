@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
@@ -62,11 +64,33 @@ def thread_id(target: str) -> str:
     return _thread_id(target, _record(target))
 
 
+def _resolve_local_executable(executable: str) -> str:
+    if os.path.sep in executable or (os.path.altsep and os.path.altsep in executable):
+        return executable
+    found = shutil.which(executable)
+    if found:
+        return found
+    candidate = Path.home() / ".local/bin" / executable
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+    return executable
+
+
 def _on_agent_host(record: dict | None, command: list[str]) -> list[str]:
     host = _binding(record).get("host")
     local = "studio" if sys.platform == "darwin" else socket.gethostname().split(".")[0]
     if host and host != local:
-        return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, shlex.join(command)]
+        return [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            host,
+            f'PATH="$HOME/.local/bin:$PATH" {shlex.join(command)}',
+        ]
+    if command:
+        return [_resolve_local_executable(command[0]), *command[1:]]
     return command
 
 
