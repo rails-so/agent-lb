@@ -29,6 +29,8 @@ import type { AccountProvider, OAuthState } from "@/features/accounts/schemas";
 import { ProviderMark } from "@/lb/kit/provider-mark";
 import { providerMark, vendorName } from "@/lb/kit/provider-mark-helpers";
 import { OAUTH_PROVIDER_OPTIONS } from "@/features/accounts/components/oauth-provider-options";
+import { ManualCallbackInput } from "@/features/accounts/components/oauth-manual-callback";
+import { OauthCallbackDestination, OauthCallbackOptions } from "@/features/accounts/components/oauth-callback-options";
 import { formatCountdown } from "@/utils/formatters";
 import { copyToClipboard } from "@/utils/clipboard";
 
@@ -108,68 +110,6 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-type ManualCallbackInputProps = {
-  onSubmit: (callbackUrl: string) => Promise<void>;
-  disabled?: boolean;
-};
-
-function ManualCallbackInput(props: ManualCallbackInputProps) {
-  return (
-    <ManualCallbackInputBody
-      key={props.disabled ? "disabled" : "enabled"}
-      {...props}
-    />
-  );
-}
-
-function ManualCallbackInputBody({
-  onSubmit,
-  disabled = false,
-}: ManualCallbackInputProps) {
-  const [callbackUrl, setCallbackUrl] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = useCallback(async () => {
-    if (!callbackUrl.trim()) return;
-    setSubmitting(true);
-    try {
-      await onSubmit(callbackUrl.trim());
-      setCallbackUrl("");
-    } catch {
-      return;
-    } finally {
-      setSubmitting(false);
-    }
-  }, [callbackUrl, onSubmit]);
-
-  return (
-    <div className="space-y-1.5">
-      <p className="text-xs font-medium text-muted-foreground">
-        Paste callback URL or code
-      </p>
-      <div className="flex items-center gap-2">
-        <input
-          type="text"
-          value={callbackUrl}
-          onChange={(e) => setCallbackUrl(e.target.value)}
-          disabled={disabled}
-          placeholder="code...#state... or callback URL"
-          className="flex-1 rounded-lg border bg-muted/20 px-3 py-2 font-mono text-xs outline-none focus:ring-1 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
-        />
-        <Button
-          type="button"
-          size="sm"
-          className="h-8 cursor-pointer px-3 text-xs disabled:cursor-not-allowed"
-          disabled={disabled || !callbackUrl.trim() || submitting}
-          onClick={() => void handleSubmit()}
-        >
-          {submitting ? "Submitting..." : "Submit"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
 type OauthDialogProps = {
   open: boolean;
   state: OAuthState;
@@ -178,6 +118,7 @@ type OauthDialogProps = {
   onStart: (
     method?: "browser" | "device",
     provider?: AccountProvider,
+    callbackUrl?: string,
   ) => Promise<void>;
   onComplete: () => Promise<void>;
   onManualCallback: (callbackUrl: string) => Promise<void>;
@@ -200,11 +141,14 @@ export function OauthDialog({
     "browser",
   );
   const stage = getStage(state);
+  const [callbackUrl, setCallbackUrl] = useState<string>();
+  const [openedUrl, setOpenedUrl] = useState<string | null>(null);
   const activeProvider = stage === "intro" ? selectedProvider : state.provider;
   const completedRef = useRef(false);
   const browserRefreshInProgress =
     stage === "browser" && state.status === "starting";
   const deviceMethodDisabled = selectedProvider !== "openai";
+  const callbackSupported = selectedProvider === "openai" || selectedProvider === "gemini";
 
   useEffect(() => {
     if (stage === "success" && !completedRef.current) {
@@ -222,15 +166,27 @@ export function OauthDialog({
       onReset();
       setSelectedProvider(initialProvider);
       setSelectedMethod("browser");
+      setCallbackUrl(undefined);
+      setOpenedUrl(null);
     }
   };
 
   const handleStart = () => {
-    void onStart(selectedMethod, selectedProvider);
+    void onStart(
+      selectedMethod,
+      selectedProvider,
+      callbackSupported && selectedMethod === "browser"
+        ? callbackUrl?.trim() || undefined
+        : undefined,
+    );
   };
 
   const handleRefreshBrowserLink = () => {
-    void onStart("browser", activeProvider);
+    void onStart(
+      "browser",
+      activeProvider,
+      activeProvider === "openai" || activeProvider === "gemini" ? state.callbackUrl ?? undefined : undefined,
+    );
   };
 
   const handleChangeMethod = () => {
@@ -239,7 +195,7 @@ export function OauthDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent className="top-8 max-h-[calc(100dvh-4rem)] translate-y-0 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {stage === "success"
@@ -269,6 +225,7 @@ export function OauthDialog({
                     type="button"
                     onClick={() => {
                       setSelectedProvider(option.provider);
+                      setCallbackUrl(undefined);
                       if (!option.deviceEnabled) {
                         setSelectedMethod("browser");
                       }
@@ -327,6 +284,9 @@ export function OauthDialog({
                 Use a code on another device. Useful for headless environments.
               </p>
             </button>
+            {callbackSupported && selectedMethod === "browser" ? (
+              <OauthCallbackOptions provider={selectedProvider === "gemini" ? "gemini" : "openai"} value={callbackUrl} onChange={setCallbackUrl} />
+            ) : null}
           </div>
         ) : null}
 
@@ -377,13 +337,18 @@ export function OauthDialog({
                 used.
               </p>
             </div>
+            <OauthCallbackDestination url={state.callbackUrl} />
             <ManualCallbackInput
               onSubmit={onManualCallback}
               disabled={browserRefreshInProgress}
             />
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Waiting for authorization to complete...</span>
+              {openedUrl && openedUrl === state.authorizationUrl ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Waiting for authorization to complete...</span>
+                </>
+              ) : <span>Open the sign-in page to continue.</span>}
             </div>
           </div>
         ) : null}
@@ -493,6 +458,7 @@ export function OauthDialog({
                 >
                   <a
                     href={state.authorizationUrl}
+                    onClick={() => setOpenedUrl(state.authorizationUrl)}
                     target="_blank"
                     rel="noreferrer"
                   >

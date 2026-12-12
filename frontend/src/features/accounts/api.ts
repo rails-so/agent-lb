@@ -23,6 +23,7 @@ import {
   ManualOauthCallbackResponseSchema,
   OauthCompleteRequestSchema,
   OauthCompleteResponseSchema,
+  OauthConfigResponseSchema,
   OauthStartRequestSchema,
   OauthStartResponseSchema,
   OauthStatusResponseSchema,
@@ -161,6 +162,10 @@ export function deleteAccount(accountId: string, deleteHistory = false) {
     `${ACCOUNTS_BASE_PATH}/${encodeURIComponent(accountId)}${qs}`,
     AccountActionResponseSchema,
   );
+}
+
+export function getOauthConfig(provider: "openai" | "gemini" = "openai") {
+  return get(`${OAUTH_BASE_PATH}/config?provider=${provider}`, OauthConfigResponseSchema);
 }
 
 export function startOauth(payload: unknown) {

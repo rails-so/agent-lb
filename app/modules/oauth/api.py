@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import JSONResponse
@@ -16,6 +17,7 @@ from app.modules.oauth.schemas import (
     ManualCallbackResponse,
     OauthCompleteRequest,
     OauthCompleteResponse,
+    OauthConfigResponse,
     OauthStartRequest,
     OauthStartResponse,
     OauthStatusResponse,
@@ -39,6 +41,13 @@ def _require_oauth_owner() -> None:
             f"complete OAuth locally. Run OAuth against the owner instance instead: {peer_url}",
             code="oauth_owner_required",
         )
+
+
+@router.get("/config", response_model=OauthConfigResponse)
+async def oauth_config(provider: Literal["openai", "gemini"] = "openai") -> OauthConfigResponse:
+    settings = get_settings()
+    callback_url = settings.gemini_oauth_redirect_uri if provider == "gemini" else settings.oauth_redirect_uri
+    return OauthConfigResponse(callback_url=callback_url)
 
 
 @router.post("/start", response_model=OauthStartResponse)
