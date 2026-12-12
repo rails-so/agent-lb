@@ -11,24 +11,40 @@ import sys
 from pathlib import Path
 
 
+def _local_host() -> str:
+    return "studio" if sys.platform == "darwin" else socket.gethostname().split(".")[0]
+
+
+def _remote_record(host: str, agent: str) -> dict | None:
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
+        return None
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", agent):
+        return None
+    result = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
+         f"cat ~/.agent-rails/agents/{agent}/agent.json"],
+        capture_output=True, text=True, timeout=15,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    try:
+        parsed = json.loads(result.stdout)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _record(target: str) -> dict | None:
     path = Path.home() / ".agent-rails/agents" / ("factory" if target == "factory-office" else target) / "agent.json"
     record = json.loads(path.read_text()) if path.is_file() else None
     if target == "factory-office":
         binding = (record or {}).get("t3") or {}
-        office = binding.get("office")
-        if not office:
-            host = binding.get("host", "")
-            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
-                raise ValueError("factory has no valid main host for office lookup")
-            result = subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
-                 'PATH="$HOME/.local/bin:$PATH" t3 agent list --json'],
-                capture_output=True, text=True, timeout=15, check=True,
-            )
-            office = next((home.get("office") for home in json.loads(result.stdout)["homes"]
-                           if home.get("handle") == "factory"), None)
-        office = office or {}
+        host = binding.get("host", "")
+        if host and host != _local_host():
+            remote = _remote_record(host, "factory")
+            if isinstance(remote, dict) and isinstance(remote.get("t3"), dict):
+                binding = remote["t3"]
+        office = binding.get("office") or {}
         thread = office.get("thread_id") or office.get("threadId")
         if not thread or not office.get("host") or thread == binding.get("thread_id"):
             raise ValueError("factory has no valid office binding")
@@ -78,8 +94,7 @@ def _resolve_local_executable(executable: str) -> str:
 
 def _on_agent_host(record: dict | None, command: list[str]) -> list[str]:
     host = _binding(record).get("host")
-    local = "studio" if sys.platform == "darwin" else socket.gethostname().split(".")[0]
-    if host and host != local:
+    if host and host != _local_host():
         return [
             "ssh",
             "-o",
