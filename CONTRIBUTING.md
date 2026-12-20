@@ -65,6 +65,8 @@ Individual targets:
 
 ## Packaging
 
+See [Publishing Agent LB](docs/publishing.md) for dry runs, approval and release recovery.
+
 Run `make package` to produce the source distribution and wheel in `dist/`.
 The build creates the wheel from the source distribution and checks the bundled
 dashboard and configuration files. The install check uses a fresh Python 3.13

@@ -81,7 +81,8 @@ jobs:
           else:
               workflow_or_root = matches(
                   (),
-                  {".github/workflows/ci.yml", "Makefile", "check", "pyproject.toml", "uv.lock", "Dockerfile"},
+                  {".github/workflows/ci.yml", ".github/workflows/publish.yml",
+                   "Makefile", "check", "pyproject.toml", "uv.lock", "Dockerfile"},
               )
               python_changed = workflow_or_root or matches(
                   ("app/", "tests/", "scripts/", "alembic/", "migrations/"),
