@@ -6,13 +6,24 @@ Complete [one-time setup](#one-time-setup) before the first live run.
 
 ## Prepare the version
 
-1. In a PR, set the same unused version in `pyproject.toml`, `app/__init__.py`
-   and `frontend/package.json`. Run `uv lock`, review `uv.lock` and run `make package`.
-2. After merge, wait for the latest `ci.yml` push run on `main` for the release
-   commit to pass. Record its full 40-character lowercase SHA. The commit
-   must include the release tooling.
-3. Use the normalized wheel version for the workflow (`1.2.0-beta.3` becomes
-   `1.2.0b3`). The workflow checks the version and leaves the source unchanged.
+From a clean checkout, run the Nox session with the intended version.
+This example prepares the first PyPI release.
+
+```sh
+uvx nox -s bump -- 0.1.0
+```
+
+For later releases, replace `0.1.0` with `patch`, `minor`, `major` or an exact
+version. If Nox is installed, omit `uvx`. The session uses `bump-my-version`
+to update `pyproject.toml`, `app/__init__.py` and `frontend/package.json`,
+regenerates `uv.lock` and checks that the versions agree. It leaves the
+changes uncommitted and creates no tag.
+
+1. Save the printed `version=` value for the workflow. For example,
+   `0.2.0-rc.1` becomes `0.2.0rc1`.
+2. Review the four files, run `make package` and open a PR.
+3. After merge, wait for the latest `ci.yml` push run on `main` for the release
+   commit to pass. Record its full 40-character lowercase SHA.
 
 ## Dry run
 
