@@ -38,15 +38,18 @@ def version_plan(expected: str) -> dict[str, str]:
         raise SystemExit("Version mismatch between pyproject.toml, app/__init__.py and frontend/package.json")
     return {
         "version": expected,
-        "tag": f"agent-lb-v{expected}",
+        "tag": f"v{expected}",
         "prerelease": str(version.is_prerelease).lower(),
     }
 
 
-def check_legacy_tags(expected: str) -> None:
+def check_tags(expected: str) -> list[str]:
     from packaging.version import InvalidVersion, Version
 
     version = Version(expected)
+    candidates = [version]
+    if version.is_prerelease:
+        candidates.append(Version(version.base_version))
     tags = subprocess.run(
         ["git", "for-each-ref", "--format=%(refname:strip=2)", "refs/tags/v*"],
         check=True,
@@ -58,14 +61,9 @@ def check_legacy_tags(expected: str) -> None:
             tagged_version = Version(tag[1:])
         except InvalidVersion:
             continue
-        if tagged_version != version:
-            continue
-        metadata = subprocess.run(
-            ["git", "show", f"refs/tags/{tag}:pyproject.toml"], check=True, capture_output=True, text=True
-        ).stdout
-        name = tomllib.loads(metadata)["project"]["name"]
-        if name != "codex-lb":
-            raise SystemExit(f"Existing release {tag} for {name}. Prepare a new version.")
+        if tagged_version in candidates:
+            raise SystemExit(f"Existing tag {tag} conflicts with version {expected}. Prepare a new version.")
+    return [str(candidate) for candidate in candidates]
 
 
 def digest(path: Path) -> str:
@@ -97,14 +95,14 @@ def manifest(version: str) -> dict[str, str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("plan", "check-legacy-tags", "manifest", "verify"))
+    parser.add_argument("command", choices=("plan", "check-tags", "manifest", "verify"))
     parser.add_argument("version")
     args = parser.parse_args()
     if args.command == "plan":
         for name, value in version_plan(args.version).items():
             print(f"{name}={value}")
-    elif args.command == "check-legacy-tags":
-        check_legacy_tags(args.version)
+    elif args.command == "check-tags":
+        print(*check_tags(args.version), sep="\n")
     elif args.command == "manifest":
         print(json.dumps(manifest(args.version), sort_keys=True))
     else:

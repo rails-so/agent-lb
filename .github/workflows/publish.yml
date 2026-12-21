@@ -70,28 +70,24 @@ jobs:
         run: |
           uv lock --check
           uv run --no-project --with packaging==26.2 python scripts/release.py plan "$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Check PyPI availability
+      - name: Check release tags and PyPI availability
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          status=$(curl -sS --retry 2 --max-time 20 -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/agent-lb/$VERSION/json")
-          if [[ "$status" != 404 ]]; then
-            echo "::error::Expected an unused PyPI version (404), got HTTP $status"
-            exit 1
-          fi
+          versions=$(uv run --no-project --with packaging==26.2 python scripts/release.py check-tags "$VERSION")
+          while IFS= read -r candidate; do
+            status=$(curl -sS --retry 2 --max-time 20 -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/agent-lb/${candidate:?}/json")
+            if [[ "$status" != 404 ]]; then
+              echo "::error::Expected an unused PyPI version for agent-lb $candidate (404), got HTTP $status"
+              exit 1
+            fi
+          done <<< "$versions"
       - name: Check release prerequisites
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ steps.source.outputs.commit }}
-          TAG: ${{ steps.plan.outputs.tag }}
-          VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            echo "::error::Existing tag $TAG. Prepare a new version."
-            exit 1
-          fi
-          uv run --no-project --with packaging==26.2 python scripts/release.py check-legacy-tags "$VERSION"
           environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi-publish")
           jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length > 0)) and .deployment_branch_policy.protected_branches == false and .deployment_branch_policy.custom_branch_policies == true' <<< "$environment" >/dev/null ||
             { echo "::error::Configure required reviewers and custom branch policies on pypi-publish"; exit 1; }

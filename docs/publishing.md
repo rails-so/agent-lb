@@ -19,8 +19,9 @@ to update `pyproject.toml`, `app/__init__.py` and `frontend/package.json`,
 regenerates `uv.lock` and checks that the versions agree. It leaves the
 changes uncommitted and creates no tag.
 
-1. Save the printed `version=` value for the workflow. For example,
-   `0.2.0-rc.1` becomes `0.2.0rc1`.
+1. Save the printed `version=` value for the workflow. GitHub tags use `v`
+   plus that normalized Python version, such as `v0.1.0`, `v0.7.0b1` or
+   `v0.7.0rc1` (from `0.7.0-rc.1`).
 2. Review the four files, run `make package` and open a PR.
 3. After merge, wait for the latest `ci.yml` push run on `main` for the release
    commit to pass. Record its full 40-character lowercase SHA.
@@ -38,9 +39,13 @@ gh workflow run publish.yml -R rails-so/agent-lb --ref main \
   -f version="${VERSION:?}" -f commit="${COMMIT:?}" -f publish=false
 ```
 
+Both dry runs and live runs stop before building if the version already exists
+on PyPI or has an equivalent Git tag, including inherited Codex LB tags.
+For a prerelease such as `0.7.0rc1`, both `0.7.0rc1` and `0.7.0` must be free.
+
 Check that `prepare` passed and `publish` and `release` were skipped. The dry run
-checks PyPI availability, builds and tests the package, and runs strict Twine
-checks. It skips the live environment, tag and CI checks.
+builds and tests the package and runs strict Twine checks. It skips the live
+environment and CI checks.
 
 Report the run URL plus the version, commit and both SHA-256 hashes in the summary.
 The wheel and source archive are in `distributions-<attempt>` for seven days.
@@ -59,7 +64,7 @@ The wheel and source archive are in `distributions-<attempt>` for seven days.
    Trusted Publishing without rebuilding.
 4. Confirm `release` passed. It verifies the PyPI filenames and hashes before
    creating the GitHub release at the selected commit. Report the PyPI and
-   GitHub release URLs. Expect tag `agent-lb-v<VERSION>` and the **Pre-release**
+   GitHub release URLs. Expect tag `v<VERSION>` and the **Pre-release**
    label for Python prereleases.
 
 ### Approve from the CLI
