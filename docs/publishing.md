@@ -1,52 +1,92 @@
 # Publishing Agent LB
 
-Use [Publish to PyPI](../.github/workflows/publish.yml) for manual dry runs
-and releases. Merges, tags and GitHub releases do not trigger an upload.
+Use [Publish to PyPI](../.github/workflows/publish.yml) in `rails-so/agent-lb`.
+Only a manual run can publish. Merges and tags never trigger an upload.
+Complete [one-time setup](#one-time-setup) before the first live run.
 
-## One-time setup
+## Prepare the version
 
-1. A repository administrator creates the `pypi-publish` GitHub environment,
-   adds a custom deployment branch policy with only the `main` branch, and adds
-   required reviewers.
-   Choose whether to allow the person starting the run to approve it.
-2. The PyPI owner configures a [pending Trusted Publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
-   for project `agent-lb`, owner `rails-so`, repository `agent-lb`, workflow
-   `publish.yml`, environment `pypi-publish`. Use the project's publishing
-   settings for an existing project. No PyPI token is needed. A pending
-   publisher does not reserve the name.
-3. After the first successful upload, invite the agreed co-owners through
-   the project's PyPI collaborator settings.
+1. In a PR, set the same unused version in `pyproject.toml`, `app/__init__.py`
+   and `frontend/package.json`. Run `uv lock`, review `uv.lock` and run `make package`.
+2. After merge, wait for the latest `ci.yml` push run on `main` for the release
+   commit to pass. Record its full 40-character lowercase SHA. The commit
+   must include the release tooling.
+3. Use the normalized wheel version for the workflow (`1.2.0-beta.3` becomes
+   `1.2.0b3`). The workflow checks the version and leaves the source unchanged.
 
-## Prepare and review
+## Dry run
 
-1. Agree on a fresh version. Update `pyproject.toml`, `app/__init__.py`
-   and `frontend/package.json` together in a PR. Run `uv lock`, review
-   `uv.lock` and run `make package`. Use the normalized Python version from
-   the wheel metadata for the workflow input. For example, `1.2.0-beta.3`
-   becomes `1.2.0b3`.
-2. After merge, wait for the latest successful `ci.yml` push run on `main` for
-   the selected commit. Open
-   **Actions → Publish to PyPI → Run workflow** on `main`. Enter the version
-   and leave `publish` unchecked. By default the run selects the dispatch
-   commit. To select an earlier commit, supply its full 40-character SHA.
-   The commit must be on the selected branch and include the release tooling.
-3. Review the commit, wheel, source distribution and SHA-256 hashes in
-   the run summary and artifacts. A dry run checks PyPI availability, builds
-   and tests the package, and runs strict Twine checks. It skips the live
-   environment, tag and CI checks. Artifacts expire after seven days.
+Open [Actions](https://github.com/rails-so/agent-lb/actions) → **Publish to PyPI**
+→ **Run workflow**. Select `main`, enter the version and commit SHA, and leave
+`publish` unchecked. A blank commit selects the branch tip at dispatch.
+
+Or set `VERSION` and `COMMIT` to the values above and run this command.
+
+```sh
+gh workflow run publish.yml -R rails-so/agent-lb --ref main \
+  -f version="${VERSION:?}" -f commit="${COMMIT:?}" -f publish=false
+```
+
+Check that `prepare` passed and `publish` and `release` were skipped. The dry run
+checks PyPI availability, builds and tests the package, and runs strict Twine
+checks. It skips the live environment, tag and CI checks.
+
+Report the run URL plus the version, commit and both SHA-256 hashes in the summary.
+The wheel and source archive are in `distributions-<attempt>` for seven days.
+**Stop here unless a live release was explicitly requested.**
 
 ## Publish
 
-Repeat the dispatch on `main` with the reviewed commit SHA and version,
-this time checking `publish`. The live run builds its own artifacts. Review
-**that run's** summary and files before approving the environment. The
-upload job checks the retained files against the manifest and uses PyPI
-Trusted Publishing. It cannot rebuild the package.
+1. Repeat the run on `main` with the reviewed version and exact commit SHA.
+   Check **Request approval to publish to PyPI and GitHub** or change the CLI
+   flag to `-f publish=true`.
+2. The live run builds fresh files. Give the required reviewer the live run URL,
+   commit, filenames and SHA-256 hashes from **this run**.
+3. The reviewer can [approve from the CLI](#approve-from-the-cli) or select
+   **Review deployments → pypi-publish → Approve and deploy**.
+   The upload job checks the hashes and uploads those files to PyPI via
+   Trusted Publishing without rebuilding.
+4. Confirm `release` passed. It verifies the PyPI filenames and hashes before
+   creating the GitHub release at the selected commit. Report the PyPI and
+   GitHub release URLs. Expect tag `agent-lb-v<VERSION>` and the **Pre-release**
+   label for Python prereleases.
 
-The final job verifies both filenames and hashes against PyPI before
-creating the GitHub release at the selected commit. The tag format is
-`agent-lb-v<VERSION>` to keep releases separate from inherited Codex LB
-tags. Python prereleases are marked as prereleases on GitHub.
+### Approve from the CLI
+
+Set `RUN_ID` to the number after `/actions/runs/` in the **live** run URL.
+As a required reviewer, confirm `Agent LB <VERSION> (publish)`, branch `main`
+and a successful `prepare` job.
+
+```sh
+repo=rails-so/agent-lb
+gh run view "${RUN_ID:?}" -R "$repo" --json displayTitle,headBranch,attempt,jobs,url
+```
+
+Set `ATTEMPT` to the displayed attempt number and `JOB_ID` to the `prepare`
+job's `databaseId`. Verify `COMMIT` in the job log against the reviewed SHA.
+The branch tip can differ. Check both filenames and hashes against the live run.
+
+```sh
+gh api "repos/$repo/actions/jobs/${JOB_ID:?}/logs" | grep 'COMMIT:'
+dir=$(mktemp -d) &&
+  gh run download "$RUN_ID" -R "$repo" -n "distributions-${ATTEMPT:?}" -D "$dir" &&
+  shasum -a 256 "$dir"/*.whl "$dir"/*.tar.gz
+```
+
+Stop on missing evidence or a mismatch. Only after review,
+[approve the pending deployment](https://docs.github.com/en/rest/actions/workflow-runs#review-pending-deployments-for-a-workflow-run).
+If the attempt changed, review the new files first.
+
+```sh
+run="repos/rails-so/agent-lb/actions/runs/${RUN_ID:?}"
+test "$(gh api "$run" --jq .run_attempt)" = "${ATTEMPT:?}" &&
+  env_id=$(gh api "$run/pending_deployments" --jq '
+    .[] | select(.environment.name == "pypi-publish" and .current_user_can_approve == true)
+    | .environment.id') &&
+  gh api "$run/pending_deployments" -X POST \
+    -F "environment_ids[]=${env_id:?No eligible deployment}" \
+    -f state=approved -f comment="Reviewed the release commit and distributions"
+```
 
 ## Recover a failed run
 
@@ -63,3 +103,17 @@ tags. Python prereleases are marked as prereleases on GitHub.
   already created the release, confirm its tag points at the reviewed
   commit. If the upload job failed despite both files matching, finish
   the GitHub release manually at that commit without uploading again.
+
+## One-time setup
+
+1. A repository administrator creates the `pypi-publish` GitHub environment,
+   adds a custom deployment branch policy with only the `main` branch, and adds
+   required reviewers.
+   Choose whether to allow the person starting the run to approve it.
+2. The PyPI owner configures a [pending Trusted Publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
+   for project `agent-lb`, owner `rails-so`, repository `agent-lb`, workflow
+   `publish.yml`, environment `pypi-publish`. Use the project's publishing
+   settings for an existing project. No PyPI token is needed. A pending
+   publisher does not reserve the name.
+3. After the first successful upload, invite the agreed co-owners through
+   the project's PyPI collaborator settings.

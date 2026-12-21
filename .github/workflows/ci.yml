@@ -66,8 +66,10 @@ jobs:
               else:
                   base = ""
 
-          changed = git("diff", "--name-only", base, "HEAD").splitlines() if base else []
-          changed = [p for p in changed if p]
+          changed = []
+          if base:
+              paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
+              changed = [os.fsdecode(path) for path in paths.split(b"\0") if path]
 
           def matches(prefixes: tuple[str, ...], exact: set[str] = set()) -> bool:
               return any(p in exact or p.startswith(prefixes) for p in changed)
