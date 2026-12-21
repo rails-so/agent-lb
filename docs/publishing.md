@@ -6,7 +6,8 @@ and releases. Merges, tags and GitHub releases do not trigger an upload.
 ## One-time setup
 
 1. A repository administrator creates the `pypi-publish` GitHub environment,
-   limits deployments to the `main` branch and adds required reviewers.
+   adds a custom deployment branch policy with only the `main` branch, and adds
+   required reviewers.
    Choose whether to allow the person starting the run to approve it.
 2. The PyPI owner configures a [pending Trusted Publisher](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/)
    for project `agent-lb`, owner `rails-so`, repository `agent-lb`, workflow
@@ -23,7 +24,8 @@ and releases. Merges, tags and GitHub releases do not trigger an upload.
    `uv.lock` and run `make package`. Use the normalized Python version from
    the wheel metadata for the workflow input. For example, `1.2.0-beta.3`
    becomes `1.2.0b3`.
-2. After merge, wait for **CI passed** on the selected commit. Open
+2. After merge, wait for the latest successful `ci.yml` push run on `main` for
+   the selected commit. Open
    **Actions → Publish to PyPI → Run workflow** on `main`. Enter the version
    and leave `publish` unchecked. By default the run selects the dispatch
    commit. To select an earlier commit, supply its full 40-character SHA.

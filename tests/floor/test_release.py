@@ -41,12 +41,27 @@ def test_release_plan_checks_source_versions(tmp_path, source, normalized, prere
     assert dict(line.split("=", 1) for line in result.stdout.splitlines()) == {
         "version": normalized,
         "tag": f"agent-lb-v{normalized}",
-        "legacy_tag": f"v{source}",
         "prerelease": prerelease,
     }
     assert invoke(tmp_path, "plan", "0.0.1").returncode != 0
     frontend.write_text('{"version": "0.0.2"}')
     assert invoke(tmp_path, "plan", normalized).returncode != 0
+
+
+@pytest.mark.parametrize(("name", "allowed"), [("agent-lb", False), ("codex-lb", True)])
+def test_release_plan_checks_normalized_legacy_tags(tmp_path, name, allowed):
+    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "{name}"\nversion = "1.20.0-beta.3"\n')
+    subprocess.run(["git", "init", "--quiet"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "commit.gpgsign", "false"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "tag.gpgSign", "false"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Release Test"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.email", "release@example.test"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "pyproject.toml"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "--quiet", "-m", "fixture"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "tag", "v1.20.0-beta.3"], cwd=tmp_path, check=True)
+
+    result = invoke(tmp_path, "check-legacy-tags", "1.20.0b3")
+    assert (result.returncode == 0) is allowed, result.stderr
 
 
 def test_release_manifest_checks_distribution_contents_and_publication(tmp_path):

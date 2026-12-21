@@ -32,5 +32,7 @@ def verify_install(wheel: Path, root: Path) -> None:
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: verify-wheel-install.py WHEEL")
     with tempfile.TemporaryDirectory(prefix="agent-lb-install-") as directory:
         verify_install(Path(sys.argv[1]).resolve(strict=True), Path(directory))

@@ -18,7 +18,6 @@ on:
 
 permissions:
   actions: read
-  checks: read
   contents: read
 
 concurrency:
@@ -86,26 +85,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ steps.source.outputs.commit }}
           TAG: ${{ steps.plan.outputs.tag }}
-          LEGACY_TAG: ${{ steps.plan.outputs.legacy_tag }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
           if git show-ref --verify --quiet "refs/tags/$TAG"; then
             echo "::error::Existing tag $TAG. Prepare a new version."
             exit 1
           fi
-          if git show-ref --verify --quiet "refs/tags/$LEGACY_TAG"; then
-            old_name=$(git show "refs/tags/$LEGACY_TAG:pyproject.toml" |
-              python -c 'import sys, tomllib; print(tomllib.load(sys.stdin.buffer)["project"]["name"])')
-            if [[ "$old_name" != codex-lb ]]; then
-              echo "::error::Existing release $LEGACY_TAG for $old_name. Prepare a new version."
-              exit 1
-            fi
-          fi
-          gh api "repos/$GITHUB_REPOSITORY/environments/pypi-publish" |
-            jq -e 'any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length > 0))' ||
-            { echo "::error::Configure required reviewers on pypi-publish"; exit 1; }
-          gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/check-runs?check_name=CI%20passed" |
-            jq -e '[.check_runs[] | select(.app.slug == "github-actions")] | max_by(.id).conclusion == "success"' ||
-            { echo "::error::CI passed is required on $COMMIT"; exit 1; }
+          uv run --no-project --with packaging==26.2 python scripts/release.py check-legacy-tags "$VERSION"
+          environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi-publish")
+          jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length > 0)) and .deployment_branch_policy.protected_branches == false and .deployment_branch_policy.custom_branch_policies == true' <<< "$environment" >/dev/null ||
+            { echo "::error::Configure required reviewers and custom branch policies on pypi-publish"; exit 1; }
+          branch_policies=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi-publish/deployment-branch-policies")
+          jq -e '.branch_policies | length == 1 and .[0].name == "main" and .[0].type == "branch"' <<< "$branch_policies" >/dev/null ||
+            { echo "::error::Restrict pypi-publish to the main branch only"; exit 1; }
+          runs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&branch=main&event=push&per_page=100")
+          jq -e --arg commit "$COMMIT" '[.[] | .workflow_runs[] | select(.event == "push" and .head_branch == "main" and .head_sha == $commit)] | max_by(.id) | .status == "completed" and .conclusion == "success"' <<< "$runs" >/dev/null ||
+            { echo "::error::A successful latest main push CI run is required on $COMMIT"; exit 1; }
       - name: Build and test distributions
         run: |
           make package
@@ -190,10 +185,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
-          remote=$(git ls-remote --tags origin "refs/tags/$TAG")
-          if [[ -n "$remote" && "${remote%%$'\t'*}" != "$COMMIT" ]]; then
-            echo "::error::Conflicting tag $TAG"
-            exit 1
+          tag_ref=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref) | .ref')
+          if [[ "$tag_ref" == "refs/tags/$TAG" ]]; then
+            existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+            if [[ "$existing_commit" != "$COMMIT" ]]; then
+              echo "::error::Conflicting tag $TAG"
+              exit 1
+            fi
           fi
           gh release create "$TAG" --target "$COMMIT" --title "Agent LB $VERSION" \
             --prerelease="$PRERELEASE" --notes "https://pypi.org/project/agent-lb/$VERSION/"

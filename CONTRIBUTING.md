@@ -69,14 +69,15 @@ See [Publishing Agent LB](docs/publishing.md) for dry runs, approval and release
 
 Run `make package` to produce the source distribution and wheel in `dist/`.
 The build creates the wheel from the source distribution and checks the bundled
-dashboard and configuration files. The install check uses a fresh Python 3.13
-environment outside the checkout. It resolves dependencies from the wheel
-metadata without the development environment or lockfile, so it needs access
-to a package index or a populated uv cache.
+dashboard and configuration files in the wheel archive. The install check uses a
+fresh Python 3.13 environment outside the checkout. It resolves dependencies
+from the wheel metadata without the development environment or lockfile, so it
+needs access to a package index or a populated uv cache.
 
 The check runs `agent-lb --help`, upgrades and checks a temporary SQLite
-database with `agent-lb-db`, and uses `agent-lb-startup` to verify HTTP
-readiness on a temporary loopback port. It needs no provider accounts.
+database with `agent-lb-db`, and uses `agent-lb-startup` to check readiness
+through HTTP on a temporary loopback service. It does not fetch `/` or exercise
+the dashboard UI. It needs no provider accounts.
 
 ## Linux vs. macOS Scope
 
