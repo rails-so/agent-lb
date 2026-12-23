@@ -26,6 +26,8 @@ pytestmark = pytest.mark.unit
             4_000 + 2_000 + 16_000 + 600,
         ),
         ("claude-opus-5-5", {"cached_input_tokens": 3_000}, 4_000 + 2_000 + 600),
+        ("claude-opus-5-6[1m]", {"cached_input_tokens": 3_000}, 4_000 + 2_000 + 600),
+        ("claude-sonnet-5-6", {"cached_input_tokens": 3_000}, 2_000 + 1_000 + 300),
         ("claude-haiku-4-5-20251001", {}, 1_000 + 500),
         (
             "claude-opus-5-5",
