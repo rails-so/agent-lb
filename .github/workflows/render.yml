@@ -1,0 +1,39 @@
+name: Render (scratch)
+on:
+  push:
+    branches: [scratch/render-account-groups]
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: mkdir -p out && (nohup python3 -I .render/mock.py >/dev/null 2>&1 &) && sleep 2 && curl -fsS http://127.0.0.1:2455/api/accounts | head -c 200
+      - run: make -C clients/macos-menubar bundle
+      - name: Snapshots
+        run: |
+          B=clients/macos-menubar/AgentLB.app/Contents/MacOS/AgentLB
+          for s in anthropic all openai; do
+            $B --snapshot out/$s-collapsed.png --scope $s
+            $B --snapshot out/$s-open.png --scope $s --disconnected
+          done
+          $B --snapshot out/anthropic-collapsed-dark.png --scope anthropic --dark
+          $B --snapshot out/anthropic-open-dark.png --scope anthropic --dark --disconnected
+      - name: Live click-through
+        continue-on-error: true
+        run: |
+          defaults write so.rails.agent-lb.menubar providerScope anthropic
+          open clients/macos-menubar/AgentLB.app
+          sleep 8
+          osascript .render/click.applescript
+          defaults read so.rails.agent-lb.menubar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: render
+          path: out
+          retention-days: 3
