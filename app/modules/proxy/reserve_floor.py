@@ -78,10 +78,12 @@ def agent_eligibility(eligibility: AnthropicQuotaEligibility) -> AnthropicQuotaE
     }
     if not blocks:
         return eligibility
-    resets = [reset for reset in (eligibility.next_reset_at, *blocks.values()) if reset is not None]
+    remaining = [account_id for account_id in eligibility.account_ids if account_id not in blocks]
+    floor_resets = () if remaining else blocks.values()
+    resets = [reset for reset in (eligibility.next_reset_at, *floor_resets) if reset is not None]
     return replace(
         eligibility,
-        account_ids=[account_id for account_id in eligibility.account_ids if account_id not in blocks],
+        account_ids=remaining,
         preferred_account_ids=tuple(
             account_id for account_id in eligibility.preferred_account_ids if account_id not in blocks
         ),

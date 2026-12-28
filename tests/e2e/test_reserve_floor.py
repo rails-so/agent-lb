@@ -254,6 +254,26 @@ def test_short_window_stale_reading_and_fable_share_hold_the_floor(balancer):
 
 
 @pytest.mark.e2e
+def test_a_briefly_full_regular_account_does_not_report_the_floor_reset(balancer):
+    balancer.read(REGULAR, 10)
+    balancer.read(RESERVE, 85)
+    holder = threading.Thread(target=balancer.ask, args=(AGENT,), kwargs={"text": "hold this"})
+    holder.start()
+    for _ in range(100):
+        if _Upstream.served:
+            break
+        time.sleep(0.1)
+    assert _Upstream.served == [REGULAR]
+    response, served = balancer.ask(AGENT)
+    assert served is None and response.status_code in {429, 503}, response.text
+    assert int(response.headers.get("retry-after", "0")) < 3600
+    assert balancer.ask(PROJECTS)[1] == RESERVE
+    _Upstream.release.set()
+    holder.join(timeout=20)
+    assert balancer.ask(AGENT)[1] == REGULAR
+
+
+@pytest.mark.e2e
 @pytest.mark.parametrize("useragent", [AGENT, PROJECTS])
 def test_reserve_keeps_serving_while_the_regular_account_cannot(balancer, useragent):
     balancer.read(REGULAR, 10)
