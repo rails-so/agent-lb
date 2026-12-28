@@ -15,14 +15,16 @@ struct AccountGroups: Equatable, Sendable {
   }
 
   func disconnectedSummary(now: Date) -> String {
-    let labels = disconnected.map {
-      $0.presentation.label(now: now, activeText: nil) { _ in "" } ?? "inactive"
+    var counts: [String: Int] = [:]
+    for item in disconnected {
+      let label = item.presentation.label(now: now, activeText: nil) { _ in "" } ?? "inactive"
+      counts[label, default: 0] += 1
     }
-    return Dictionary(grouping: labels) { $0 }
-      .map { (label: $0.key, count: $0.value.count) }
-      .sorted { $0.count != $1.count ? $0.count > $1.count : $0.label < $1.label }
-      .map { "\($0.count) \($0.label)" }
-      .joined(separator: " · ")
+    let ordered = counts.sorted { lhs, rhs in
+      lhs.value == rhs.value ? lhs.key < rhs.key : lhs.value > rhs.value
+    }
+    let parts: [String] = ordered.map { entry in "\(entry.value) \(entry.key)" }
+    return parts.joined(separator: " · ")
   }
 }
 
