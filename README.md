@@ -179,7 +179,8 @@ A native macOS 26 menu bar companion (`clients/macos-menubar/`) puts the
 dashboard's vitals one click away: a status-bar ring gauge that drains with
 the pool's 5-hour window, a compact pool strip with 5-hour / weekly gauges and
 burn pace, a provider scope control that filters every stat like the
-dashboard, a one-line-per-account list with status/sort/search filtering and
+dashboard, a one-line-per-account list that folds accounts that are not
+connected into a single row, with status/sort/search filtering and
 pause/reactivate, a collapsible recent-request ticker, and
 service start/restart/stop via launchd.
 
