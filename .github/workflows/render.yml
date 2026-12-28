@@ -12,10 +12,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - run: mkdir -p out && (nohup python3 -I .render/mock.py >/dev/null 2>&1 &) && sleep 2 && curl -fsS http://127.0.0.1:2455/api/accounts | head -c 200
       - run: make -C clients/macos-menubar bundle
-      - name: Snapshots
+      - name: Snapshots and click-through
         run: |
+          mkdir -p out
+          python3 -I .render/mock.py > mock.log 2>&1 &
+          sleep 2
+          for p in health api/accounts api/usage/summary api/pools; do curl -sS -o /dev/null -w "$p %{http_code}\n" http://127.0.0.1:2455/$p || true; done
           B=clients/macos-menubar/AgentLB.app/Contents/MacOS/AgentLB
           for s in anthropic all openai; do
             $B --snapshot out/$s-collapsed.png --scope $s
@@ -23,17 +26,15 @@ jobs:
           done
           $B --snapshot out/anthropic-collapsed-dark.png --scope anthropic --dark
           $B --snapshot out/anthropic-open-dark.png --scope anthropic --dark --disconnected
-      - name: Live click-through
-        continue-on-error: true
-        run: |
           defaults write so.rails.agent-lb.menubar providerScope anthropic
           open clients/macos-menubar/AgentLB.app
           sleep 8
-          osascript .render/click.applescript
-          defaults read so.rails.agent-lb.menubar
-      - uses: actions/upload-artifact@v4
+          osascript .render/click.applescript || true
+          defaults read so.rails.agent-lb.menubar || true
+          cat mock.log
+          kill %1 || true
+      - name: Print images
         if: always()
-        with:
-          name: render
-          path: out
-          retention-days: 3
+        run: |
+          for f in out/live-*.png; do sips -Z 1600 "$f" >/dev/null; done
+          for f in out/*.png; do echo "IMG-BEGIN $(basename $f)"; base64 -b 4000 -i "$f"; echo "IMG-END"; done
