@@ -10,6 +10,6 @@ The follower state records elapsed milliseconds for the latest tick in `stage_ms
 
 ## Running answers
 
-On a stop the service refuses new connections, lets every running answer finish and closes a WebSocket once its last answer is done. `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` is the ceiling in seconds, 75 by default. Set the unit's `TimeoutStopSec` at least 120 seconds higher. For a 45 minute ceiling use 2700 and 2820, and set the follower unit's `TimeoutStartSec` to 7200. The standby takes its stop time from the primary unit. If an update reaches the ceiling, the follower raises an alert.
+On a stop the service refuses new connections, lets every running answer finish and closes a WebSocket once its last answer is done. `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` is the ceiling in seconds, 75 by default. Set the unit's `TimeoutStopSec` at least 120 seconds higher. For a 45 minute ceiling use 2700 and 2820, and set the follower unit's `TimeoutStartSec` to 7200. The standby takes its stop time from the primary unit. If an update reaches the ceiling, the follower raises an alert. Without a working standby it does not restart while answers are running.
 
-A host with a front keeps serving on the standby while the old process finishes. A host without one restarts only when no answer is running. Until then the status command shows `held (answers running)`.
+A host with a front keeps serving on the standby while the old process finishes. The front itself is never restarted by an update: if its script changed, the follower alerts and `scripts/front-hot-swap.mjs` swaps it in place. A host without a front restarts only when no answer is running. Until then the status command shows `held (answers running)`.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import os
 import signal
@@ -138,7 +139,7 @@ async def test_stopping_finishes_running_answers_and_takes_no_new_ones(balancer)
         assert await anext(lines) == "event: message_start"
         await busy.send(turn)
         assert json.loads(await busy.recv())["type"] == "response.created"
-        assert systemd_handoff.answers_running(port) == 3
+        assert systemd_handoff.answers_running(port) == 1
 
         process.send_signal(signal.SIGTERM)
         with pytest.raises(ConnectionClosed):
@@ -165,7 +166,30 @@ async def test_stopping_finishes_running_answers_and_takes_no_new_ones(balancer)
 def test_stop_time_follows_the_unit():
     assert systemd_handoff.parse_span("47min") == 2820
     assert systemd_handoff.parse_span("1h 1min 30s") == 3690
-    assert systemd_handoff.parse_span("infinity") == 0
+    assert systemd_handoff.parse_span("1d 2h") == 93600
+
+
+async def test_a_request_still_being_sent_at_the_stop_is_answered(balancer):
+    upstream, _, port, process = balancer
+    upstream.finish.set()
+    ask = {"model": "claude-opus-5-5", "max_tokens": 16, "stream": True, "messages": [{"role": "user", "content": "x"}]}
+    body = gzip.compress(json.dumps(ask).encode())
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(
+        b"POST /v1/messages HTTP/1.1\r\nhost: 127.0.0.1\r\ncontent-type: application/json\r\ncontent-encoding: gzip\r\n"
+        + f"user-agent: {AGENT['user-agent']}\r\ncontent-length: {len(body)}\r\n\r\n".encode()
+        + body[:20]
+    )
+    await writer.drain()
+    await asyncio.sleep(1)
+    process.send_signal(signal.SIGTERM)
+    await asyncio.sleep(1)
+    writer.write(body[20:])
+    async with asyncio.timeout(20):
+        answer = await reader.read()
+    writer.close()
+    assert answer.startswith(b"HTTP/1.1 200"), answer[:300]
+    assert b"message_stop" in answer
 
 
 async def _until_quiet(health: str) -> None:

@@ -18,7 +18,7 @@ def _leave_open() -> None:
 
 class DrainingServer(uvicorn.Server):
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
-        shutdown_state.set_draining()
+        shutdown_state.set_stopping()
         for connection in list(self.server_state.connections):
             if isinstance(connection, WSProtocol) and _closes_itself_between_answers(connection):
                 setattr(connection, "shutdown", _leave_open)
