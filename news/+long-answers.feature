@@ -1,0 +1,1 @@
+Finish running answers before an update or stop, including Codex answers over WebSocket. Set `UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN` to the longest answer you want to wait for, and give the service at least 120 seconds more to stop.

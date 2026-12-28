@@ -22,7 +22,9 @@ STANDBY_UNIT = "agent-lb-standby"
 STANDBY_PORT = 2459
 HEALTHY_WAIT_S = 120
 FRONT_WAIT_S = 10
-STOP_WAIT_S = 450
+DEFAULT_STOP_S = 90
+STOP_MARGIN_S = 60
+_UNITS_S = {"h": 3600, "min": 60, "s": 1, "ms": 0.001}
 
 Log = Callable[[str], None]
 
@@ -42,6 +44,39 @@ def units_to_restart(units: list[str], front_before: str, front_after: str) -> l
 
 def _systemctl(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def stop_budget(unit: str) -> float:
+    shown = _systemctl("show", unit, "-p", "TimeoutStopUSec", "--value").stdout.strip()
+    return parse_span(shown) or DEFAULT_STOP_S
+
+
+def parse_span(text: str) -> float:
+    return sum(float(value) * _UNITS_S[unit] for value, unit in re.findall(r"([\d.]+)(h|min|ms|s)\b", text))
+
+
+def drain_seconds(unit: str) -> float | None:
+    pid = _systemctl("show", unit, "-p", "MainPID", "--value").stdout.strip()
+    try:
+        entries = Path("/proc", pid, "environ").read_bytes().split(b"\0")
+        found = [entry for entry in entries if entry.startswith(b"UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN=")]
+        return float(found[0].split(b"=", 1)[1]) if found else 75.0
+    except (OSError, ValueError):
+        return None
+
+
+def answers_running(port: int) -> int:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/internal/drain/status", timeout=5) as resp:
+            return int(json.load(resp)["checks"]["in_flight"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0
+
+
+def edge_busy(units: list[str], health_url: str) -> bool:
+    if any(unit.removesuffix(".service") == PRIMARY_UNIT for unit in units):
+        return False
+    return bool(units) and answers_running(urlsplit(health_url).port or 80) > 0
 
 
 def healthy(port: int) -> bool:
@@ -114,7 +149,7 @@ def _standby_command(primary: str, log_dir: Path) -> list[str]:
         "--quiet",
         f"--property=StandardOutput=append:{log_file}",
         f"--property=StandardError=append:{log_file}",
-        "--property=TimeoutStopSec=420",
+        f"--property=TimeoutStopSec={stop_budget(primary):.0f}",
     ]
     if props.get("WorkingDirectory"):
         command.append(f"--working-directory={props['WorkingDirectory']}")
@@ -131,7 +166,7 @@ def start_standby(primary: str, log_dir: Path, log: Log) -> bool:
         log(f"standby already serving on :{STANDBY_PORT}; using it")
         return True
     if _systemctl("is-active", STANDBY_UNIT).stdout.strip() in {"active", "activating", "deactivating"}:
-        _systemctl("stop", STANDBY_UNIT, timeout=STOP_WAIT_S)
+        _systemctl("stop", STANDBY_UNIT, timeout=stop_budget(STANDBY_UNIT) + STOP_MARGIN_S)
     _systemctl("reset-failed", STANDBY_UNIT)
     try:
         done = subprocess.run(_standby_command(primary, log_dir), capture_output=True, text=True, timeout=60)
@@ -172,15 +207,22 @@ def restart(units: list[str], paths: Paths) -> tuple[int, list[str]]:
                 handoff = False
             if handoff:
                 log(f"front now prefers standby :{STANDBY_PORT}")
+        ceilings = {unit: drain_seconds(unit) for unit in units}
+        started = time.monotonic()
         try:
-            done = _systemctl("restart", *units, timeout=600)
+            budget = sum(stop_budget(unit) for unit in units)
+            done = _systemctl("restart", *units, timeout=budget + 4 * STOP_MARGIN_S)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return 1, [str(exc)]
+        took, note = time.monotonic() - started, ""
+        reached = min((ceiling for ceiling in ceilings.values() if ceiling is not None), default=None)
+        if reached is not None and took >= reached:
+            note = f"drain ceiling of {reached:.0f}s reached; answers still running were cut"
         if done.returncode:
             lines = (done.stderr or "").strip().splitlines()
             return done.returncode, [lines[-1] if lines else ""]
         if _wait(lambda: healthy(port), 90):
-            return 0, [""]
+            return 0, [note]
         return 1, [f"{health_url} not healthy 90s after systemctl restart"]
     finally:
         if handoff and healthy(port):

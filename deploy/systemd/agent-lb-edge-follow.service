@@ -15,5 +15,5 @@ Environment=AGENT_LB_FOLLOW_HEALTH_URL=http://127.0.0.1:2458/health
 ExecStart=/usr/bin/python3 %h/agent-lb-edge/scripts/runtime_follow.py tick
 StandardOutput=append:%h/.agent-lb-edge/follow.log
 StandardError=append:%h/.agent-lb-edge/follow.log
-TimeoutStartSec=2400
+TimeoutStartSec=7200
 Nice=10

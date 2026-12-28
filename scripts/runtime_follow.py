@@ -163,6 +163,8 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
         if units:
             systemd_handoff.restart(units, paths)
         return result
+    if units and tail[0]:
+        alert(paths, state, f"ceiling:{want}", f"update to origin/main {want[:12]}: {tail[0]}")
     state["restarted_at"] = utc()
     for key in runtime_plan.PENDING_KEYS:
         state.pop(key, None)
@@ -339,6 +341,9 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
     units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
     if not cli_only() and systemd_handoff.standby_busy(units, paths):
         state["restart_wait_reason"] = "standby draining"
+        return 0
+    if not cli_only() and systemd_handoff.edge_busy(units, os.environ.get("AGENT_LB_FOLLOW_HEALTH_URL") or ""):
+        state["restart_wait_reason"] = "answers running"
         return 0
     if not force and (paths.root.parent / "follow.pause").exists():
         return 0
