@@ -319,11 +319,22 @@ def test_reserve_keeps_serving_while_the_regular_account_cannot(balancer, userag
 @pytest.mark.e2e
 @pytest.mark.parametrize(("weekly", "sends"), [(79, True), (85, False)])
 async def test_background_checks_leave_a_floored_account_alone(tmp_path, monkeypatch, app_instance, weekly, sends):
-    account = Account(id=RESERVE, email="r@example.invalid", provider="anthropic", status=AccountStatus.ACTIVE)
+    account = Account(
+        id=RESERVE,
+        email="r@example.invalid",
+        provider="anthropic",
+        plan_type="claude",
+        access_token_encrypted=b"x",
+        refresh_token_encrypted=b"x",
+        last_refresh=datetime.now(timezone.utc).replace(tzinfo=None),
+        status=AccountStatus.ACTIVE,
+    )
     monkeypatch.setenv("AGENT_LB_POOL_RESERVE_FLOORS", f"{RESERVE}=20")
     get_settings.cache_clear()
     now = datetime.now(timezone.utc)
-    async with SessionLocal() as session:
+    async with SessionLocal(expire_on_commit=False) as session:
+        session.add(account)
+        await session.commit()
         await UsageRepository(session).add_entry(
             RESERVE,
             weekly,
