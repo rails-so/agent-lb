@@ -36,9 +36,7 @@ def page_targets(port: int) -> list[dict]:
 def close_browser(port: int, endpoint: str | None = None, *, timeout: float = 2) -> bool:
     try:
         url = (
-            f"ws://127.0.0.1:{port}{endpoint}"
-            if endpoint
-            else devtools(port, "/json/version")["webSocketDebuggerUrl"]
+            f"ws://127.0.0.1:{port}{endpoint}" if endpoint else devtools(port, "/json/version")["webSocketDebuggerUrl"]
         )
         with connect(url, max_size=None, open_timeout=timeout, close_timeout=timeout) as socket:
             socket.send(json.dumps({"id": 1, "method": "Browser.close"}))

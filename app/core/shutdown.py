@@ -7,6 +7,7 @@ from weakref import WeakSet
 
 from app.core.shutdown_budget import EXCHANGE_SETTLE_S as EXCHANGE_SETTLE_S
 
+
 class AnsweringSocket(Protocol):
     @property
     def answering(self) -> bool: ...

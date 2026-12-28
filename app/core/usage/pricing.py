@@ -398,7 +398,13 @@ DEFAULT_MODEL_ALIASES: dict[str, str] = {
     },
     **{
         f"{model}-{suffix}": model
-        for model in ("gemini-4-neon", "gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+        for model in (
+            "gemini-4-neon",
+            "gemini-helium",
+            "gemini-4-hydrogen",
+            "gemini-3.5-flash-lite",
+            "gemini-3.1-flash-lite",
+        )
         for suffix in ("low", "medium", "high", "xhigh")
     },
     "gpt-5.6-sol*": "gpt-5.6-sol",

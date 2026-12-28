@@ -30,7 +30,9 @@ def sanitize_abliteration_body(body: dict[str, Any]) -> dict[str, Any]:
         result["system"] = _sanitize_block_list(system)
 
     raw_tools = result.get("tools")
-    tools: list[Any] | None = [_sanitize_tool_definition(tool) for tool in raw_tools] if isinstance(raw_tools, list) else None
+    tools: list[Any] | None = (
+        [_sanitize_tool_definition(tool) for tool in raw_tools] if isinstance(raw_tools, list) else None
+    )
 
     messages = result.get("messages")
     if isinstance(messages, list):

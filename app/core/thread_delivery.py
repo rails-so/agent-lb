@@ -21,9 +21,10 @@ def _remote_record(host: str, agent: str) -> dict | None:
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", agent):
         return None
     result = subprocess.run(
-        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
-         f"cat ~/.agent-rails/agents/{agent}/agent.json"],
-        capture_output=True, text=True, timeout=15,
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host, f"cat ~/.agent-rails/agents/{agent}/agent.json"],
+        capture_output=True,
+        text=True,
+        timeout=15,
     )
     if result.returncode != 0 or not result.stdout.strip():
         return None
@@ -59,7 +60,9 @@ def _binding(record: dict | None) -> dict:
     if isinstance(t3, dict) and (t3.get("thread_id") or t3.get("threadId") or t3.get("host")):
         return t3
     successor = record.get("successor")
-    if isinstance(successor, dict) and (successor.get("thread_id") or successor.get("threadId") or successor.get("host")):
+    if isinstance(successor, dict) and (
+        successor.get("thread_id") or successor.get("threadId") or successor.get("host")
+    ):
         return successor
     return {}
 

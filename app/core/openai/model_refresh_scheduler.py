@@ -152,8 +152,7 @@ def _active_openai_accounts(accounts: list[Account]) -> list[Account]:
     return [
         account
         for account in accounts
-        if normalize_provider_name(account.provider) == OPENAI_PROVIDER_NAME
-        and account.status == AccountStatus.ACTIVE
+        if normalize_provider_name(account.provider) == OPENAI_PROVIDER_NAME and account.status == AccountStatus.ACTIVE
     ]
 
 

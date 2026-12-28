@@ -26,9 +26,9 @@ _FAILURE_COOLDOWN_SECONDS = 30.0
 _LIMITED_LISTABLE_STATUSES = (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED)
 
 _refresh_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
-_inflight_tasks: weakref.WeakKeyDictionary[
-    asyncio.AbstractEventLoop, asyncio.Task[tuple[GeminiModel, ...]]
-] = weakref.WeakKeyDictionary()
+_inflight_tasks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Task[tuple[GeminiModel, ...]]] = (
+    weakref.WeakKeyDictionary()
+)
 _background_tasks: set[asyncio.Task[tuple[GeminiModel, ...]]] = set()
 _last_failure_at: float | None = None
 
@@ -141,7 +141,9 @@ async def _fetch_account_gemini_models(
         try:
             if allow_refresh:
                 async with get_background_session() as session:
-                    fresh = clone_account(await AuthManager(AccountsRepository(session)).ensure_fresh(account, force=False))
+                    fresh = clone_account(
+                        await AuthManager(AccountsRepository(session)).ensure_fresh(account, force=False)
+                    )
                 if fresh.status != AccountStatus.ACTIVE:
                     return False, []
             access_token = encryptor.decrypt(fresh.access_token_encrypted)
