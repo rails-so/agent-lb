@@ -19,13 +19,6 @@ jobs:
           python3 -I .render/mock.py > mock.log 2>&1 &
           for i in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:2455/health && break; sleep 1; done
           for p in health api/accounts api/usage/summary api/pools; do curl -sS -o /dev/null -w "$p %{http_code}\n" http://127.0.0.1:2455/$p || true; done
-          B=clients/macos-menubar/AgentLB.app/Contents/MacOS/AgentLB
-          for s in anthropic all openai; do
-            $B --snapshot out/$s-collapsed.png --scope $s
-            $B --snapshot out/$s-open.png --scope $s --disconnected
-          done
-          $B --snapshot out/anthropic-collapsed-dark.png --scope anthropic --dark
-          $B --snapshot out/anthropic-open-dark.png --scope anthropic --dark --disconnected
           defaults write so.rails.agent-lb.menubar providerScope anthropic
           open clients/macos-menubar/AgentLB.app
           sleep 8
