@@ -32,6 +32,7 @@ enum PanelSnapshot {
     defaults.set(scope.rawValue, forKey: "providerScope")
     defaults.set(CommandLine.arguments.contains("--private"), forKey: "privacyMode")
     defaults.set(CommandLine.arguments.contains("--recent"), forKey: "recentOpen")
+    defaults.set(CommandLine.arguments.contains("--disconnected"), forKey: "disconnectedOpen")
     let view = RootView()
       .environment(state)
       .defaultAppStorage(defaults)
