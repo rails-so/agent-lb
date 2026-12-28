@@ -15,7 +15,12 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
+from app.db.models import Account, AccountStatus
+from app.db.session import SessionLocal
+from app.modules.accounts.reserve_guard import kept_for_owner
+from app.modules.usage.repository import UsageRepository
 
 REGULAR = "seat-regular"
 RESERVE = "seat-reserve"
@@ -309,3 +314,24 @@ def test_reserve_keeps_serving_while_the_regular_account_cannot(balancer, userag
         assert response.status_code == 404 and served is None
     else:
         assert served == RESERVE
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("weekly", "sends"), [(79, True), (85, False)])
+async def test_background_checks_leave_a_floored_account_alone(tmp_path, monkeypatch, app_instance, weekly, sends):
+    account = Account(id=RESERVE, email="r@example.invalid", provider="anthropic", status=AccountStatus.ACTIVE)
+    monkeypatch.setenv("AGENT_LB_POOL_RESERVE_FLOORS", f"{RESERVE}=20")
+    get_settings.cache_clear()
+    now = datetime.now(timezone.utc)
+    async with SessionLocal() as session:
+        await UsageRepository(session).add_entry(
+            RESERVE,
+            weekly,
+            window="secondary",
+            reset_at=int((now + timedelta(days=4)).timestamp()),
+            window_minutes=10080,
+        )
+    assert await kept_for_owner(account) is not sends
+    account.status = AccountStatus.REAUTH_REQUIRED
+    assert not await kept_for_owner(account)
+    get_settings.cache_clear()

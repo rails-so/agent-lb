@@ -199,6 +199,7 @@ def failed(
     entry["error"] = why
     if held:
         entry["count"] -= 1
+        tree.prune_backups(paths, LABEL)
         alert(paths, state, f"held:{want}", f"update to origin/main {want[:12]} waits: {why}; disk {restored}")
         return False
     alert(
@@ -253,7 +254,7 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
     if (paths.root / ".sync.lock").is_dir():
         return 0
     state.pop("handoff_at", None)
-    if not cli_only():
+    if not cli_only() and not restart_lock_busy(paths):
         systemd_handoff.recover(os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split(), paths)
     if not (paths.runtime / "pyproject.toml").is_file():
         raise RuntimeError(f"{paths.runtime} is not an installed runtime")
