@@ -96,11 +96,7 @@ def chat_note(agent: str, text: str, *, wake: bool = False) -> dict:
         return {"landed": False, "detail": payload["error"]}
     data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
     sent = bool(data.get("sent") or data.get("queued")) if isinstance(data, dict) else True
-    return {
-        "landed": sent,
-        "queued": bool(data.get("queued")) if isinstance(data, dict) else False,
-        "detail": payload.get("summary"),
-    }
+    return {"landed": sent, "queued": bool(data.get("queued")) if isinstance(data, dict) else False, "detail": payload.get("summary")}
 
 
 def reachable(agent: str) -> dict:
