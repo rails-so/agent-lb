@@ -4,7 +4,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 N=datetime.now(timezone.utc)
 def t(h): return (N+timedelta(hours=h)).strftime("%Y-%m-%dT%H:%M:%SZ")
 def acc(i,prov,name,status="active",p=100,w=50,wr=40,reason=None,sub=None,credits=0,shared=None,limit=None):
-    return dict(accountId=f"acc-{i}",provider=prov,email=f"{name.split()[0]}@example.com",alias=None,displayName=name,workspaceLabel=None,planType="max",routingPolicy=None,status=status,resetCreditsAvailable=credits,additionalQuotas=[],usage=dict(primaryRemainingPercent=p,secondaryRemainingPercent=w,monthlyRemainingPercent=None),remainingCreditsPrimary=p,capacityCreditsPrimary=100,remainingCreditsSecondary=w,capacityCreditsSecondary=100,resetAtPrimary=t(3) if p<100 else None,resetAtSecondary=t(wr) if wr else None,resetAtMonthly=None,rateLimitResetAt=t(limit) if limit else None,lastRefreshAt=t(0),deactivationReason=reason,isEmailDuplicate=False,subscription=dict(status=sub) if sub else None,ownerInstance="peer" if shared else None,isLocallyOwned=not shared,ownerLabel=shared)
+    return dict(accountId=f"acc-{i}",provider=prov,email=f"{name.split()[0]}@example.com",alias=None,displayName=name,workspaceLabel=None,planType="max",routingPolicy=None,status=status,resetCreditsAvailable=credits,additionalQuotas=[],usage=dict(primaryRemainingPercent=p,secondaryRemainingPercent=w,monthlyRemainingPercent=None),remainingCreditsPrimary=p,capacityCreditsPrimary=100,remainingCreditsSecondary=w,capacityCreditsSecondary=100,resetAtPrimary=t(3) if (p or 100)<100 else None,resetAtSecondary=t(wr) if wr else None,resetAtMonthly=None,rateLimitResetAt=t(limit) if limit else None,lastRefreshAt=t(0),deactivationReason=reason,isEmailDuplicate=False,subscription=dict(status=sub) if sub else None,ownerInstance="peer" if shared else None,isLocallyOwned=not shared,ownerLabel=shared)
 A=[acc(1,"anthropic","maple","reauth_required",100,73,21,"re-auth required"),
  acc(2,"anthropic","cedar@example.com",p=100,w=1,wr=43,shared="willow"),
  acc(3,"anthropic","willow","reauth_required",100,37,44,"re-auth required"),
@@ -28,4 +28,8 @@ class H(BaseHTTPRequestHandler):
         b=json.dumps(P.get(p,{"status":"ok"})).encode()
         s.send_response(200 if ok else 404); s.send_header("Content-Type","application/json"); s.send_header("Content-Length",str(len(b))); s.end_headers(); s.wfile.write(b)
     def log_message(s,*a): pass
-ThreadingHTTPServer(("127.0.0.1",2455),H).serve_forever()
+class S2(ThreadingHTTPServer):
+    def server_bind(s):
+        import socketserver
+        socketserver.TCPServer.server_bind(s); s.server_name="localhost"; s.server_port=2455
+S2(("127.0.0.1",2455),H).serve_forever()

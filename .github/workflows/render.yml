@@ -17,7 +17,7 @@ jobs:
         run: |
           mkdir -p out
           python3 -I .render/mock.py > mock.log 2>&1 &
-          sleep 2
+          for i in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:2455/health && break; sleep 1; done
           for p in health api/accounts api/usage/summary api/pools; do curl -sS -o /dev/null -w "$p %{http_code}\n" http://127.0.0.1:2455/$p || true; done
           B=clients/macos-menubar/AgentLB.app/Contents/MacOS/AgentLB
           for s in anthropic all openai; do
