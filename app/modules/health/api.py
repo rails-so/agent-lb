@@ -117,6 +117,7 @@ async def internal_drain_status(request: Request) -> HealthCheckResponse:
             "bridge_drain_active": str(shutdown_state.is_bridge_drain_active()).lower(),
             "in_flight": str(shutdown_state.get_in_flight()),
             "websockets": str(shutdown_state.get_websockets()),
+            "answering_websockets": str(shutdown_state.get_answering_websockets()),
             "token_exchanges": str(shutdown_state.get_exchanges()),
         },
     )

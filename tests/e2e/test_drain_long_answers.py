@@ -139,7 +139,7 @@ async def test_stopping_finishes_running_answers_and_takes_no_new_ones(balancer)
         assert await anext(lines) == "event: message_start"
         await busy.send(turn)
         assert json.loads(await busy.recv())["type"] == "response.created"
-        assert systemd_handoff.answers_running(port) == 1
+        assert systemd_handoff.answers_running(port) == 2
 
         process.send_signal(signal.SIGTERM)
         with pytest.raises(ConnectionClosed):

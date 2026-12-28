@@ -2,9 +2,17 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Protocol
+from weakref import WeakSet
 
 from app.core.shutdown_budget import EXCHANGE_SETTLE_S as EXCHANGE_SETTLE_S
 
+class AnsweringSocket(Protocol):
+    @property
+    def answering(self) -> bool: ...
+
+
+_sockets: WeakSet[AnsweringSocket] = WeakSet()
 _draining: bool = False
 _stopping: bool = False
 _bridge_drain_active: bool = False
@@ -72,6 +80,14 @@ def decrement_websockets() -> None:
 
 def get_websockets() -> int:
     return _websockets
+
+
+def track_websocket(socket: AnsweringSocket) -> None:
+    _sockets.add(socket)
+
+
+def get_answering_websockets() -> int:
+    return sum(socket.answering for socket in list(_sockets))
 
 
 def get_in_flight() -> int:

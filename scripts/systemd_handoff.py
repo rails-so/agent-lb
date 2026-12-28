@@ -86,7 +86,8 @@ def answers_running(port: int) -> int:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/internal/drain/status", timeout=5) as resp:
             checks = json.load(resp)["checks"]
-            return int(checks["in_flight"]) - int(checks["websockets"])
+            sockets = int(checks["websockets"])
+            return int(checks["in_flight"]) - sockets + int(checks.get("answering_websockets", sockets))
     except (OSError, ValueError, KeyError, TypeError):
         return 1 if healthy(port) else 0
 
