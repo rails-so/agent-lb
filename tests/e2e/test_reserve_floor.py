@@ -10,7 +10,7 @@ from uuid import uuid4
 import pytest
 
 from app.core.config.settings import get_settings
-from app.db.models import Account, AccountStatus
+from app.db.models import AccountStatus
 from app.db.session import SessionLocal
 from app.modules.accounts.reserve_guard import kept_for_owner
 from app.modules.limit_warmup.constants import _ANTHROPIC_CONTINUOUS_WINDOW
@@ -28,6 +28,7 @@ from tests.e2e.reserve_support import (
     RESERVE,
     Upstream,
     balancer_service,
+    claude_account,
     refused,
 )
 
@@ -158,23 +159,10 @@ def test_projects_keep_the_reserve_while_the_regular_account_cannot_serve(balanc
     assert balancer.ask(useragent, thread=resumed)[1] == RESERVE
 
 
-def _peer(account_id: str) -> Account:
-    return Account(
-        id=account_id,
-        email=f"{account_id}@example.invalid",
-        provider="anthropic",
-        plan_type="claude",
-        access_token_encrypted=b"x",
-        refresh_token_encrypted=b"x",
-        last_refresh=datetime.now(timezone.utc).replace(tzinfo=None),
-        status=AccountStatus.ACTIVE,
-    )
-
-
 @pytest.mark.e2e
 @pytest.mark.parametrize(("weekly", "sends"), [(79, True), (85, False)])
 async def test_background_checks_leave_a_floored_account_alone(tmp_path, monkeypatch, app_instance, weekly, sends):
-    account = _peer(RESERVE)
+    account = claude_account(RESERVE)
     monkeypatch.setenv("AGENT_LB_POOL_RESERVE_FLOORS", f"{RESERVE}=20")
     get_settings.cache_clear()
     now = datetime.now(timezone.utc)
@@ -207,8 +195,10 @@ async def test_background_checks_leave_a_floored_account_alone(tmp_path, monkeyp
         _, reason = await gate(settings=auto, account=account, model=OPUS, force_probe=True)
     assert reason == ("daily_warmup_count_budget_exhausted" if sends else "reserve_floor")
     async with SessionLocal() as session:
-        session.add(_peer(REGULAR))
+        session.add(claude_account(REGULAR))
         await session.commit()
+    assert await kept_for_owner(account)
+    account.status = AccountStatus.RATE_LIMITED
     assert await kept_for_owner(account)
     account.status = AccountStatus.REAUTH_REQUIRED
     assert not await kept_for_owner(account)

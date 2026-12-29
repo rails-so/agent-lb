@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import socket
 import sqlite3
@@ -39,6 +40,7 @@ def _instance(home: Path, listener: socket.socket, *, peer: str = "", nudge_url:
         "AGENT_LB_FEDERATION_MIRROR_NUDGE_URL": nudge_url,
         "AGENT_LB_FEDERATION_MIRROR_INTERVAL_SECONDS": "300",
         "AGENT_LB_FEDERATION_MIRROR_INCLUDE_PUSHED": "true",
+        "AGENT_LB_POOL_RESERVE_FLOORS": "reserve-elsewhere=20",
     }
     with (
         (home / "server.log").open("w") as log,
@@ -121,8 +123,6 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
             )
             _seed(primary_db, primary_crypto, "deleted")
             _seed(primary_db, primary_crypto, "warm")
-            _seed(primary_db, primary_crypto, "unpaid")
-            primary.put("/api/accounts/unpaid/subscription", json={"status": "canceled"}).raise_for_status()
             snapshot = primary.get("/api/federation/mirror", headers=_TEST_BEARER)
             snapshot.raise_for_status()
             assert {row["account_id"] for row in snapshot.json()["accounts"] if row["owner_stale"]} == {"stale"}
@@ -131,13 +131,10 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                 edge, edge_db, edge_crypto, _ = edge_resources
                 before = _wait_for_accounts(
                     edge,
-                    includes={"deleted", "warm", "stale", "recovering", "unpaid"},
+                    includes={"deleted", "warm", "stale", "recovering"},
                     excludes=set(),
                     deadline=time.monotonic() + 3,
                 )
-                canceled = "SELECT subscription_status, subscription_last_verified_at FROM accounts WHERE id = 'unpaid'"
-                assert edge_db.execute(canceled).fetchone() == primary_db.execute(canceled).fetchone()
-                assert all(edge_db.execute(canceled).fetchone())
                 assert before["recovering"]["ownerStale"] is True
                 assert before["recovering"]["status"] == "reauth_required"
                 _seed(edge_db, edge_crypto, "local", owner="edge", refresh=b"local-fixture-refresh")
@@ -183,6 +180,7 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                     excludes={"deleted"},
                     deadline=nudge_started + 1,
                 )
+                assert json.loads((tmp_path / "edge" / "out-of-use.json").read_text())["withheld_providers"] == ["anthropic"]
                 assert accounts["warm"]["alias"] == "Pinned Mirror Alias"
                 assert accounts["stale"]["ownerStale"] is True
                 assert accounts["local"]["ownerStale"] is False

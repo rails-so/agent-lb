@@ -32,6 +32,7 @@ from app.modules.federation.schemas import (
 )
 from app.modules.federation.sticky_pin_sync import SEED_MARKER_NAME, StickyPinSync
 from app.modules.proxy.account_cache import get_account_selection_cache
+from app.modules.proxy.out_of_use import record_withheld_providers
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +145,7 @@ class FederationMirrorScheduler:
         response = await self.peer_client.fetch_mirror(peer_url=self.peer_url, token=self.federation_token)
         if response.instance_id == self.local_instance_id:
             raise ValueError("Federation peer has the local instance ID")
+        record_withheld_providers(response.withheld_providers)
         applied = False
         pruned = False
         async with self.repo_factory() as repo:
@@ -160,7 +162,6 @@ class FederationMirrorScheduler:
                         access_token=account.access_token,
                         expires_at_ms=account.expires_at_ms,
                         subscription_status=account.subscription_status,
-                        subscription_verified_at=account.subscription_last_verified_at,
                         deactivation_reason=account.deactivation_reason,
                         reset_at=account.reset_at,
                         blocked_at=account.blocked_at,

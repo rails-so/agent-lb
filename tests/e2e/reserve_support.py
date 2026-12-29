@@ -10,12 +10,14 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from uuid import uuid4
 
 import httpx
 import pytest
 
 from app.core.crypto import TokenEncryptor
+from app.db.models import Account, AccountStatus
 
 REGULAR = "seat-regular"
 RESERVE = "seat-reserve"
@@ -64,7 +66,8 @@ class Upstream(BaseHTTPRequestHandler):
 
 
 class Balancer:
-    def __init__(self, client: httpx.Client, db: sqlite3.Connection) -> None:
+    def __init__(self, client: httpx.Client, db: sqlite3.Connection, home: Path) -> None:
+        self.home = home
         self.client = client
         self.db = db
 
@@ -98,6 +101,12 @@ class Balancer:
             "UPDATE accounts SET status = ?, reset_at = ?, blocked_at = ? WHERE id = ?",
             (status, reset, blocked, account),
         )
+
+    def out_of_use(self, hours: float | None, *, withheld: tuple[str, ...] = ()) -> None:
+        since = {} if hours is None else {REGULAR: time.time() - hours * 3600}
+        draft = self.home / "draft.json"
+        draft.write_text(json.dumps({"since": since, "withheld_providers": withheld}))
+        draft.replace(self.home / "out-of-use.json")
 
     def settle(self) -> None:
         time.sleep(CACHE_SECONDS)
@@ -179,7 +188,7 @@ def balancer_service(tmp_path):
                                 (datetime.now(timezone.utc) + timedelta(days=1)).replace(tzinfo=None).isoformat(" "),
                             ),
                         )
-                    yield Balancer(client, db)
+                    yield Balancer(client, db, tmp_path)
                     db.close()
             finally:
                 server.terminate()
@@ -189,3 +198,16 @@ def balancer_service(tmp_path):
 
 def refused(response: httpx.Response, served: str | None) -> bool:
     return response.status_code == 429 and served is None
+
+
+def claude_account(account_id: str) -> Account:
+    return Account(
+        id=account_id,
+        email=f"{account_id}@example.invalid",
+        provider="anthropic",
+        plan_type="claude",
+        access_token_encrypted=b"x",
+        refresh_token_encrypted=b"x",
+        last_refresh=datetime.now(timezone.utc).replace(tzinfo=None),
+        status=AccountStatus.ACTIVE,
+    )

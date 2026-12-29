@@ -41,7 +41,7 @@ from app.modules.proxy.fleet_guards import (
     load_team_headroom_floors,
     unauthenticated_lease_allowed,
 )
-from app.modules.proxy.last_resort import held_reserve_ids
+from app.modules.proxy.last_resort import held_reserves
 from app.modules.proxy.load_balancer_leases import LoadBalancerLeaseMixin
 from app.modules.proxy.load_balancer_policy import (
     _ADDITIONAL_QUOTA_EXEMPT_PLAN_TYPES,
@@ -820,7 +820,7 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 quota_planner_settings=quota_planner_settings,
                 runtime_accounts=[clone_account(account) for account in all_accounts],
                 ignore_standard_quota_account_ids=ignore_standard_quota_account_ids,
-                held_reserve_account_ids=held_reserve_ids(provider_accounts, standard_latest_secondary),
+                held_reserve_account_ids=frozenset(held_reserves(provider_accounts, standard_latest_secondary)),
                 ignore_standard_quota_status=ignore_standard_quota_status,
                 persist_standard_quota_status=True,
                 routing_policy_override=routing_policy_override,
