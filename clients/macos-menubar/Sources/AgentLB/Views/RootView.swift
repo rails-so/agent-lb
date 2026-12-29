@@ -13,6 +13,7 @@ struct RootView: View {
   @State private var accountQuery = ""
   @State private var searchVisible = false
   @AppStorage("recentOpen") private var recentExpanded = false
+  @AppStorage("disconnectedOpen") private var disconnectedExpanded = false
 
   private var scope: ProviderScope {
     providerScopeRaw == "muse" ? .other : (ProviderScope(rawValue: providerScopeRaw) ?? .all)
@@ -83,9 +84,12 @@ struct RootView: View {
   }
 
   private var filteredAccountRows: Int {
-    AccountFilter(provider: .all, status: accountStatus, query: accountQuery, sort: .resetSoonest)
-      .apply(to: scopedAccounts, seats: scopedSeats, now: .now)
-      .count
+    let filter = AccountFilter(
+      provider: .all, status: accountStatus, query: accountQuery, sort: .resetSoonest
+    )
+    let items = filter.apply(to: scopedAccounts, seats: scopedSeats, now: .now)
+    return AccountGroups(items, grouped: !filter.hasActiveFilters)
+      .rowCount(expanded: disconnectedExpanded)
   }
 
   private var accountsHaveError: Bool {
@@ -191,6 +195,7 @@ struct RootView: View {
       accountStatus: $accountStatus,
       accountQuery: $accountQuery,
       searchVisible: $searchVisible,
+      disconnectedExpanded: $disconnectedExpanded,
       recentExpanded: $recentExpanded
     )
     .animation(.easeOut(duration: 0.15), value: appState.summary)
@@ -226,6 +231,7 @@ struct ScopeTabContent: View {
   @Binding var accountStatus: AccountFilter.Status
   @Binding var accountQuery: String
   @Binding var searchVisible: Bool
+  @Binding var disconnectedExpanded: Bool
   @Binding var recentExpanded: Bool
   var fixedNow: Date? = nil
 
@@ -258,6 +264,7 @@ struct ScopeTabContent: View {
         status: $accountStatus,
         query: $accountQuery,
         searchVisible: $searchVisible,
+        disconnectedExpanded: $disconnectedExpanded,
         hasError: accountsHaveError,
         retry: retry,
         fixedNow: fixedNow

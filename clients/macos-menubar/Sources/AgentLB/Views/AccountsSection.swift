@@ -11,6 +11,7 @@ struct AccountsSection: View {
   @Binding var status: AccountFilter.Status
   @Binding var query: String
   @Binding var searchVisible: Bool
+  @Binding var disconnectedExpanded: Bool
   let hasError: Bool
   let retry: () -> Void
   var fixedNow: Date? = nil
@@ -33,9 +34,10 @@ struct AccountsSection: View {
   var body: some View {
     let now = fixedNow ?? Date.now
     let filtered = filter.apply(to: accounts, seats: seats, now: now)
+    let groups = AccountGroups(filtered, grouped: !filter.hasActiveFilters)
     let isEmpty = accounts.isEmpty && seats.isEmpty
     VStack(alignment: .leading, spacing: PanelMetrics.accountsSpacing) {
-      headerRow(filteredCount: filtered.count)
+      headerRow(count: groups.connected.count)
       if searchVisible {
         searchField
       }
@@ -46,7 +48,7 @@ struct AccountsSection: View {
       } else if filtered.isEmpty {
         noMatches
       } else {
-        list(filtered)
+        list(groups)
         if hasError {
           RetryRow(retry: retry)
         }
@@ -54,10 +56,10 @@ struct AccountsSection: View {
     }
   }
 
-  private func headerRow(filteredCount: Int) -> some View {
+  private func headerRow(count: Int) -> some View {
     HStack(spacing: 5) {
       SectionLabel("Accounts")
-      Text("\(filteredCount)")
+      Text("\(count)")
         .font(.system(size: 12))
         .monospacedDigit()
         .foregroundStyle(.tertiary)
@@ -154,21 +156,26 @@ struct AccountsSection: View {
   }
 
   @ViewBuilder
-  private func list(_ filtered: [AccountListItem]) -> some View {
+  private func list(_ groups: AccountGroups) -> some View {
     TimelineView(.periodic(from: .now, by: 30)) { context in
+      let now = fixedNow ?? context.date
       let rows = VStack(spacing: 0) {
-        ForEach(filtered) { item in
-          switch item {
-          case .proxy(let account):
-            AccountRow(account: account, now: fixedNow ?? context.date, height: rowHeight)
-          case .seat(let seat):
-            SeatAccountRow(seat: seat, now: fixedNow ?? context.date, height: rowHeight)
+        accountRows(groups.connected, now: now)
+        if !groups.disconnected.isEmpty {
+          DisconnectedRow(
+            count: groups.disconnected.count,
+            summary: groups.disconnectedSummary(now: now),
+            height: rowHeight,
+            expanded: $disconnectedExpanded
+          )
+          if disconnectedExpanded {
+            accountRows(groups.disconnected, now: now)
           }
         }
       }
       .padding(.vertical, 4)
       Group {
-        if Double(filtered.count) * rowHeight + PanelMetrics.listPadding <= listHeight {
+        if Double(groups.rowCount(expanded: disconnectedExpanded)) * rowHeight + PanelMetrics.listPadding <= listHeight {
           rows.frame(maxHeight: .infinity, alignment: .top)
         } else {
           ScrollView { rows }
@@ -176,6 +183,17 @@ struct AccountsSection: View {
       }
       .frame(height: listHeight)
       .panelSurface()
+    }
+  }
+
+  private func accountRows(_ items: [AccountListItem], now: Date) -> some View {
+    ForEach(items) { item in
+      switch item {
+      case .proxy(let account):
+        AccountRow(account: account, now: now, height: rowHeight)
+      case .seat(let seat):
+        SeatAccountRow(seat: seat, now: now, height: rowHeight)
+      }
     }
   }
 
