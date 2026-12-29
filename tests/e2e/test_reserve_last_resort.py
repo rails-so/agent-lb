@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import time
-from pathlib import Path
-from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -211,9 +210,12 @@ def test_a_standby_opens_the_reserve_only_when_the_main_proxy_withholds_nothing(
         assert held(), broken
     record_withheld_providers({"openai"})
     assert not held()
-    with monkeypatch.context() as patched:
-        patched.setattr(Path, "write_text", Mock(side_effect=OSError("disk full")))
+    limits = resource.getrlimit(resource.RLIMIT_FSIZE)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (3, limits[1]))
+    try:
         record_withheld_providers({"anthropic"})
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, limits)
     assert held(), "a word that could not be stored must not leave the old one standing"
     assert not list(tmp_path.glob("*.json.*"))
     get_settings.cache_clear()
