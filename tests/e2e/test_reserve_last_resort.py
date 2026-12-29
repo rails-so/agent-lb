@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import os
 import time
 from uuid import uuid4
 
@@ -7,9 +9,18 @@ import pytest
 from sqlalchemy import update
 
 from app.core.config.settings import get_settings
-from app.db.models import Account, AccountStatus
+from app.core.utils.time import naive_utc_to_epoch, utcnow
+from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.session import SessionLocal
-from app.modules.proxy.out_of_use import load_out_of_use, record_out_of_use
+from app.modules.federation.repository import FederationRepository
+from app.modules.proxy.last_resort import held_reserves
+from app.modules.proxy.out_of_use import (
+    SINCE_FILE,
+    WITHHELD_FILE,
+    out_of_use_since,
+    record_out_of_use,
+    record_withheld_providers,
+)
 from tests.e2e.reserve_support import (
     AGENT,
     OPUS,
@@ -70,6 +81,7 @@ def test_accounts_out_of_use_stop_holding_the_reserve_after_a_day(balancer):
     balancer.read(REGULAR, 40, age_minutes=10 * 24 * 60)
     balancer.db.execute("UPDATE accounts SET created_at = '2026-01-01 00:00:00'")
 
+    assert (balancer.home / "out-of-use.json").exists(), "the running proxy keeps the record itself"
     _sign_out(balancer, REGULAR)
     assert not _agent_gets_the_reserve(balancer), "a lapse of unknown age must not open the reserve"
     balancer.out_of_use(2)
@@ -116,9 +128,9 @@ def test_the_reserve_opens_at_empty_and_closes_at_its_floor(balancer):
 
     balancer.read(REGULAR, 100)
     assert _agent_gets_the_reserve(balancer), "every other week is empty"
-    balancer.out_of_use(None, withheld=("anthropic",))
-    assert not _agent_gets_the_reserve(balancer), "the main proxy has an account this one cannot see"
-    balancer.out_of_use(None)
+    balancer.db.execute("UPDATE usage_history SET reset_at = ? WHERE account_id = ?", (int(time.time()) - 5, REGULAR))
+    assert not _agent_gets_the_reserve(balancer, regular_may_serve=True), "a week that has started over is not empty"
+    balancer.read(REGULAR, 100)
     balancer.read(RESERVE, 80)
     assert not _agent_gets_the_reserve(balancer), "the floor stays below the rule"
 
@@ -137,14 +149,85 @@ async def test_time_out_of_use_starts_when_it_is_first_seen(tmp_path, monkeypatc
             await session.execute(update(Account).where(Account.id == REGULAR).values(status=value))
             await session.commit()
         await record_out_of_use()
-        return dict(load_out_of_use().since)
+        return dict(out_of_use_since())
 
     assert await status(AccountStatus.ACTIVE) == {}
     first = await status(AccountStatus.REAUTH_REQUIRED)
     assert time.time() - first[REGULAR] < 10
     assert await status(AccountStatus.DEACTIVATED) == first
     assert await status(AccountStatus.PAUSED) == {}
-    assert (await status(AccountStatus.REAUTH_REQUIRED))[REGULAR] > first[REGULAR]
+    second = await status(AccountStatus.REAUTH_REQUIRED)
+    assert second[REGULAR] > first[REGULAR]
+    unwatched = time.time() - 7200
+    os.utime(tmp_path / SINCE_FILE, (unwatched, unwatched))
+    assert (await status(AccountStatus.REAUTH_REQUIRED))[REGULAR] > second[REGULAR]
+    (tmp_path / SINCE_FILE).write_text("{cut o")
+    assert dict(out_of_use_since()) == {}
+    assert time.time() - (await status(AccountStatus.REAUTH_REQUIRED))[REGULAR] < 10
+    get_settings.cache_clear()
+
+
+def _weekly(account_id: str, used: float) -> UsageHistory:
+    now = utcnow()
+    return UsageHistory(
+        account_id=account_id,
+        provider="anthropic",
+        window="secondary",
+        used_percent=used,
+        recorded_at=now,
+        reset_at=naive_utc_to_epoch(now) + 86400,
+        window_minutes=10080,
+    )
+
+
+@pytest.mark.e2e
+def test_a_standby_opens_the_reserve_only_when_the_main_proxy_withholds_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_LB_POOL_RESERVE_FLOORS", f"{RESERVE}=20")
+    monkeypatch.setenv("AGENT_LB_DATA_DIR", str(tmp_path))
+    accounts = [claude_account(REGULAR), claude_account(RESERVE)]
+
+    def held() -> bool:
+        return RESERVE in held_reserves(accounts, {REGULAR: _weekly(REGULAR, 100)})
+
+    get_settings.cache_clear()
+    assert not held(), "the main proxy itself has nobody to ask"
+    monkeypatch.setenv("AGENT_LB_FEDERATION_PEER_URL", "http://127.0.0.1:9")
+    get_settings.cache_clear()
+    assert held(), "never heard from the main proxy"
+    record_withheld_providers(None)
+    assert held(), "an older main proxy does not say"
+    record_withheld_providers({"anthropic"})
+    assert held()
+    record_withheld_providers({"openai"})
+    assert not held()
+    (tmp_path / WITHHELD_FILE).write_text("[cut o")
+    assert held()
+    get_settings.cache_clear()
+
+
+@pytest.mark.e2e
+async def test_the_main_proxy_judges_the_accounts_it_does_not_send(tmp_path, monkeypatch, app_instance):
+    monkeypatch.setenv("AGENT_LB_POOL_RESERVE_FLOORS", f"{RESERVE}=20")
+    monkeypatch.setenv("AGENT_LB_DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    async with SessionLocal() as session:
+        unsent, reserve = claude_account(REGULAR), claude_account(RESERVE)
+        session.add_all([unsent, reserve])
+        await session.flush()
+        repo = FederationRepository(session)
+
+        async def withheld(sent: set[str]) -> set[str]:
+            return await repo.withheld_providers([unsent, reserve], sent)
+
+        assert await withheld({REGULAR}) == set(), "the reserve itself never counts"
+        assert await withheld({RESERVE}) == {"anthropic"}, "no reading yet"
+        session.add(_weekly(REGULAR, 100))
+        await session.flush()
+        assert await withheld({RESERVE}) == set(), "its week is empty"
+        unsent.status = AccountStatus.REAUTH_REQUIRED
+        assert await withheld({RESERVE}) == {"anthropic"}, "a fresh lapse"
+        (tmp_path / SINCE_FILE).write_text(json.dumps({REGULAR: time.time() - 25 * 3600}))
+        assert await withheld({RESERVE}) == set(), "out of use for over a day"
     get_settings.cache_clear()
 
 

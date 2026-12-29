@@ -52,7 +52,7 @@ class FederationMirrorResponse(BaseModel):
     instance_id: str
     accounts: list[FederationMirrorAccount]
     present_account_ids: set[str] | None = None
-    withheld_providers: set[str] = Field(default_factory=set)
+    withheld_providers: set[str] | None = None
 
 
 class FederationUsageDayRollup(BaseModel):

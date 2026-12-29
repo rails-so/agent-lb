@@ -2,15 +2,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field, replace
 from pathlib import Path
+from uuid import uuid4
 
 from app.core.balancer.tiers import reserve_floors
 from app.core.config.settings import get_settings
-from app.core.providers import normalize_provider_name
 from app.core.utils.time import naive_utc_to_epoch
 from app.db.models import Account, AccountStatus
 from app.db.session import get_background_session
@@ -19,18 +17,12 @@ from app.modules.accounts.subscription_status import is_subscription_usable, nor
 
 logger = logging.getLogger(__name__)
 
+SINCE_FILE = "out-of-use.json"
+WITHHELD_FILE = "withheld-providers.json"
+_MAX_UNWATCHED_SECONDS = 3600
 SIGNED_OUT_STATUSES = frozenset(
     {AccountStatus.REAUTH_REQUIRED, AccountStatus.EXCHANGE_UNCERTAIN, AccountStatus.DEACTIVATED}
 )
-
-
-@dataclass(frozen=True, slots=True)
-class OutOfUse:
-    since: Mapping[str, float] = field(default_factory=dict)
-    withheld_providers: frozenset[str] = frozenset()
-
-
-_cached: tuple[Path, int, OutOfUse] | None = None
 
 
 def cannot_serve(account: Account) -> bool:
@@ -46,52 +38,43 @@ def is_out_of_use(account: Account, now: float) -> bool:
     return foreign and account.access_expires_at is not None and naive_utc_to_epoch(account.access_expires_at) <= now
 
 
-def withheld_providers(accounts: Iterable[Account], sent_ids: set[str]) -> set[str]:
-    now = time.time()
-    return {
-        normalize_provider_name(account.provider)
-        for account in accounts
-        if account.id not in sent_ids and account.status != AccountStatus.PAUSED and not is_out_of_use(account, now)
-    }
+def _path(name: str) -> Path:
+    return get_settings().data_dir / name
 
 
-def _path() -> Path:
-    return get_settings().data_dir / "out-of-use.json"
-
-
-def load_out_of_use() -> OutOfUse:
-    global _cached
-    path = _path()
-    try:
-        stamp = path.stat().st_mtime_ns
-        if _cached is not None and _cached[:2] == (path, stamp):
-            return _cached[2]
-        raw = json.loads(path.read_text())
-        state = OutOfUse(
-            {str(account_id): float(since) for account_id, since in raw["since"].items()},
-            frozenset(raw["withheld_providers"]),
-        )
-    except FileNotFoundError:
-        return OutOfUse()
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        logger.warning("Out-of-use state is unreadable; starting over", exc_info=True)
-        return OutOfUse()
-    _cached = (path, stamp, state)
-    return state
-
-
-def _save(state: OutOfUse) -> None:
-    if state == load_out_of_use():
-        return
-    path = _path()
-    draft = path.with_name(f"{path.name}.{os.getpid()}")
-    draft.write_text(json.dumps({"since": dict(state.since), "withheld_providers": sorted(state.withheld_providers)}))
+def _write(name: str, value: object) -> None:
+    path = _path(name)
+    draft = path.with_name(f"{name}.{uuid4().hex}")
+    draft.write_text(json.dumps(value))
     draft.replace(path)
 
 
-def record_withheld_providers(providers: Iterable[str]) -> None:
+def out_of_use_since() -> Mapping[str, float]:
+    path = _path(SINCE_FILE)
+    try:
+        if time.time() - path.stat().st_mtime > _MAX_UNWATCHED_SECONDS:
+            return {}
+        return {str(account_id): float(since) for account_id, since in json.loads(path.read_text()).items()}
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning("Out-of-use dates are unreadable; starting over error_type=%s", type(exc).__name__)
+        return {}
+
+
+def withheld_providers() -> frozenset[str] | None:
+    if not get_settings().federation_peer_url:
+        return frozenset()
+    try:
+        value = json.loads(_path(WITHHELD_FILE).read_text())
+    except (OSError, ValueError):
+        return None
+    return frozenset(value) if isinstance(value, list) else None
+
+
+def record_withheld_providers(providers: Iterable[str] | None) -> None:
     if reserve_floors():
-        _save(replace(load_out_of_use(), withheld_providers=frozenset(providers)))
+        _write(WITHHELD_FILE, None if providers is None else sorted(providers))
 
 
 async def record_out_of_use() -> None:
@@ -101,5 +84,5 @@ async def record_out_of_use() -> None:
     async with get_background_session() as session:
         accounts = await AccountsRepository(session).list_accounts()
         out = [account.id for account in accounts if is_out_of_use(account, now)]
-    known = load_out_of_use()
-    _save(replace(known, since={account_id: known.since.get(account_id, now) for account_id in out}))
+    known = out_of_use_since()
+    _write(SINCE_FILE, {account_id: known.get(account_id, now) for account_id in out})

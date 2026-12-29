@@ -180,7 +180,7 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                     excludes={"deleted"},
                     deadline=nudge_started + 1,
                 )
-                assert json.loads((tmp_path / "edge" / "out-of-use.json").read_text())["withheld_providers"] == ["anthropic"]
+                assert json.loads((tmp_path / "edge" / "withheld-providers.json").read_text()) == ["anthropic"]
                 assert accounts["warm"]["alias"] == "Pinned Mirror Alias"
                 assert accounts["stale"]["ownerStale"] is True
                 assert accounts["local"]["ownerStale"] is False

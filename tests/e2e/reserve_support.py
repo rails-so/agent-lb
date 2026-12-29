@@ -102,10 +102,9 @@ class Balancer:
             (status, reset, blocked, account),
         )
 
-    def out_of_use(self, hours: float | None, *, withheld: tuple[str, ...] = ()) -> None:
-        since = {} if hours is None else {REGULAR: time.time() - hours * 3600}
+    def out_of_use(self, hours: float) -> None:
         draft = self.home / "draft.json"
-        draft.write_text(json.dumps({"since": since, "withheld_providers": withheld}))
+        draft.write_text(json.dumps({REGULAR: time.time() - hours * 3600}))
         draft.replace(self.home / "out-of-use.json")
 
     def settle(self) -> None:

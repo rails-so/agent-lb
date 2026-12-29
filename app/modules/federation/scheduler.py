@@ -145,7 +145,6 @@ class FederationMirrorScheduler:
         response = await self.peer_client.fetch_mirror(peer_url=self.peer_url, token=self.federation_token)
         if response.instance_id == self.local_instance_id:
             raise ValueError("Federation peer has the local instance ID")
-        record_withheld_providers(response.withheld_providers)
         applied = False
         pruned = False
         async with self.repo_factory() as repo:
@@ -181,6 +180,7 @@ class FederationMirrorScheduler:
                     sync_started_at=sync_started_at,
                     encryptor=self.encryptor,
                 )
+        record_withheld_providers(response.withheld_providers)
         if applied or pruned:
             get_account_selection_cache().invalidate()
         if pruned:
