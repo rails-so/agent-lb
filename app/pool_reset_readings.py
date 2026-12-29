@@ -7,7 +7,7 @@ from typing import Any
 from app import usage_export_headroom
 from app.core.config.service_database import LOCAL_DATABASE_URL, primary_database_url
 from app.pool_reset_rule import Redemption
-from app.usage_export_sql import READ_OPTIONS, rows
+from app.usage_export_sql import rows
 
 CONFIRM_MINUTES = 30
 
@@ -55,7 +55,7 @@ def connect() -> Any:
     connection = psycopg.connect(
         _plain(url),
         connect_timeout=15,
-        options=READ_OPTIONS,
+        options="-c default_transaction_read_only=on -c statement_timeout=120000",
         autocommit=True,
     )
     connection.read_only = True

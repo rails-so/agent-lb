@@ -45,6 +45,8 @@ async def test_mirror_sends_the_newest_reading_of_every_window(app_instance):
             [_reading("one", None, 99, 0), _reading("two", "primary", 5, 2), _reading("two", "primary", 6, 2)]
         )
         session.add(_reading("not-asked", "primary", 77, 1))
+        await session.flush()
+        session.add(_reading("one", "secondary", 50, 30))
         await session.commit()
 
         statements: list[str] = []
