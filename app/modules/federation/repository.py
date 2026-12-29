@@ -222,13 +222,17 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
         encryptor: TokenEncryptor,
         expires_at_ms: int | None = None,
         subscription_status: str | None = None,
+        subscription_verified_at: datetime | None = None,
         deactivation_reason: str | None = None,
         reset_at: int | None = None,
         blocked_at: int | None = None,
         usage_windows: list[FederationMirrorUsageWindow] | None = None,
         additional_usage_windows: list[FederationMirrorAdditionalUsageWindow] | None = None,
     ) -> bool:
-        subscription = {} if subscription_status is None else {"subscription_status": subscription_status}
+        subscription = {} if subscription_status is None else {
+            "subscription_status": subscription_status,
+            "subscription_last_verified_at": subscription_verified_at,
+        }
         clean_alias = (alias or "").strip() or None
 
         existing = await self._session.get(Account, account_id, with_for_update=True, populate_existing=True)

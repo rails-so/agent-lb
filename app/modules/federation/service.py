@@ -136,6 +136,7 @@ class FederationService:
                     expires_at_ms=expires_at_ms,
                     owner_stale=foreign and expires_at_ms is not None and expires_at_ms < stale_before_ms,
                     subscription_status=account.subscription_status,
+                    subscription_last_verified_at=account.subscription_last_verified_at,
                     deactivation_reason=account.deactivation_reason,
                     reset_at=account.reset_at,
                     blocked_at=account.blocked_at,

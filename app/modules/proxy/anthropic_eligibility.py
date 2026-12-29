@@ -20,6 +20,7 @@ from app.modules.accounts.credits import (
 )
 from app.modules.proxy import limit_backoff, quota_cooldown_store
 from app.modules.proxy.anthropic_account_guard import count_tokens_quota_key, is_fable_model
+from app.modules.proxy.last_resort import floored_ids, held_reserve_ids
 from app.modules.proxy.load_balancer import selectable_accounts
 from app.modules.proxy.quota_eligibility_cache import AnthropicQuotaEligibility, get_quota_eligibility_cache
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
@@ -156,6 +157,12 @@ class AnthropicEligibilityMixin:
                     )
                 )
             }
+            if extra_usage_gate and floored_ids(provider_accounts):
+                weekly = await repos.usage.latest_by_account(
+                    window="secondary", account_ids=[account.id for account in provider_accounts]
+                )
+                for account_id in held_reserve_ids(provider_accounts, weekly, now=now):
+                    reserve_floor_blocks.setdefault(account_id, None)
             fable_access_markers: dict[str, tuple[float, int | None]] = {}
             fable_scoped_markers: dict[str, tuple[float, int | None, int]] = {}
             if fable_routing:

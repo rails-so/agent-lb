@@ -121,6 +121,8 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
             )
             _seed(primary_db, primary_crypto, "deleted")
             _seed(primary_db, primary_crypto, "warm")
+            _seed(primary_db, primary_crypto, "unpaid")
+            primary.put("/api/accounts/unpaid/subscription", json={"status": "canceled"}).raise_for_status()
             snapshot = primary.get("/api/federation/mirror", headers=_TEST_BEARER)
             snapshot.raise_for_status()
             assert {row["account_id"] for row in snapshot.json()["accounts"] if row["owner_stale"]} == {"stale"}
@@ -129,10 +131,13 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                 edge, edge_db, edge_crypto, _ = edge_resources
                 before = _wait_for_accounts(
                     edge,
-                    includes={"deleted", "warm", "stale", "recovering"},
+                    includes={"deleted", "warm", "stale", "recovering", "unpaid"},
                     excludes=set(),
                     deadline=time.monotonic() + 3,
                 )
+                canceled = "SELECT subscription_status, subscription_last_verified_at FROM accounts WHERE id = 'unpaid'"
+                assert edge_db.execute(canceled).fetchone() == primary_db.execute(canceled).fetchone()
+                assert all(edge_db.execute(canceled).fetchone())
                 assert before["recovering"]["ownerStale"] is True
                 assert before["recovering"]["status"] == "reauth_required"
                 _seed(edge_db, edge_crypto, "local", owner="edge", refresh=b"local-fixture-refresh")

@@ -41,6 +41,7 @@ class FederationMirrorAccount(BaseModel):
     expires_at_ms: int | None = None
     owner_stale: bool = False
     subscription_status: str | None = None
+    subscription_last_verified_at: datetime | None = None
     deactivation_reason: str | None = None
     reset_at: int | None = None
     blocked_at: int | None = None

@@ -50,6 +50,7 @@ def _build_states(
     ignore_standard_quota_account_ids: frozenset[str] = frozenset(),
     ignore_primary_quota_account_ids: frozenset[str] = frozenset(),
     burn_first_account_ids: frozenset[str] = frozenset(),
+    held_reserve_account_ids: frozenset[str] = frozenset(),
     sticky_key: str | None = None,
     caller_policy: CallerSelectionPolicy | None = None,
 ) -> tuple[list[AccountState], dict[str, Account]]:
@@ -77,9 +78,9 @@ def _build_states(
         state.ignore_standard_quota = account.id in ignore_standard_quota_account_ids
         if caller_policy is None or not caller_policy.owner_traffic:
             block = floor_block(account.id, (latest_primary.get(account.id), secondary_entry))
-            if block is not None:
+            if block is not None or account.id in held_reserve_account_ids:
                 state.reserve_floor_blocked = True
-                state.reserve_floor_until = block.until
+                state.reserve_floor_until = block.until if block is not None else None
         states.append(state)
         account_map[account.id] = account
     return states, account_map

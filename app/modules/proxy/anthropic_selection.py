@@ -101,7 +101,7 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
                 else ""
             )
             floor_suffix = (
-                " The reserve account is at its floor and kept for its owner."
+                " The reserve account is kept for its owner."
                 if eligibility.reserve_floor_count
                 else ""
             )

@@ -125,6 +125,8 @@ class AccountsLifecycle(AccountsTransfer):
         next_charge_at = to_utc_naive(payload.next_charge_at) if payload.next_charge_at else None
         current_period_end_at = to_utc_naive(payload.current_period_end_at) if payload.current_period_end_at else None
         last_verified_at = to_utc_naive(payload.last_verified_at) if payload.last_verified_at else None
+        if last_verified_at is None and payload.status == CANCELED_SUBSCRIPTION_STATUS:
+            last_verified_at = utcnow()
         updated = await self._repo.update_subscription_ledger(
             account_id,
             status=payload.status,

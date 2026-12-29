@@ -160,6 +160,7 @@ class FederationMirrorScheduler:
                         access_token=account.access_token,
                         expires_at_ms=account.expires_at_ms,
                         subscription_status=account.subscription_status,
+                        subscription_verified_at=account.subscription_last_verified_at,
                         deactivation_reason=account.deactivation_reason,
                         reset_at=account.reset_at,
                         blocked_at=account.blocked_at,
