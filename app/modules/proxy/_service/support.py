@@ -11,6 +11,7 @@ from typing import Any, Literal, cast
 
 import anyio
 
+from app.core import shutdown as shutdown_state
 from app.core.balancer.types import UpstreamError
 from app.core.clients.failure_observation import UpstreamObservation
 from app.core.clients.proxy_websocket import UpstreamResponsesWebSocket
@@ -353,11 +354,19 @@ class _WebSocketUpstreamControl:
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, weakref_slot=True)
 class _DownstreamWebSocketActivity:
+    pending_requests: deque[_WebSocketRequestState] = field(default_factory=deque)
     last_activity_at: float = field(default_factory=time.monotonic)
     disconnected: bool = False
     relaying: bool = False
+
+    def __post_init__(self) -> None:
+        shutdown_state.track_websocket(self)
+
+    @property
+    def answering(self) -> bool:
+        return not self.disconnected and (bool(self.pending_requests) or self.relaying)
 
     def mark(self) -> None:
         self.last_activity_at = time.monotonic()

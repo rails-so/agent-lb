@@ -18,6 +18,7 @@ from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus
 from app.db.quota_models import QuotaPlannerDecision
 from app.modules.accounts.repository import AccountsRepository
+from app.modules.accounts.reserve_guard import kept_for_owner
 from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
@@ -393,6 +394,8 @@ class QuotaWarmupService:
             return False, "dry_run_enabled"
         if account.status != AccountStatus.ACTIVE:
             return False, f"account_status_{account.status.value}"
+        if await kept_for_owner(account):
+            return False, "reserve_floor"
 
         latest = (await self._usage.latest_by_account()).get(account.id)
         if latest is not None and latest.reset_at is not None and latest.reset_at > int(utcnow().timestamp()):

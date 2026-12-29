@@ -2,10 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Protocol
+from weakref import WeakSet
 
 from app.core.shutdown_budget import EXCHANGE_SETTLE_S as EXCHANGE_SETTLE_S
 
+
+class AnsweringSocket(Protocol):
+    @property
+    def answering(self) -> bool: ...
+
+
+_sockets: WeakSet[AnsweringSocket] = WeakSet()
 _draining: bool = False
+_stopping: bool = False
 _bridge_drain_active: bool = False
 _in_flight: int = 0
 _websockets: int = 0
@@ -13,8 +23,9 @@ _exchanges: int = 0
 
 
 def reset() -> None:
-    global _draining, _bridge_drain_active, _in_flight, _websockets, _exchanges
+    global _draining, _stopping, _bridge_drain_active, _in_flight, _websockets, _exchanges
     _draining = False
+    _stopping = False
     _bridge_drain_active = False
     _in_flight = 0
     _websockets = 0
@@ -28,6 +39,15 @@ def set_draining(val: bool = True) -> None:
 
 def is_draining() -> bool:
     return _draining
+
+
+def set_stopping(val: bool = True) -> None:
+    global _stopping
+    _stopping = val
+
+
+def is_stopping() -> bool:
+    return _stopping or _draining
 
 
 def set_bridge_drain_active(val: bool = True) -> None:
@@ -61,6 +81,14 @@ def decrement_websockets() -> None:
 
 def get_websockets() -> int:
     return _websockets
+
+
+def track_websocket(socket: AnsweringSocket) -> None:
+    _sockets.add(socket)
+
+
+def get_answering_websockets() -> int:
+    return sum(socket.answering for socket in list(_sockets))
 
 
 def get_in_flight() -> int:

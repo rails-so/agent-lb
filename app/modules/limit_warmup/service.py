@@ -21,6 +21,7 @@ from app.db.models import Account, AccountStatus, AdditionalUsageHistory, Dashbo
 from app.db.request_models import AccountLimitWarmup
 from app.modules.accounts.auth_manager import AuthManager, is_locally_owned
 from app.modules.accounts.repository import AccountsRepository
+from app.modules.accounts.reserve_guard import kept_for_owner
 from app.modules.limit_warmup.anthropic_primer import send_anthropic_primer
 from app.modules.limit_warmup.constants import (  # noqa: I001  # fmt: skip
     _ANTHROPIC_CONTINUOUS_WINDOW,
@@ -75,6 +76,14 @@ class StreamingLimitWarmupSender:
         self._auth_lock = asyncio.Lock()
 
     async def send(self, account: Account, *, model: str, prompt: str) -> LimitWarmupSendResult:
+        if await kept_for_owner(account):
+            return LimitWarmupSendResult(
+                request_id=f"limit-warmup-{uuid.uuid4().hex}",
+                success=False,
+                latency_ms=0,
+                error_code="reserve_floor",
+                error_message="Account is at its reserve floor",
+            )
         if account.provider == ANTHROPIC_PROVIDER_NAME:
             return await self._send_anthropic(account, model=model, prompt=prompt)
         return await self._send_openai(account, model=model, prompt=prompt)

@@ -161,7 +161,7 @@ class _WebSocketMixin(
         account: Account | None = None
         account_lease: AccountLease | None = None
         upstream_turn_state: str | None = _sticky_key_from_turn_state_header(headers)
-        downstream_activity = _DownstreamWebSocketActivity()
+        downstream_activity = _DownstreamWebSocketActivity(pending_requests)
         replay_state: _WebSocketRequestState | None = None
 
         async def release_current_account_lease() -> None:

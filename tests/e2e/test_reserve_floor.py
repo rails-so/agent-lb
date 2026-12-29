@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import socket
@@ -10,12 +11,22 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
 import pytest
 
+from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
+from app.db.models import Account, AccountStatus
+from app.db.session import SessionLocal
+from app.modules.accounts.reserve_guard import kept_for_owner
+from app.modules.limit_warmup.constants import _ANTHROPIC_CONTINUOUS_WINDOW
+from app.modules.limit_warmup.dispatch import WarmupDispatch
+from app.modules.quota_planner.logic import PlannerSettings
+from app.modules.quota_planner.warmup import QuotaWarmupService
+from app.modules.usage.repository import UsageRepository
 
 REGULAR = "seat-regular"
 RESERVE = "seat-reserve"
@@ -309,3 +320,52 @@ def test_reserve_keeps_serving_while_the_regular_account_cannot(balancer, userag
         assert response.status_code == 404 and served is None
     else:
         assert served == RESERVE
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize(("weekly", "sends"), [(79, True), (85, False)])
+async def test_background_checks_leave_a_floored_account_alone(tmp_path, monkeypatch, app_instance, weekly, sends):
+    account = Account(
+        id=RESERVE,
+        email="r@example.invalid",
+        provider="anthropic",
+        plan_type="claude",
+        access_token_encrypted=b"x",
+        refresh_token_encrypted=b"x",
+        last_refresh=datetime.now(timezone.utc).replace(tzinfo=None),
+        status=AccountStatus.ACTIVE,
+    )
+    monkeypatch.setenv("AGENT_LB_POOL_RESERVE_FLOORS", f"{RESERVE}=20")
+    get_settings.cache_clear()
+    now = datetime.now(timezone.utc)
+    async with SessionLocal(expire_on_commit=False) as session:
+        session.add(account)
+        await session.commit()
+        await UsageRepository(session).add_entry(
+            RESERVE,
+            weekly,
+            window="secondary",
+            reset_at=int((now + timedelta(days=4)).timestamp()),
+            window_minutes=10080,
+        )
+    assert await kept_for_owner(account) is not sends
+    attempts = AsyncMock()
+    attempts.claim_continuous_attempt.return_value = None
+    await WarmupDispatch(attempts)._enqueue_warmup_send(
+        account=account,
+        window=_ANTHROPIC_CONTINUOUS_WINDOW,
+        reset_at=1,
+        settings=Mock(),
+        sender=Mock(),
+        semaphore=asyncio.Semaphore(1),
+        latest_attempts={},
+    )
+    assert attempts.claim_continuous_attempt.called is sends
+    auto = PlannerSettings(mode="auto", allow_synthetic_traffic=True, dry_run=False, max_warmups_per_day=0)
+    async with SessionLocal() as session:
+        gate = QuotaWarmupService(session)._execution_gate
+        _, reason = await gate(settings=auto, account=account, model=OPUS, force_probe=True)
+    assert reason == ("daily_warmup_count_budget_exhausted" if sends else "reserve_floor")
+    account.status = AccountStatus.REAUTH_REQUIRED
+    assert not await kept_for_owner(account)
+    get_settings.cache_clear()

@@ -24,6 +24,8 @@ DRIFT_ALERT_S = 30 * 60
 HAND_DEPLOY_GRACE_S = 30 * 60
 RETRY_AFTER_S = 30 * 60
 MAX_ATTEMPTS = 3
+BUSY_ALERT_S = 2 * 3600
+HANDOFF_MAX_MIN = 120
 LABEL = "follow"
 
 
@@ -122,7 +124,6 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
         saved = tree.backup(paths, LABEL)
         runtime_bin.save(bin_todo, saved / "bin")
         old_lock = tree.lock_sha(paths.runtime)
-        front_before = systemd_handoff.front_digest(paths.runtime)
     report = runtime_bin.BinReport()
     try:
         with timed(state, "install"):
@@ -141,10 +142,10 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
             rc, tail = 0, [""]
             log_line(paths, f"runtime-follow: cli-only host, no local service to restart for {want[:10]}")
         elif units:
-            front_after = systemd_handoff.front_digest(paths.runtime)
-            rc, tail = systemd_handoff.restart(
-                systemd_handoff.units_to_restart(units, front_before, front_after), paths
-            )
+            state["handoff_at"] = utc()
+            save(paths, state)
+            rc, tail = systemd_handoff.restart(systemd_handoff.without_front(units), paths)
+            state.pop("handoff_at", None)
         else:
             cmd = [
                 str(paths.bin_dir / "lb-restart"),
@@ -159,10 +160,14 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
             except (OSError, subprocess.TimeoutExpired) as exc:
                 rc, tail = 1, [str(exc)]
     if rc != 0:
-        result = failed(paths, state, want, saved, old_lock, before, f"restart rc={rc}: {tail[0][:200]}")
-        if units:
-            systemd_handoff.restart(units, paths)
+        held = bool(units) and rc == systemd_handoff.HELD
+        why = tail[0][:200] if held else f"restart rc={rc}: {tail[0][:200]}"
+        result = failed(paths, state, want, saved, old_lock, before, why, held=held)
+        if units and not held:
+            systemd_handoff.restart(systemd_handoff.without_front(units), paths)
         return result
+    if units and tail[0]:
+        alert(paths, state, f"ceiling:{want}", f"update to origin/main {want[:12]}: {tail[0]}")
     state["restarted_at"] = utc()
     for key in runtime_plan.PENDING_KEYS:
         state.pop(key, None)
@@ -178,7 +183,9 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
     return True
 
 
-def failed(paths: Paths, state: dict, want: str, saved: Path, old_lock: str, before: str, why: str) -> bool:
+def failed(
+    paths: Paths, state: dict, want: str, saved: Path, old_lock: str, before: str, why: str, *, held: bool = False
+) -> bool:
     restored = "restored"
     try:
         with timed(state, "restore"):
@@ -190,6 +197,11 @@ def failed(paths: Paths, state: dict, want: str, saved: Path, old_lock: str, bef
         restored = f"RESTORE FAILED ({exc}); backup {saved}"
     entry = state["attempts"][want]
     entry["error"] = why
+    if held:
+        entry["count"] -= 1
+        tree.prune_backups(paths, LABEL)
+        alert(paths, state, f"held:{want}", f"update to origin/main {want[:12]} waits: {why}; disk {restored}")
+        return False
     alert(
         paths,
         state,
@@ -241,6 +253,9 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
     state.pop("error", None)
     if (paths.root / ".sync.lock").is_dir():
         return 0
+    state.pop("handoff_at", None)
+    if not cli_only() and not restart_lock_busy(paths):
+        systemd_handoff.recover(os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split(), paths)
     if not (paths.runtime / "pyproject.toml").is_file():
         raise RuntimeError(f"{paths.runtime} is not an installed runtime")
     with timed(state, "fetch"):
@@ -283,6 +298,8 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         return 0
     if tree.origin_main(paths) != want or tree.staged_rev(paths) != want:
         return 0
+    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
+    front_before = systemd_handoff.front_digest(paths.runtime)
     with timed(state, "live_sync"):
         if live:
             deleted = [
@@ -297,6 +314,14 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
             log_line(
                 paths, f"runtime-follow: refreshed bin {','.join(bin_report.refreshed)} to origin/main {want[:10]}"
             )
+    if systemd_handoff.front_changed(units, front_before, systemd_handoff.front_digest(paths.runtime)):
+        alert(
+            paths,
+            state,
+            f"front:{want}",
+            "the front script changed but carries every connection, so it was not restarted; "
+            "swap it with scripts/front-hot-swap.mjs",
+        )
     if not need:
         if state.get("deployed") != want:
             state["deployed"] = want
@@ -336,9 +361,13 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
     if restart_lock_busy(paths) or (paths.root / ".sync.lock").is_dir():
         state["restart_wait_reason"] = "lock"
         return 0
-    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
     if not cli_only() and systemd_handoff.standby_busy(units, paths):
         state["restart_wait_reason"] = "standby draining"
+        return 0
+    if not cli_only() and systemd_handoff.edge_busy(units, os.environ.get("AGENT_LB_FOLLOW_HEALTH_URL") or ""):
+        state["restart_wait_reason"] = "answers running"
+        if now - (epoch(state["restart_pending_since"]) or now) > BUSY_ALERT_S:
+            alert(paths, state, f"busy:{want}", f"update to origin/main {want[:12]} still waits for running answers")
         return 0
     if not force and (paths.root.parent / "follow.pause").exists():
         return 0
@@ -388,6 +417,9 @@ def summary(paths: Paths) -> tuple[str, bool]:
     text += f"; follower tick {tick_age}m ago" if tick_age is not None else "; follower never ran"
     if state.get("bin_drift"):
         text += f"; bin copies edited by hand: {','.join(state['bin_drift'])}"
+    handoff_age = age_min(state.get("handoff_at"), now)
+    if handoff_age is not None and handoff_age < HANDOFF_MAX_MIN:
+        return f"{text}; switching for {handoff_age}m, running answers finish first", False
     stale = tick_age is None or tick_age > DRIFT_ALERT_S // 60
     if state.get("fetch_error"):
         text += "; fetch failed"

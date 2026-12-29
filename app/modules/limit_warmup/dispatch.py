@@ -11,6 +11,7 @@ from app.core.usage.pricing import get_pricing_for_model
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import Account, DashboardSettings
 from app.db.request_models import AccountLimitWarmup
+from app.modules.accounts.reserve_guard import kept_for_owner
 from app.modules.limit_warmup.constants import (  # noqa: I001  # fmt: skip
     _ANTHROPIC_CONTINUOUS_WINDOW,
     _ANTHROPIC_PRIMER_PROMPT,
@@ -38,7 +39,7 @@ class WarmupDispatch:
         latest_attempts: dict[str, AccountLimitWarmup],
         now: datetime | None = None,
     ) -> tuple[asyncio.Task[LimitWarmupSendOutcome], AccountLimitWarmup] | None:
-        if warmup_active(account):
+        if warmup_active(account) or await kept_for_owner(account):
             return None
         continuous = window in {_ANTHROPIC_CONTINUOUS_WINDOW, _OPENAI_CONTINUOUS_WINDOW}
         model = (
