@@ -180,9 +180,9 @@ class FederationMirrorScheduler:
                     sync_started_at=sync_started_at,
                     encryptor=self.encryptor,
                 )
-        record_withheld_providers(response.withheld_providers)
         if applied or pruned:
             get_account_selection_cache().invalidate()
+        record_withheld_providers(response.withheld_providers)
         if pruned:
             get_api_key_cache().clear()
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 import os
 import time
+from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
@@ -161,8 +163,9 @@ async def test_time_out_of_use_starts_when_it_is_first_seen(tmp_path, monkeypatc
     unwatched = time.time() - 7200
     os.utime(tmp_path / SINCE_FILE, (unwatched, unwatched))
     assert (await status(AccountStatus.REAUTH_REQUIRED))[REGULAR] > second[REGULAR]
-    (tmp_path / SINCE_FILE).write_text("{cut o")
-    assert dict(out_of_use_since()) == {}
+    for broken in ("{cut o", '{"seat-regular": NaN}', '{"seat-regular": 1' + "0" * 400 + "}", "[1]"):
+        (tmp_path / SINCE_FILE).write_text(broken)
+        assert dict(out_of_use_since()) == {}, broken
     assert time.time() - (await status(AccountStatus.REAUTH_REQUIRED))[REGULAR] < 10
     get_settings.cache_clear()
 
@@ -200,8 +203,19 @@ def test_a_standby_opens_the_reserve_only_when_the_main_proxy_withholds_nothing(
     assert held()
     record_withheld_providers({"openai"})
     assert not held()
-    (tmp_path / WITHHELD_FILE).write_text("[cut o")
-    assert held()
+    old = time.time() - 2000
+    os.utime(tmp_path / WITHHELD_FILE, (old, old))
+    assert held(), "the main proxy has been silent for over 30 minutes"
+    for broken in ("[cut o", '[["a"]]', "{}"):
+        (tmp_path / WITHHELD_FILE).write_text(broken)
+        assert held(), broken
+    record_withheld_providers({"openai"})
+    assert not held()
+    with monkeypatch.context() as patched:
+        patched.setattr(Path, "write_text", Mock(side_effect=OSError("disk full")))
+        record_withheld_providers({"anthropic"})
+    assert held(), "a word that could not be stored must not leave the old one standing"
+    assert not list(tmp_path.glob("*.json.*"))
     get_settings.cache_clear()
 
 

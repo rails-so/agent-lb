@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import math
 import time
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -20,6 +22,7 @@ logger = logging.getLogger(__name__)
 SINCE_FILE = "out-of-use.json"
 WITHHELD_FILE = "withheld-providers.json"
 _MAX_UNWATCHED_SECONDS = 3600
+_MAX_WORD_AGE_SECONDS = 1800
 SIGNED_OUT_STATUSES = frozenset(
     {AccountStatus.REAUTH_REQUIRED, AccountStatus.EXCHANGE_UNCERTAIN, AccountStatus.DEACTIVATED}
 )
@@ -45,8 +48,11 @@ def _path(name: str) -> Path:
 def _write(name: str, value: object) -> None:
     path = _path(name)
     draft = path.with_name(f"{name}.{uuid4().hex}")
-    draft.write_text(json.dumps(value))
-    draft.replace(path)
+    try:
+        draft.write_text(json.dumps(value))
+        draft.replace(path)
+    finally:
+        draft.unlink(missing_ok=True)
 
 
 def out_of_use_since() -> Mapping[str, float]:
@@ -54,10 +60,11 @@ def out_of_use_since() -> Mapping[str, float]:
     try:
         if time.time() - path.stat().st_mtime > _MAX_UNWATCHED_SECONDS:
             return {}
-        return {str(account_id): float(since) for account_id, since in json.loads(path.read_text()).items()}
+        since = {str(account_id): float(value) for account_id, value in json.loads(path.read_text()).items()}
+        return {account_id: value for account_id, value in since.items() if math.isfinite(value)}
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
+    except (OSError, ValueError, TypeError, AttributeError, OverflowError) as exc:
         logger.warning("Out-of-use dates are unreadable; starting over error_type=%s", type(exc).__name__)
         return {}
 
@@ -65,16 +72,27 @@ def out_of_use_since() -> Mapping[str, float]:
 def withheld_providers() -> frozenset[str] | None:
     if not get_settings().federation_peer_url:
         return frozenset()
+    path = _path(WITHHELD_FILE)
     try:
-        value = json.loads(_path(WITHHELD_FILE).read_text())
+        if time.time() - path.stat().st_mtime > _MAX_WORD_AGE_SECONDS:
+            return None
+        value = json.loads(path.read_text())
     except (OSError, ValueError):
         return None
-    return frozenset(value) if isinstance(value, list) else None
+    if not isinstance(value, list) or not all(isinstance(provider, str) for provider in value):
+        return None
+    return frozenset(value)
 
 
 def record_withheld_providers(providers: Iterable[str] | None) -> None:
-    if reserve_floors():
+    if not reserve_floors():
+        return
+    try:
         _write(WITHHELD_FILE, None if providers is None else sorted(providers))
+    except OSError as exc:
+        logger.warning("Could not store what the main proxy withholds error_type=%s", type(exc).__name__)
+        with contextlib.suppress(OSError):
+            _path(WITHHELD_FILE).unlink(missing_ok=True)
 
 
 async def record_out_of_use() -> None:
