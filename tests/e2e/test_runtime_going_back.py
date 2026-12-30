@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import socket
+import subprocess
+import sys
+import threading
+import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 
-from tests.e2e.follow_support import Host
+from tests.e2e.follow_support import STANDBY, Host, free_port
+
+FRONT = Path(__file__).resolve().parents[2] / "scripts/agent-lb-front.mjs"
 
 
 @pytest.fixture
@@ -103,17 +110,63 @@ def test_an_interrupted_update_is_not_reported_as_healthy(host: Host) -> None:
     assert "still runs the old version" in host.log()
 
 
-def test_a_broken_standby_leaves_the_running_version_alone(host: Host) -> None:
+@pytest.fixture
+def primary(host: Host) -> Host:
     with socket.socket() as sock:
         if sock.connect_ex(("127.0.0.1", 2459)) == 0:
             pytest.skip("the standby port is in use on this machine")
     host.env["AGENT_LB_FOLLOW_SYSTEMD_UNITS"] = "agent-lb"
     host.tool("systemd-run", "#!/bin/sh\nexit 1\n")
     host.install("good")
-    pid = (host.base / "pid").read_text()
-    host.tool("systemd-run", "#!/bin/sh\nexit 0\n")
-    host.release("bad", crashes=True)
-    assert host.follow("tick").returncode == 1
-    assert (host.base / "pid").read_text() == pid and os.path.exists(f"/proc/{pid}")
-    assert (host.running(), host.installed()) == ("good", "good")
-    assert "never became healthy on the standby" in host.record()["note"]
+    return host
+
+
+def test_a_broken_standby_leaves_the_running_version_alone(primary: Host) -> None:
+    pid = (primary.base / "pid").read_text()
+    primary.tool("systemd-run", "#!/bin/sh\nexit 0\n")
+    primary.release("bad", crashes=True)
+    assert primary.follow("tick").returncode == 1
+    assert (primary.base / "pid").read_text() == pid and os.path.exists(f"/proc/{pid}")
+    assert (primary.running(), primary.installed()) == ("good", "good")
+    assert "never became healthy on the standby" in primary.record()["note"]
+
+
+def test_the_front_answers_through_a_switch_and_the_way_back(primary: Host) -> None:
+    listen, state = free_port(), primary.base / "state"
+    state.mkdir()
+    primary.tool("systemd-run", STANDBY.format(python=sys.executable, base=str(primary.base)))
+    env = {
+        **os.environ,
+        "AGENT_LB_FRONT_LISTEN_PORT": str(listen),
+        "AGENT_LB_FRONT_UPSTREAM_PORTS": f"{primary.port},2459",
+        "AGENT_LB_FRONT_PREFERRED_FILE": str(state / "preferred"),
+        "AGENT_LB_FRONT_STATE_FILE": str(state / "front.json"),
+    }
+    seen, failures, done = [], [], threading.Event()
+
+    def client() -> None:
+        while not done.wait(0.1):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{listen}/health", timeout=20) as resp:
+                    seen.append(json.load(resp)["version"])
+            except (OSError, ValueError) as exc:
+                failures.append(repr(exc))
+
+    with subprocess.Popen(["node", str(FRONT)], env=env, stdout=subprocess.DEVNULL) as front:
+        try:
+            primary.wait_for(listen)
+            caller = threading.Thread(target=client)
+            caller.start()
+            primary.release("next")
+            assert primary.follow("tick").returncode == 0, primary.log()
+            primary.release("bad", ready=False)
+            assert primary.follow("tick").returncode == 1
+            assert primary.running() == "next"
+            done.set()
+            caller.join()
+        finally:
+            done.set()
+            front.terminate()
+    assert failures == []
+    assert [version for version, _ in itertools.groupby(seen)] == ["good", "next", "bad", "next"]
+    assert json.loads((state / "front.json").read_text())["preferred"] == primary.port

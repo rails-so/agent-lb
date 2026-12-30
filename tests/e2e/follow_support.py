@@ -43,7 +43,8 @@ SYSTEMCTL = """#!{python}
 import os, signal, subprocess, sys
 from pathlib import Path
 base, args = Path({base!r}), sys.argv[2:]
-pid_file, log = base / "pid", base / "systemctl.log"
+standby = "agent-lb-standby" in args
+pid_file, log = base / ("standby-pid" if standby else "pid"), base / "systemctl.log"
 with log.open("a") as fh:
     fh.write(" ".join(args) + "\\n")
 def alive(pid):
@@ -61,6 +62,8 @@ if args[0] == "restart":
     pid_file.write_text(str(child.pid))
 elif args[0] == "show" and "ExecStart" in args:
     print("ExecStart={{ argv[]=service ; }}")
+elif args[0] == "stop" and alive(pid):
+    os.kill(int(pid), signal.SIGKILL)
 elif args[0] == "show" and args[1] == "agent-lb-standby":
     count = base / "standby-restarts"
     count.write_text(str(int(count.read_text() if count.exists() else 0) + 1))
@@ -72,6 +75,17 @@ elif args[0] == "show" and "ActiveEnterTimestamp" in args:
     print(f"@{{int(pid_file.stat().st_mtime)}}")
 elif args[0] == "show" and "TimeoutStopUSec" in args:
     print("2min")
+"""
+
+
+STANDBY = """#!{python}
+import os, subprocess, sys
+from pathlib import Path
+base = Path({base!r})
+child = subprocess.Popen([sys.executable, str(base / "service.py"), str(base / "runtime"), "2459"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True, cwd=base)
+(base / "standby-pid").write_text(str(child.pid))
 """
 
 
@@ -157,6 +171,17 @@ class Host:
         assert self.running() == version
         return rev
 
+    def wait_for(self, port: int) -> None:
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=1).close()
+                return
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.1)
+
     def running(self) -> str:
         deadline = time.monotonic() + 5
         while True:
@@ -181,6 +206,7 @@ class Host:
         return (self.root / "sync.log").read_text()
 
     def stop(self) -> None:
-        pid = self.base / "pid"
-        if pid.exists():
-            subprocess.run(["kill", "-9", pid.read_text()], capture_output=True)
+        for name in ("pid", "standby-pid"):
+            pid = self.base / name
+            if pid.exists():
+                subprocess.run(["kill", "-9", pid.read_text()], capture_output=True)
