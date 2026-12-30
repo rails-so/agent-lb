@@ -1,0 +1,1 @@
+Fetching the shared account list no longer reads the whole usage history each time, and the usage exports read only the days they need from the request log.

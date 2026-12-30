@@ -24,6 +24,7 @@ from app import (
     usage_export_hourly,
 )
 from app.core.config.service_database import LOCAL_DATABASE_URL, primary_database_url
+from app.usage_export_sql import READ_OPTIONS
 
 USAGE_FILE = "usage-48h.json"
 HEADROOM_FILE = "headroom.json"
@@ -47,7 +48,7 @@ def collect(
     with psycopg.connect(
         _plain_url(url),
         connect_timeout=15,
-        options="-c default_transaction_read_only=on -c statement_timeout=120000",
+        options=READ_OPTIONS,
     ) as connection:
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         connection.read_only = True
