@@ -37,7 +37,7 @@ The others install a revision only once the first server reports it as `healthy`
 
 ## Going back
 
-After the switch the follower watches the service for `AGENT_LB_FOLLOW_WATCH_S` seconds, 60 by default. It puts the old version back when a unit stops or restarts by itself, when `/health` fails for 15 seconds, or when `/health/ready` fails for 30 seconds although it worked before the update. That revision isn't tried again without `--force`. If answers are still running, the old version starts once they finish.
+After the switch the follower watches the service for `AGENT_LB_FOLLOW_WATCH_S` seconds, 60 by default. 0 turns the watch off. It puts the old version back when a unit stops or restarts by itself, when `/health` fails for 15 seconds, or when `/health/ready` fails for 30 seconds although it worked before the update. That revision isn't tried again without `--force`. If answers are still running, the old version starts once they finish.
 
 With a standby, a new version that never becomes healthy there leaves the running service alone.
 

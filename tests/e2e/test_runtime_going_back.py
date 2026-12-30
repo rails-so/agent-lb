@@ -37,6 +37,7 @@ def test_a_version_that_starts_and_then_dies_goes_back(host: Host) -> None:
     assert host.follow("check").returncode == 1
     host.follow("tick")
     assert host.running() == "good"
+    host.env["AGENT_LB_FOLLOW_WATCH_S"] = "0"
     fixed = host.install("fixed")
     assert host.record() == {**host.record(), "rev": fixed, "status": "healthy"}
 

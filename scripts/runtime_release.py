@@ -51,6 +51,8 @@ def ready(port: int) -> bool:
 
 
 def watch(units: list[str], port: int, *, was_ready: bool, seconds: float) -> str:
+    if seconds <= 0:
+        return ""
     began = {unit: systemd_handoff.process_of(unit) for unit in units}
     end = time.monotonic() + seconds
     unhealthy_s, not_ready_s = min(UNHEALTHY_S, seconds), min(NOT_READY_S, seconds)
@@ -65,9 +67,9 @@ def watch(units: list[str], port: int, *, was_ready: bool, seconds: float) -> st
         healthy_at = now if answers else healthy_at
         ready_at = now if serves else ready_at
         now = time.monotonic()
-        if now - healthy_at >= unhealthy_s:
+        if not answers and now - healthy_at >= unhealthy_s:
             return f"no healthy answer on :{port} for {unhealthy_s:.0f}s"
-        if now - ready_at >= not_ready_s:
+        if not serves and now - ready_at >= not_ready_s:
             return f"not ready on :{port} for {not_ready_s:.0f}s, ready before the update"
         if now >= end and answers and serves:
             return ""
