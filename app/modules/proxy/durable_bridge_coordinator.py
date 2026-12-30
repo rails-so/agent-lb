@@ -187,19 +187,17 @@ class DurableBridgeSessionCoordinator:
     ) -> None:
         api_key_scope = durable_bridge_api_key_scope(api_key_id)
         async with self._session() as session:
-            repository = DurableBridgeRepository(session)
-            await repository.upsert_alias(
+            await DurableBridgeRepository(session).upsert_alias(
                 session_id=session_id,
                 alias_kind=_DURABLE_TURN_STATE_ALIAS,
                 alias_value=turn_state,
                 api_key_scope=api_key_scope,
-            )
-            await repository.renew_session(
-                session_id=session_id,
-                instance_id=instance_id,
-                owner_epoch=owner_epoch,
-                lease_ttl_seconds=lease_ttl_seconds,
-                latest_turn_state=turn_state,
+                renewal={
+                    "instance_id": instance_id,
+                    "owner_epoch": owner_epoch,
+                    "lease_ttl_seconds": lease_ttl_seconds,
+                    "latest_turn_state": turn_state,
+                },
             )
 
     async def register_previous_response_id(
@@ -216,21 +214,19 @@ class DurableBridgeSessionCoordinator:
     ) -> None:
         api_key_scope = durable_bridge_api_key_scope(api_key_id)
         async with self._session() as session:
-            repository = DurableBridgeRepository(session)
-            await repository.upsert_alias(
+            await DurableBridgeRepository(session).upsert_alias(
                 session_id=session_id,
                 alias_kind=_DURABLE_PREVIOUS_RESPONSE_ALIAS,
                 alias_value=response_id,
                 api_key_scope=api_key_scope,
-            )
-            await repository.renew_session(
-                session_id=session_id,
-                instance_id=instance_id,
-                owner_epoch=owner_epoch,
-                lease_ttl_seconds=lease_ttl_seconds,
-                latest_response_id=response_id,
-                latest_input_item_count=input_item_count,
-                latest_input_full_fingerprint=input_full_fingerprint,
+                renewal={
+                    "instance_id": instance_id,
+                    "owner_epoch": owner_epoch,
+                    "lease_ttl_seconds": lease_ttl_seconds,
+                    "latest_response_id": response_id,
+                    "latest_input_item_count": input_item_count,
+                    "latest_input_full_fingerprint": input_full_fingerprint,
+                },
             )
 
     async def register_session_header(

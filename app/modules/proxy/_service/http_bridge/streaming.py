@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 import logging
 import math
 from collections.abc import AsyncGenerator, Callable
@@ -50,6 +49,7 @@ from app.db.models import (
     StickySessionKind,
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
+from app.modules.proxy._service.http_bridge.delta_relay import next_event_block, read_event_block
 from app.modules.proxy._service.http_bridge.helpers import (
     _effective_http_bridge_idle_ttl_seconds,
     _http_bridge_is_context_overflow_error,
@@ -236,9 +236,7 @@ class _HTTPBridgeStreamingMixin:
         self._raise_for_unsupported_input_image_references(payload)
         rewritten_file_account_id = await self._resolve_file_account_for_responses(payload, headers)
         if runtime_config.enabled:
-            payload_bytes = len(
-                json.dumps(payload.to_payload(), ensure_ascii=True, separators=(",", ":")).encode("utf-8")
-            )
+            payload_bytes = len(payload.encode_payload(payload.to_payload()))
             ws_budget = _ws_transport_payload_budget_bytes(_service_get_settings())
             if payload_bytes > ws_budget:
                 logger.info(
@@ -1267,7 +1265,7 @@ class _HTTPBridgeStreamingMixin:
                     if not yielded_any and not keepalive_sent:
                         wait_timeout = max(wait_timeout, _http_bridge_startup_keepalive_grace_seconds())
                     try:
-                        event_block = await asyncio.wait_for(event_queue.get(), timeout=wait_timeout)
+                        event_block = await next_event_block(event_queue, wait_timeout)
                     except asyncio.TimeoutError:
                         keepalive_count += 1
                         downstream_response_id = _websocket_downstream_response_id(request_state)
@@ -1474,8 +1472,7 @@ class _HTTPBridgeStreamingMixin:
                 if event_block is None:
                     break
                 keepalive_count = 0
-                block_payload = parse_sse_data_json(event_block)
-                block_event_type = _event_type_from_payload(None, block_payload)
+                block_payload, block_event_type = read_event_block(event_block)
                 if request_state.latency_first_token_ms is None and is_first_output_event(block_event_type):
                     request_state.latency_first_token_ms = int(
                         (_service_time().monotonic() - request_state.started_at) * 1000

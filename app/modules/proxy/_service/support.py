@@ -7,6 +7,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal, cast
 
 import anyio
@@ -302,8 +303,8 @@ class _HTTPBridgeSession:
     queued_request_count: int
     last_used_at: float
     idle_ttl_seconds: float
-    lifecycle_lock: anyio.Lock = field(default_factory=anyio.Lock)
-    reconnect_lock: anyio.Lock = field(default_factory=anyio.Lock)
+    lifecycle_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
+    reconnect_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
     api_key: ApiKeyData | None = None
     codex_session: bool = False
     prewarmed: bool = False

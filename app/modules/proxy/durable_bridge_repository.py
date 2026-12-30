@@ -13,6 +13,7 @@ from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import HttpBridgeSessionState
 from app.db.session import sqlite_writer_section
 from app.db.session_models import HttpBridgeSessionAlias, HttpBridgeSessionRecord
+from app.modules.proxy.durable_bridge_renewal import DurableBridgeRenewal, renewal_statement
 from app.modules.proxy.durable_bridge_snapshot import DurableBridgeSessionSnapshot, _to_snapshot, _to_snapshot_required
 
 _ANONYMOUS_API_KEY_SCOPE = "__anonymous__"
@@ -252,29 +253,24 @@ class DurableBridgeRepository:
         latest_input_full_fingerprint: str | None = None,
         state: HttpBridgeSessionState | None = None,
     ) -> DurableBridgeSessionSnapshot | None:
-        row = await self._session.get(HttpBridgeSessionRecord, session_id)
-        if row is None:
-            return None
-        if row.owner_instance_id != instance_id or row.owner_epoch != owner_epoch:
-            return _to_snapshot(row)
-        now = utcnow()
-        row.lease_expires_at = now + timedelta(seconds=max(1.0, lease_ttl_seconds))
-        row.last_seen_at = now
-        if latest_turn_state is not None:
-            row.latest_turn_state = latest_turn_state
-        if latest_response_id is not None:
-            row.latest_response_id = latest_response_id
-            if latest_input_item_count is None or latest_input_full_fingerprint is None:
-                row.latest_input_item_count = None
-                row.latest_input_full_fingerprint = None
-        if latest_input_item_count is not None and latest_input_full_fingerprint is not None:
-            row.latest_input_item_count = latest_input_item_count
-            row.latest_input_full_fingerprint = latest_input_full_fingerprint
-        if state is not None:
-            row.state = state
-        await self._commit_writer_section()
-        await self._session.refresh(row)
-        return _to_snapshot(row)
+        statement = renewal_statement(
+            session_id=session_id,
+            instance_id=instance_id,
+            owner_epoch=owner_epoch,
+            lease_ttl_seconds=lease_ttl_seconds,
+            latest_turn_state=latest_turn_state,
+            latest_response_id=latest_response_id,
+            latest_input_item_count=latest_input_item_count,
+            latest_input_full_fingerprint=latest_input_full_fingerprint,
+            state=state,
+        )
+        async with sqlite_writer_section(self._session):
+            result = await self._session.execute(statement.returning(HttpBridgeSessionRecord))
+            snapshot = _to_snapshot(result.scalar_one_or_none())
+            await self._session.commit()
+        if snapshot is not None:
+            return snapshot
+        return _to_snapshot(await self._session.get(HttpBridgeSessionRecord, session_id))
 
     async def release_session(
         self,
@@ -359,6 +355,7 @@ class DurableBridgeRepository:
         alias_kind: str,
         alias_value: str,
         api_key_scope: str,
+        renewal: DurableBridgeRenewal | None = None,
     ) -> None:
         dialect = self._session.get_bind().dialect.name
         values = {
@@ -406,6 +403,8 @@ class DurableBridgeRepository:
             raise RuntimeError(f"DurableBridgeRepository alias upsert unsupported for dialect={dialect!r}")
         async with sqlite_writer_section(self._session):
             await self._session.execute(statement)
+            if renewal is not None:
+                await self._session.execute(renewal_statement(session_id=session_id, **renewal))
             await self._session.commit()
 
     async def _clear_aliases_for_session(self, session_id: str) -> None:

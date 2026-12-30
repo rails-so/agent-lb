@@ -18,7 +18,7 @@ class CachedApiKey(Generic[_CacheValueT]):
 class ApiKeyCache(Generic[_CacheValueT]):
     def __init__(self, ttl_seconds: int = 5, max_entries: int = 10_000) -> None:
         self._cache: dict[str, CachedApiKey[_CacheValueT]] = {}
-        self._lock = anyio.Lock()
+        self._lock = anyio.Lock(fast_acquire=True)
         self._ttl = ttl_seconds
         self._max_entries = max_entries
         self._version = 0

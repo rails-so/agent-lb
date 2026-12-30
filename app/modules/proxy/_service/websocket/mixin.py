@@ -10,9 +10,7 @@ import anyio
 from fastapi import WebSocket
 from pydantic import ValidationError
 
-from app.core.clients.proxy import (
-    ProxyResponseError,
-)
+from app.core.clients.proxy import ProxyResponseError
 from app.core.clients.proxy_websocket import (
     UpstreamResponsesWebSocket,
     filter_inbound_websocket_headers,
@@ -23,20 +21,14 @@ from app.core.errors import (
 )
 from app.core.exceptions import AppError
 from app.core.openai.exceptions import ClientPayloadError
-from app.core.openai.parsing import parse_sse_event
-from app.core.openai.response_observability import (
-    extract_openai_response_metadata,
-)
+from app.core.openai.parsing import parse_sse_event_payload
+from app.core.openai.response_observability import extract_openai_response_metadata
 from app.core.types import JsonValue
 from app.core.utils.request_id import get_request_id
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
-from app.db.models import (
-    Account,
-)
+from app.db.models import Account
 from app.modules.api_keys.service_data import ApiKeyData
-from app.modules.proxy._service.http_bridge.retryable_overload import (
-    retryable_overload_event,
-)
+from app.modules.proxy._service.http_bridge.retryable_overload import retryable_overload_event
 from app.modules.proxy._service.support import (
     _clear_websocket_request_error_overrides,
     _DownstreamWebSocketActivity,
@@ -106,16 +98,12 @@ from app.modules.proxy.helpers import (
 )
 from app.modules.proxy.load_balancer import AccountLease
 from app.modules.proxy.payload_rejections import rejected_payload_error
-from app.modules.proxy.request_policy import (
-    openai_invalid_payload_error,
-)
+from app.modules.proxy.request_policy import openai_invalid_payload_error
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
 )
-from app.modules.proxy.tool_call_dedupe import (
-    response_id_from_payload as tool_call_response_id_from_payload,
-)
+from app.modules.proxy.tool_call_dedupe import response_id_from_payload as tool_call_response_id_from_payload
 
 
 class _WebSocketMixin(
@@ -147,8 +135,8 @@ class _WebSocketMixin(
         openai_cache_affinity_max_age_seconds = settings.openai_cache_affinity_max_age_seconds
         routing_strategy = _facade()._routing_strategy(settings)
         pending_requests: deque[_WebSocketRequestState] = deque()
-        pending_lock = anyio.Lock()
-        client_send_lock = anyio.Lock()
+        pending_lock = anyio.Lock(fast_acquire=True)
+        client_send_lock = anyio.Lock(fast_acquire=True)
         response_create_gate = asyncio.Semaphore(1)
         upstream: UpstreamResponsesWebSocket | None = None
         upstream_reader: asyncio.Task[None] | None = None
@@ -784,7 +772,7 @@ class _WebSocketMixin(
             if isinstance(raw_payload, dict):
                 payload = cast(dict[str, JsonValue], raw_payload)
                 event_block = format_sse_event(payload)
-        event = parse_sse_event(event_block)
+        event = parse_sse_event_payload(payload)
         event_type = _event_type_from_payload(event, payload)
         response_id = _websocket_response_id(event, payload)
         error_message = _websocket_event_error_message(event_type, payload)
