@@ -18,12 +18,13 @@ A host with a front keeps serving on the standby while the old process finishes.
 
 `scripts/checked_tree.py` proves that a commit on main holds the same files that passed on its pull request. It needs all of these:
 
-- One merged pull request into main, from a branch in this repository, produced the commit.
+- One merged pull request into main, from a branch in this repository, produced the commit. It targeted main all along, and no other pull request ever used its branch or its last commit.
+- The pull request head already held the main it was merged into, and `ci.yml` is the same before and after the merge. So the workflow that ran is the one on main.
 - The commit, the pull request head and the merge commit the run tested share one Git tree hash.
-- The latest pull request run of `ci.yml` for that head finished successfully.
+- Every pull request run of `ci.yml` for that head finished successfully.
 - Every server check in that run, including each E2E shard, ran and succeeded. A skipped check doesn't count.
 
-A pull request from a fork never counts. The workflow file is part of the tree, so a changed workflow can only prove itself after somebody merged that same workflow. Any doubt or unreadable answer means a full run on main.
+A pull request from a fork never counts, and neither does one that changes the workflow. The title of a run is only a cross-check, because a branch author can choose it. Any doubt or unreadable answer means a full run on main.
 
 ## One server first
 
@@ -33,15 +34,19 @@ A pull request from a fork never counts. The workflow file is part of the tree, 
 Environment="AGENT_LB_FOLLOW_FIRST_CMD=ssh -o BatchMode=yes first-server cat follow/follow-release.json"
 ```
 
-The others install a revision only once the first server reports it as `healthy`. They stay on their version and alert when it reports `failed` or `stopped`, and also after 30 minutes without a healthy report. `--force` skips this wait, never the checks. Unset, a server installs on its own.
+The others install a revision only once the first server reports it as `healthy`. They stay on their version and alert when it reports `failed` or `stopped`, and also when they have been behind main for 30 minutes. New commits don't restart that time; only an install does. A paused first server holds all the others, on purpose. `--force` skips this wait, never the checks. Unset, a server installs on its own.
 
 ## Going back
 
-After the switch the follower watches the service for `AGENT_LB_FOLLOW_WATCH_S` seconds, 60 by default. 0 turns the watch off. It puts the old version back when a unit stops or restarts by itself, when `/health` fails for 15 seconds, or when `/health/ready` fails for 30 seconds although it worked before the update. That revision isn't tried again without `--force`. If answers are still running, the old version starts once they finish.
+After the switch the follower watches the service for `AGENT_LB_FOLLOW_WATCH_S` seconds, 60 by default. 0 turns the watch off. It puts the old version back when a unit stops or restarts by itself, when `/health` fails for 15 seconds, or when `/health/ready` fails for 30 seconds although it worked before the update. If answers are still running, the old version starts once they finish. A pause that begins in the meantime doesn't stop that: the follower finishes the way back and then stays paused.
+
+Time in which the old code can't read the database either doesn't count against the new version. After ten watch times without the database the follower alerts, leaves the new version running and keeps checking. Until it is healthy, the other servers wait.
+
+A revision that was put back isn't tried again without `--force`. If the database couldn't be read at that moment, it may be tried again later. Later revisions wait too, because they usually carry the same fault: 30 minutes after the first time, then twice as long each time, up to four hours. The follower alerts when that holds a revision. Use `--force` to install a fix sooner. A successful install ends the wait.
 
 With a standby, a new version that never becomes healthy there leaves the running service alone.
 
-An older version refuses to start on a newer database revision. If the new version brings a migration, the follower reads the database revision before it goes back. If the database moved, or its revision can't be read, the follower leaves the new version in place, reports `stopped` and alerts. Release a fixed version, or restore the database by hand and then remove `follow-release.json`.
+An older version refuses to start on a newer database revision. If the new version brings a migration, the follower reads the database revision before it goes back, and again right before the old version starts. If the database moved, or its revision can't be read, the follower leaves the new version in place, reports `stopped` and alerts. Release a fixed version, or restore the database by hand and then remove `follow-release.json`.
 
 Alerts go to the log, and to `AGENT_LB_FOLLOW_ALERT_TO` when it is set.
 

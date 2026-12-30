@@ -28,7 +28,8 @@ if "dies_after" in plan:
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         answers = (base / "answers").read_text() if (base / "answers").exists() else "0"
-        ready = self.path != "/health/ready" or plan.get("ready", True)
+        serves = plan.get("ready", True) and not (base / "database-away").exists()
+        ready = self.path != "/health/ready" or serves
         body = json.dumps({"version": plan["version"], "checks": {"in_flight": answers, "websockets": "0"}}).encode()
         self.send_response(200 if ready else 503)
         self.send_header("Content-Length", str(len(body)))
@@ -104,12 +105,16 @@ class Host:
         tools = base / "tools"
         for path in (self.src / "app", self.runtime / ".venv/bin", base / "bin", tools):
             path.mkdir(parents=True)
+        self.service = SERVICE
         (base / "service.py").write_text(SERVICE)
         (base / "database").write_text("one")
         self.tool("systemctl", SYSTEMCTL.format(python=sys.executable, base=str(base), port=str(self.port)))
         (self.runtime / ".venv/bin/agent-lb").touch()
-        current = self.runtime / ".venv/bin/agent-lb-db"
-        current.write_text(f'#!/bin/sh\ntest "$MARK" = service && cat {base / "database"}\n')
+        current = self.runtime / ".venv/bin/python"
+        current.write_text(
+            f'#!/bin/sh\ntest "$MARK" = service && test "$*" = "-P -m app.db.migrate current" '
+            f"&& test ! -e {base}/database-away && cat {base}/database\n"
+        )
         current.chmod(0o755)
         self.env = {
             "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
@@ -153,6 +158,12 @@ class Host:
         if state.exists():
             state.write_text(json.dumps({**self.state(), "restart_candidate_at": time.time() - 60}))
         return rev
+
+    def change_state(self, **values: object) -> None:
+        (self.root / "follow-state.json").write_text(json.dumps({**self.state(), **values}))
+
+    def end_rest(self) -> None:
+        self.change_state(went_back={**self.state()["went_back"], "until": 0})
 
     def follow(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(

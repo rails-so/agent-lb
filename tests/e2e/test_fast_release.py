@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,7 +16,10 @@ from tests.e2e import shards
 from tests.e2e.follow_support import Host
 
 CHECKED_TREE = Path(__file__).resolve().parents[2] / "scripts/checked_tree.py"
-MAIN, HEAD, TESTED, TREE, OTHER = ("a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40)
+MAIN, HEAD, TESTED, TREE, OTHER, BEFORE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40, "e" * 40, "f" * 40)
+PULL = "2026-01-01T00:00:00Z"
+RUN = "2026-01-01T00:05:00Z"
+FILE = "contents/.github/workflows/ci.yml"
 JOBS = (
     "Plan checks",
     "Repo guards",
@@ -33,7 +37,8 @@ answers = json.loads(Path({answers!r}).read_text())
 if sys.argv[1] == "run":
     print(json.dumps(answers["main"]))
     raise SystemExit
-path = sys.argv[2].removeprefix("repos/{{owner}}/{{repo}}/").split("?")[0]
+path = sys.argv[2].removeprefix("repos/{{owner}}/{{repo}}/")
+path = path if path in answers else path.split("?")[0]
 if path not in answers:
     raise SystemExit(1)
 print(json.dumps(answers[path]))
@@ -41,7 +46,7 @@ print(json.dumps(answers[path]))
 
 
 def commit(sha: str, tree: str) -> dict:
-    return {"sha": sha, "tree": {"sha": tree}}
+    return {"sha": sha, "tree": {"sha": tree}, "parents": [{"sha": BEFORE}]}
 
 
 def answers(main: str = MAIN) -> dict:
@@ -52,13 +57,22 @@ def answers(main: str = MAIN) -> dict:
         f"git/commits/{TESTED}": commit(TESTED, TREE),
         f"commits/{main}/pulls": [
             {
-                "merged_at": "2026-01-01T00:00:00Z",
+                "number": 5,
+                "created_at": PULL,
+                "merged_at": "2026-01-01T00:10:00Z",
                 "merge_commit_sha": main,
-                "base": {"ref": "main", "repo": {"id": 1}},
-                "head": {"sha": HEAD, "repo": {"id": 1}},
+                "base": {"ref": "main", "repo": {"id": 1, "owner": {"login": "owner"}}},
+                "head": {"ref": "change", "sha": HEAD, "repo": {"id": 1}},
             }
         ],
+        "pulls": [{"number": 5}],
+        f"commits/{HEAD}/pulls": [{"number": 5}],
+        "issues/5/events": [{"event": "labeled"}, {"event": "merged"}],
+        f"compare/{BEFORE}...{HEAD}": {"behind_by": 0, "merge_base_commit": {"sha": BEFORE}},
+        f"{FILE}?ref={BEFORE}": {"sha": OTHER},
+        f"{FILE}?ref={main}": {"sha": OTHER},
         "actions/workflows/ci.yml/runs": {
+            "total_count": 1,
             "workflow_runs": [
                 {
                     "id": 7,
@@ -66,6 +80,8 @@ def answers(main: str = MAIN) -> dict:
                     "path": ".github/workflows/ci.yml",
                     "event": "pull_request",
                     "head_sha": HEAD,
+                    "head_branch": "change",
+                    "created_at": RUN,
                     "head_repository": {"id": 1},
                     "repository": {"id": 1},
                     "status": "completed",
@@ -73,7 +89,7 @@ def answers(main: str = MAIN) -> dict:
                     "display_title": f"CI {TESTED} A change",
                     "html_url": "https://example.invalid/runs/7",
                 }
-            ]
+            ],
         },
         "actions/runs/7/jobs": {
             "total_count": len(JOBS),
@@ -120,11 +136,35 @@ def test_only_the_same_files_from_this_repository_count_as_checked(tmp_path: Pat
     reject(lambda found: found[run]["workflow_runs"][0].update(path=".github/workflows/other.yml"))
     reject(lambda found: found[run]["workflow_runs"][0].update(display_title=f"A change CI {TESTED} "))
     newer = {**good[run]["workflow_runs"][0], "id": 8, "run_number": 8, "conclusion": "failure"}
-    reject(lambda found: found[run]["workflow_runs"].append(newer))
+    reject(lambda found: found[run].update(total_count=2, workflow_runs=[*found[run]["workflow_runs"], newer]))
     for at in range(1, len(JOBS)):
         reject(lambda found, at=at: found[jobs]["jobs"][at].update(conclusion="skipped"))
     reject(lambda found: found[jobs]["jobs"].pop(4))
     reject(lambda found: found[jobs].update(total_count=101))
+
+
+def test_a_run_against_another_base_cannot_stand_in_for_main(tmp_path: Path) -> None:
+    good = answers()
+    run = "actions/workflows/ci.yml/runs"
+    changes = {
+        "issues/5/events": [{"event": "base_ref_changed"}, {"event": "merged"}],
+        "pulls": [{"number": 5}, {"number": 4}],
+        f"commits/{HEAD}/pulls": [{"number": 5}, {"number": 4}],
+        f"compare/{BEFORE}...{HEAD}": {"behind_by": 1, "merge_base_commit": {"sha": OTHER}},
+        f"{FILE}?ref={MAIN}": {"sha": TREE},
+    }
+    for event in ("automatic_base_change_succeeded", "base_ref_force_pushed"):
+        assert not proven(tmp_path, {**good, "issues/5/events": [{"event": event}]})
+    assert not proven(tmp_path, {**good, "issues/5/events": [{"event": "labeled"}] * 100})
+    for path, answer in changes.items():
+        assert not proven(tmp_path, {**good, path: answer})
+        assert not proven(tmp_path, {key: value for key, value in good.items() if key != path})
+    for change in ({"head_branch": "other"}, {"created_at": "2025-12-31T00:00:00Z"}):
+        runs = {"total_count": 1, "workflow_runs": [{**good[run]["workflow_runs"][0], **change}]}
+        assert not proven(tmp_path, {**good, run: runs})
+    failed_before = {**good[run]["workflow_runs"][0], "id": 6, "run_number": 6, "conclusion": "failure"}
+    runs = {"total_count": 2, "workflow_runs": [*good[run]["workflow_runs"], failed_before]}
+    assert not proven(tmp_path, {**good, run: runs})
 
 
 def test_the_plan_runs_everything_unless_nothing_shipped_changed() -> None:
@@ -178,6 +218,35 @@ def test_others_install_only_what_the_first_server_runs_healthily(host: Host) ->
     first.write_text(json.dumps({"rev": rev, "status": "healthy"}))
     host.follow("tick")
     assert host.running() == "next"
+
+
+def test_new_commits_do_not_restart_the_wait_for_the_first_server(host: Host) -> None:
+    host.install("good")
+    host.env["AGENT_LB_FOLLOW_FIRST_CMD"] = "false"
+    host.release("one")
+    host.follow("tick")
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 1500))
+    host.change_state(behind_since=since)
+    host.release("two")
+    host.follow("tick")
+    assert host.state()["behind_since"] == since
+    assert "ALERT" not in host.log()
+    early = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 1900))
+    host.change_state(behind_since=early)
+    for version in ("three", "four"):
+        host.release(version)
+        host.follow("tick")
+    assert host.log().count("the first server is unreadable") == 1
+    assert "for 31m" in host.follow("status").stdout
+    assert host.follow("check").returncode == 1
+    host.env["AGENT_LB_FOLLOW_FIRST_CMD"] = f"cat {host.base / 'first.json'}"
+    (host.base / "first.json").write_text(json.dumps({"rev": host.git("rev-parse", "HEAD"), "status": "x" * 5000}))
+    host.follow("tick")
+    assert host.state()["waiting_for_first"]["status"] == "unreadable"
+    host.env.pop("AGENT_LB_FOLLOW_FIRST_CMD")
+    host.follow("tick")
+    assert host.running() == "four"
+    assert "behind_since" not in host.state()
 
 
 def test_a_pause_stops_everything_and_a_quick_look_sees_past_a_stale_mirror(host: Host) -> None:

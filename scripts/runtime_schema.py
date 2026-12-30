@@ -25,27 +25,38 @@ def service_context(unit: str) -> tuple[dict[str, str], str] | None:
         return None
 
 
+def database_revision(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> str:
+    if context is None:
+        return ""
+    env, cwd = context
+    try:
+        done = subprocess.run(
+            [str(runtime / ".venv/bin/python"), "-P", "-m", "app.db.migrate", "current"],
+            env={**env, "PYTHONPATH": str(old)},
+            cwd=cwd,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    found = done.stdout.split()
+    return found[0] if done.returncode == 0 and len(found) == 1 else ""
+
+
+def moved_past(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> bool:
+    known = revisions(old)
+    current = database_revision(old, runtime, context) if known else ""
+    return current not in {"", "none", *known}
+
+
 def why_not_back(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> str:
     known = revisions(old)
     if not revisions(runtime) - known:
         return ""
-    if context is None:
-        return "the new version brings a database migration and the service settings could not be read"
-    env, cwd = context
-    try:
-        done = subprocess.run(
-            [str(runtime / ".venv/bin/agent-lb-db"), "current"],
-            env=env,
-            cwd=cwd,
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        done = None
-    current = done.stdout.split() if done and done.returncode == 0 else []
-    if len(current) == 1 and current[0] in known:
+    current = database_revision(old, runtime, context)
+    if current in known:
         return ""
-    if len(current) == 1:
+    if current:
         return "the database already moved to a revision the old version refuses"
     return "the new version brings a database migration and the database revision could not be read"

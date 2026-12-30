@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from scripts.runtime_tree import Paths, log_line, utc
 
 MAX_ATTEMPTS = 3
 LABEL = "follow"
+MOVED = "NOT started, because the database moved to a revision the old version refuses; it needs a fixed version"
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,7 @@ def deploy(
         [] if cli_only else systemd_handoff.without_front(os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split())
     )
     port = systemd_handoff.health_port()
-    was_ready = bool(units) and runtime_release.ready(port)
+    was_ready = state["was_ready"] = bool(units) and runtime_release.ready(port)
     with timed(state, "backup"):
         saved = tree.backup(paths, LABEL)
         runtime_bin.save(bin_todo, saved / "bin")
@@ -97,10 +99,22 @@ def deploy(
         return failed(paths, state, attempt, f"restart rc={rc}: {tail[0][:200]}", touched=touched)
     state["restarted_at"] = utc()
     if units:
+        check = runtime_release.database_check(paths, saved / "runtime", attempt.context)
         with timed(state, "watch"):
-            trouble = runtime_release.watch(units, port, was_ready=was_ready, seconds=runtime_release.watch_seconds())
+            trouble = runtime_release.watch(
+                units,
+                port,
+                was_ready=was_ready,
+                seconds=runtime_release.watch_seconds(),
+                database_answers=check,
+            )
+        if trouble == runtime_release.DATABASE_AWAY:
+            runtime_release.alert_database(paths, state, want)
+            state.update(deployed=want, deployed_at=utc())
+            return False
         if trouble:
-            entry["count"] = MAX_ATTEMPTS
+            if attempt.context and check():
+                entry["count"] = MAX_ATTEMPTS
             return failed(paths, state, attempt, trouble, touched=True)
     runtime_release.write(paths, want, runtime_release.HEALTHY)
     if units and tail[0]:
@@ -109,6 +123,7 @@ def deploy(
         state.pop(key, None)
     state.update(deployed=want, deployed_at=utc(), in_sync=True, drift_paths=0, drift_sample=[])
     attempts.pop(want, None)
+    runtime_release.installed(state)
     tree.prune_backups(paths, LABEL)
     return True
 
@@ -131,7 +146,7 @@ def held(paths: Paths, state: dict, attempt: Attempt, why: str) -> bool:
     entry["count"] -= 1
     entry["error"] = why
     tree.prune_backups(paths, LABEL)
-    runtime_release.write(paths, attempt.want, "held", why)
+    runtime_release.write(paths, attempt.want, runtime_release.HELD, why)
     if restored == "restored" and not systemd_handoff.has_primary(attempt.units):
         entry.pop("last")
         return False
@@ -162,11 +177,16 @@ def failed(paths: Paths, state: dict, attempt: Attempt, why: str, *, ran: bool =
         if trouble:
             outcome = trouble
         elif touched:
-            outcome = "disk restored; " + start_old(paths, state, attempt.units)
+            outcome = "disk restored; " + start_old(paths, state, attempt.units, attempt.context)
+            if MOVED not in outcome:
+                until = runtime_release.rest(state, time.time())
+                outcome += f"; later versions wait until {until}, or use --force for a fix"
         else:
             outcome = f"live primary kept serving {attempt.before[:12]}; disk restored"
         if unsafe:
             outcome += f"; do not restart it, because {unsafe}"
+    if MOVED in outcome:
+        status = runtime_release.STOPPED
     runtime_release.write(paths, want, status, f"{why}; {outcome}")
     alert(
         paths,
@@ -177,8 +197,15 @@ def failed(paths: Paths, state: dict, attempt: Attempt, why: str, *, ran: bool =
     return False
 
 
-def start_old(paths: Paths, state: dict, units: list[str]) -> str:
-    rc, tail = systemd_handoff.restart(systemd_handoff.without_front(units), paths, going_back=True)
+def start_old(paths: Paths, state: dict, units: list[str], context: tuple[dict[str, str], str] | None = None) -> str:
+    units = systemd_handoff.without_front(units)
+    context = runtime_schema.service_context(systemd_handoff.main_unit(units)) or context
+    if runtime_schema.moved_past(paths.runtime, paths.runtime, context):
+        for key in ("go_back_pending", "went_back"):
+            state.pop(key, None)
+        runtime_release.write(paths, runtime_release.read(paths).get("rev", ""), runtime_release.STOPPED, MOVED)
+        return MOVED
+    rc, tail = systemd_handoff.restart(units, paths, going_back=True)
     if rc == systemd_handoff.HELD:
         state.setdefault("go_back_pending", utc())
         return "the old version starts once running answers finish"
@@ -187,3 +214,9 @@ def start_old(paths: Paths, state: dict, units: list[str]) -> str:
         return f"THE OLD VERSION DID NOT START: {tail[0][:200]}"
     log_line(paths, "runtime-follow: the old version is running again")
     return "the old version is running again"
+
+
+def finish_going_back(paths: Paths, state: dict, units: list[str]) -> None:
+    if state.get("go_back_pending"):
+        outcome = start_old(paths, state, units)
+        alert(paths, state, f"back:{outcome}", f"going back: {outcome}")

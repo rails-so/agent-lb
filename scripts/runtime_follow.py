@@ -109,20 +109,20 @@ def tick(paths: Paths, *, force: bool) -> int:
 
 
 def step(paths: Paths, state: dict, *, force: bool) -> int:
+    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
     if (paths.root.parent / "follow.pause").exists() and not force:
         state["paused"] = True
+        if not cli_only() and not (paths.root / ".sync.lock").is_dir() and not restart_lock_busy(paths):
+            runtime_deploy.finish_going_back(paths, state, units)
         return 0
     state.pop("paused", None)
     state.pop("error", None)
     if (paths.root / ".sync.lock").is_dir():
         return 0
     state.pop("handoff_at", None)
-    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
     if not cli_only() and not restart_lock_busy(paths):
         systemd_handoff.recover(units, paths)
-        if state.get("go_back_pending"):
-            outcome = runtime_deploy.start_old(paths, state, units)
-            alert(paths, state, f"back:{outcome}", f"going back: {outcome}")
+        runtime_deploy.finish_going_back(paths, state, units)
     if not (paths.runtime / "pyproject.toml").is_file():
         raise RuntimeError(f"{paths.runtime} is not an installed runtime")
     with timed(state, "fetch"):
@@ -146,15 +146,17 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         state["main_seen_at"] = utc()
     if state.get("deployed") != want and not cli_only():
         state["in_sync"] = False
+        state.setdefault("behind_since", utc())
         state["waiting_for_checks"] = want
         with timed(state, "checks"):
             if not runtime_checks.verified(paths, want, state):
                 return 0
         state.pop("waiting_for_checks", None)
+        if not force and runtime_release.resting(paths, state, want):
+            return 0
         if not force and not runtime_release.first_allows(paths, state, want):
             return 0
     state.pop("waiting_for_checks", None)
-    state.pop("waiting_for_first", None)
     with timed(state, "stage"):
         manage_static = prepare_stage(paths, state, want)
     with timed(state, "plan"):
@@ -194,6 +196,7 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         )
     if not need:
         runtime_release.settle(paths, state, want, systemd_handoff.without_front(units), systemd_handoff.health_port())
+        runtime_release.installed(state)
         if state.get("deployed") != want:
             state["deployed"] = want
             state["deployed_at"] = utc()
@@ -202,7 +205,7 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         state.pop("drift_since", None)
         state["drift_paths"] = 0
         state["drift_sample"] = []
-        state["in_sync"] = True
+        state["in_sync"] = runtime_release.read(paths).get("status") != runtime_release.INSTALLING
         state["last_scan"] = time.time()
         return 0
     state["in_sync"] = False
@@ -276,6 +279,8 @@ def summary(paths: Paths) -> tuple[str, bool]:
     else:
         if deployed == main:
             drift_age = age_min(state.get("drift_since"), now) or 0
+        elif state.get("behind_since"):
+            drift_age = age_min(state["behind_since"], now) or 0
         elif state.get("main") == main:
             drift_age = age_min(state.get("main_seen_at"), now) or 0
         else:

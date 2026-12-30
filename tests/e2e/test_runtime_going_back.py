@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
@@ -37,8 +38,32 @@ def test_a_version_that_starts_and_then_dies_goes_back(host: Host) -> None:
     assert host.follow("check").returncode == 1
     host.follow("tick")
     assert host.running() == "good"
+    assert host.record()["status"] == "failed"
+
+
+def test_later_versions_wait_after_a_way_back(host: Host) -> None:
+    host.install("good")
+    bad = host.release("bad", dies_after=2)
+    host.follow("tick")
+    for version in ("still-bad", "worse"):
+        host.release(version, dies_after=2)
+        assert host.follow("tick").returncode == 0
+        assert (host.running(), host.record()["rev"]) == ("good", bad)
+    assert host.log().count("was put back") == 1
+    assert "the next one waits until" in host.follow("status").stdout
+    first = host.state()["went_back"]
+    assert 1700 < first["until"] - time.time() <= 1800
+    host.end_rest()
+    assert host.follow("tick").returncode == 1
+    assert host.running() == "good"
+    assert host.state()["went_back"]["until"] - time.time() > 3400
     host.env["AGENT_LB_FOLLOW_WATCH_S"] = "0"
-    fixed = host.install("fixed")
+    fixed = host.release("fixed")
+    host.follow("tick")
+    assert host.running() == "good"
+    assert host.follow("tick", "--force").returncode == 0
+    assert host.running() == "fixed"
+    assert "went_back" not in host.state()
     assert host.record() == {**host.record(), "rev": fixed, "status": "healthy"}
 
 
@@ -48,6 +73,40 @@ def test_a_version_that_loses_its_database_goes_back(host: Host) -> None:
     assert host.follow("tick").returncode == 1
     assert host.running() == "good"
     assert "ready before the update" in host.record()["note"]
+
+
+def test_a_database_that_is_away_does_not_blame_the_new_version(host: Host) -> None:
+    host.install("good")
+    rev = host.release("next")
+    away = host.base / "database-away"
+    blip = threading.Timer(12, away.unlink)
+    (host.base / "service.py").write_text(
+        host.service.replace(
+            "plan = json", 'Path(sys.argv[1]).parent.joinpath("database-away").touch()\nplan = json', 1
+        )
+    )
+    blip.start()
+    assert host.follow("tick").returncode == 0
+    blip.join()
+    assert host.running() == "next"
+    assert host.record() == {**host.record(), "rev": rev, "status": "healthy"}
+
+
+def test_a_database_that_stays_away_holds_the_others_until_it_is_back(host: Host) -> None:
+    host.install("good")
+    host.env["AGENT_LB_FOLLOW_WATCH_S"] = "1"
+    host.release("next")
+    (host.base / "service.py").write_text(
+        host.service.replace(
+            "plan = json", 'Path(sys.argv[1]).parent.joinpath("database-away").touch()\nplan = json', 1
+        )
+    )
+    assert host.follow("tick").returncode == 1
+    assert (host.running(), host.record()["status"]) == ("next", "installing")
+    assert "the database cannot be read" in host.log()
+    (host.base / "database-away").unlink()
+    assert host.follow("tick").returncode == 0
+    assert (host.running(), host.record()["status"]) == ("next", "healthy")
 
 
 def test_a_moved_database_stops_the_way_back(host: Host) -> None:
@@ -71,22 +130,46 @@ def test_an_unused_migration_does_not_stop_the_way_back(host: Host) -> None:
     assert (host.running(), host.record()["status"]) == ("good", "failed")
 
 
-def test_going_back_waits_for_running_answers(host: Host) -> None:
-    host.install("good")
+def pending(host: Host) -> None:
+    host.install("good", migration="one", needs=["one"])
     host.release("bad", ready=False)
     (host.base / "service.py").write_text(
-        (host.base / "service.py")
-        .read_text()
-        .replace("plan = json", 'Path(sys.argv[1]).parent.joinpath("answers").write_text("1")\nplan = json', 1)
+        host.service.replace(
+            "plan = json", 'Path(sys.argv[1]).parent.joinpath("answers").write_text("1")\nplan = json', 1
+        )
     )
     assert host.follow("tick").returncode == 1
     assert (host.running(), host.installed()) == ("bad", "good")
     assert "starts once running answers finish" in host.log()
     assert host.follow("check").returncode == 1
     (host.base / "answers").write_text("0")
+
+
+def test_going_back_waits_for_running_answers(host: Host) -> None:
+    pending(host)
     host.follow("tick")
     assert host.running() == "good"
     assert "go_back_pending" not in host.state()
+
+
+def test_a_pause_lets_a_pending_way_back_finish(host: Host) -> None:
+    pending(host)
+    (host.base / "follow.pause").touch()
+    host.release("next")
+    host.follow("tick")
+    assert (host.running(), host.state()["paused"]) == ("good", True)
+    host.end_rest()
+    host.follow("tick")
+    assert host.running() == "good"
+
+
+def test_a_database_that_moves_late_stops_a_pending_way_back(host: Host) -> None:
+    pending(host)
+    (host.base / "database").write_text("two")
+    host.follow("tick")
+    assert (host.running(), host.record()["status"]) == ("bad", "stopped")
+    assert "NOT started, because the database moved" in host.log()
+    host.install("fixed", needs=["one", "two"])
 
 
 def test_running_answers_hold_a_host_without_a_standby(host: Host) -> None:
