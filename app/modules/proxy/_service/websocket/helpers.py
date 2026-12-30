@@ -100,9 +100,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_is_context_overflow_error as _http_bridge_is_context_overflow_error,
 )
 from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_is_previous_response_owner_unavailable as _http_bridge_is_previous_response_owner_unavailable,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_key_strength as _http_bridge_key_strength,
 )
 from app.modules.proxy._service.http_bridge.helpers import (
@@ -299,7 +296,7 @@ def _websocket_continuity_anchor_for_payload(
         or not client_kept_answer(
             responses_payload.input,
             stored_count=stored_count,
-            call_ids=continuity_state.last_pending_function_call_ids,
+            call_ids=continuity_state.last_completed_call_ids,
         )
     ):
         return None
@@ -347,11 +344,13 @@ def _record_websocket_continuity_completion(
         continuity_state.last_completed_input_count = 0
         continuity_state.last_completed_input_prefix_fingerprint = None
         continuity_state.last_pending_function_call_ids = []
+        continuity_state.last_completed_call_ids = set()
         return
     continuity_state.last_completed_response_id = response_id
     continuity_state.last_completed_input_count = request_state.input_item_count
     continuity_state.last_completed_input_prefix_fingerprint = request_state.input_full_fingerprint
     continuity_state.last_pending_function_call_ids = list(request_state.pending_function_call_ids)
+    continuity_state.last_completed_call_ids = set(request_state.issued_call_ids)
 
 
 def _websocket_response_id(event: OpenAIEvent | None, payload: dict[str, JsonValue] | None) -> str | None:

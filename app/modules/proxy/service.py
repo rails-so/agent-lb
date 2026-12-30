@@ -166,9 +166,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_is_context_overflow_error as _http_bridge_is_context_overflow_error,
 )
 from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_is_previous_response_owner_unavailable as _http_bridge_is_previous_response_owner_unavailable,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_key_strength as _http_bridge_key_strength,
 )
 from app.modules.proxy._service.http_bridge.helpers import (
@@ -338,9 +335,6 @@ from app.modules.proxy._service.response_create import (
 )
 from app.modules.proxy._service.response_create import (
     _response_create_text_with_size_guard as _response_create_text_with_size_guard,
-)
-from app.modules.proxy._service.response_create import (
-    _response_output_item_done_function_call_id as _response_output_item_done_function_call_id,
 )
 from app.modules.proxy._service.response_create import (
     _responses_request_contains_input_image as _responses_request_contains_input_image,

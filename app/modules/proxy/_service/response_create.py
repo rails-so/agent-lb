@@ -238,16 +238,6 @@ def _inject_missing_interrupted_function_call_outputs(
     ]
 
 
-def _response_output_item_done_function_call_id(payload: dict[str, JsonValue] | None) -> str | None:
-    if not isinstance(payload, dict) or payload.get("type") != "response.output_item.done":
-        return None
-    item = payload.get("item")
-    if not isinstance(item, dict) or item.get("type") != "function_call":
-        return None
-    call_id = item.get("call_id")
-    return call_id if isinstance(call_id, str) and call_id else None
-
-
 def _response_create_too_large_error_envelope(
     actual_bytes: int,
     max_bytes: int,
