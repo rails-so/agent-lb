@@ -73,6 +73,7 @@ class _SelectionInputs:
     error_message: str | None = None
     error_code: str | None = None
     ignore_standard_quota_account_ids: frozenset[str] = frozenset()
+    held_reserve_account_ids: frozenset[str] = frozenset()
     ignore_standard_quota_status: bool = False
     persist_standard_quota_status: bool = True
     routing_policy_override: str | None = None
@@ -207,6 +208,7 @@ def _clone_selection_inputs(
         error_message=selection_inputs.error_message,
         error_code=selection_inputs.error_code,
         ignore_standard_quota_account_ids=frozenset(selection_inputs.ignore_standard_quota_account_ids),
+        held_reserve_account_ids=selection_inputs.held_reserve_account_ids,
         ignore_standard_quota_status=selection_inputs.ignore_standard_quota_status,
         persist_standard_quota_status=selection_inputs.persist_standard_quota_status,
         routing_policy_override=selection_inputs.routing_policy_override,

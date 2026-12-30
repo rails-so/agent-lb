@@ -13,7 +13,9 @@ from app.db.federation_models import FederationUsageDaily
 from app.db.models import Account
 from app.db.request_models import RequestLog
 from app.modules.federation.schemas import FederationRequestLogRow, FederationUsageDayRollup
+from app.modules.proxy.last_resort import holding_providers
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
+from app.modules.usage.repository import UsageRepository
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +27,13 @@ class StoredFederationUsageRollup:
 
 class FederationUsageRepository:
     _session: AsyncSession
+
+    async def withheld_providers(self, accounts: list[Account], sent_ids: set[str]) -> set[str]:
+        unsent = [account for account in accounts if account.id not in sent_ids]
+        weekly = await UsageRepository(self._session).latest_by_account(
+            window="secondary", account_ids=[account.id for account in unsent]
+        )
+        return set(holding_providers(unsent, weekly))
 
     async def upsert_usage_report(
         self,

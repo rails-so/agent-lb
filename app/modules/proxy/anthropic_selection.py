@@ -100,11 +100,7 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
                 if eligibility.weekly_exhausted_count
                 else ""
             )
-            floor_suffix = (
-                " The reserve account is at its floor and kept for its owner."
-                if eligibility.reserve_floor_count
-                else ""
-            )
+            floor_suffix = " The reserve account is kept for its owner." if eligibility.reserve_floor_count else ""
             raise selection_refusal.SelectionRefusal(
                 429,
                 (

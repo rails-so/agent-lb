@@ -144,7 +144,10 @@ class FederationService:
                 )
             )
         return FederationMirrorResponse(
-            instance_id=local_id, accounts=mirror_accounts, present_account_ids={account.id for account in accounts}
+            instance_id=local_id,
+            accounts=mirror_accounts,
+            present_account_ids={account.id for account in accounts},
+            withheld_providers=await self._repo.withheld_providers(accounts, {sent.account_id for sent in mirror_accounts}),
         )
 
     async def checkout(self, account_id: str, taker_instance_id: str, nonce: str) -> FederationCheckoutResponse:

@@ -32,6 +32,7 @@ from app.modules.federation.schemas import (
 )
 from app.modules.federation.sticky_pin_sync import SEED_MARKER_NAME, StickyPinSync
 from app.modules.proxy.account_cache import get_account_selection_cache
+from app.modules.proxy.out_of_use import record_withheld_providers
 
 logger = logging.getLogger(__name__)
 
@@ -181,6 +182,7 @@ class FederationMirrorScheduler:
                 )
         if applied or pruned:
             get_account_selection_cache().invalidate()
+        record_withheld_providers(response.withheld_providers)
         if pruned:
             get_api_key_cache().clear()
 
