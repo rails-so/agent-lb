@@ -402,9 +402,9 @@ class DurableBridgeRepository:
         else:
             raise RuntimeError(f"DurableBridgeRepository alias upsert unsupported for dialect={dialect!r}")
         async with sqlite_writer_section(self._session):
-            await self._session.execute(statement)
             if renewal is not None:
                 await self._session.execute(renewal_statement(session_id=session_id, **renewal))
+            await self._session.execute(statement)
             await self._session.commit()
 
     async def _clear_aliases_for_session(self, session_id: str) -> None:
