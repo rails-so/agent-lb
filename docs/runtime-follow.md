@@ -46,3 +46,7 @@ An older version refuses to start on a newer database revision. If the new versi
 Alerts go to the log, and to `AGENT_LB_FOLLOW_ALERT_TO` when it is set.
 
 This covers systemd hosts. Where `lb-restart` does the restart, its result decides. A fault that appears after the watch, or that leaves both health answers intact, isn't noticed.
+
+## Test shards
+
+CI splits the E2E tests over 14 runners using the seconds in `tests/e2e/durations.json`. A test that isn't listed counts as half a second and still runs. Each shard prints its slow tests. Copy their times into the file when the shards drift apart.
