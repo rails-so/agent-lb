@@ -1,4 +1,5 @@
 name: CI
+run-name: ${{ github.event_name == 'pull_request' && format('CI {0} {1}', github.sha, github.event.pull_request.title) || '' }}
 
 on:
   pull_request:
@@ -17,9 +18,14 @@ jobs:
     name: Plan checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
       guards: ${{ steps.plan.outputs.guards }}
       python: ${{ steps.plan.outputs.python }}
+      e2e: ${{ steps.plan.outputs.e2e }}
       frontend: ${{ steps.plan.outputs.frontend }}
       package: ${{ steps.plan.outputs.package }}
       macos_menubar: ${{ steps.plan.outputs.macos_menubar }}
@@ -29,91 +35,15 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+          persist-credentials: false
       - name: Classify changed paths
         id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import subprocess
-          from pathlib import Path
-
-          event = os.environ["EVENT_NAME"]
-          zero = "0" * 40
-
-          def git(*args: str) -> str:
-              return subprocess.check_output(["git", *args], text=True).strip()
-
-          def ref_exists(ref: str) -> bool:
-              return bool(ref) and ref != zero and subprocess.run(
-                  ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
-                  stdout=subprocess.DEVNULL,
-                  stderr=subprocess.DEVNULL,
-              ).returncode == 0
-
-          if event == "pull_request":
-              candidate = os.environ.get("PR_BASE_SHA", "")
-              base = git("merge-base", candidate, "HEAD") if ref_exists(candidate) else ""
-          else:
-              candidate = os.environ.get("PUSH_BEFORE_SHA", "")
-              if ref_exists(candidate):
-                  base = candidate
-              elif ref_exists("HEAD~1"):
-                  base = git("rev-parse", "HEAD~1")
-              else:
-                  base = ""
-
-          changed = []
-          if base:
-              paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
-              changed = [os.fsdecode(path) for path in paths.split(b"\0") if path]
-
-          def matches(prefixes: tuple[str, ...], exact: set[str] = set()) -> bool:
-              return any(p in exact or p.startswith(prefixes) for p in changed)
-
-          macos_changed = matches(("clients/macos-menubar/",))
-
-          if event == "push" or not base:
-              python_job = "run"
-              frontend_job = "run"
-              macos_job = "run" if macos_changed else "skip"
-          else:
-              workflow_or_root = matches(
-                  (),
-                  {".github/workflows/ci.yml", ".github/workflows/publish.yml",
-                   "Makefile", "check", "noxfile.py", "pyproject.toml", "uv.lock", "Dockerfile"},
-              )
-              python_changed = workflow_or_root or matches(
-                  ("app/", "tests/", "scripts/", "alembic/", "migrations/"),
-              ) or any(
-                  p.startswith("clients/") and not p.startswith("clients/macos-menubar/")
-                  for p in changed
-              )
-              frontend_changed = workflow_or_root or matches(("frontend/",))
-              python_job = "run" if python_changed else "skip"
-              frontend_job = "run" if frontend_changed else "skip"
-              macos_job = "run" if macos_changed else "skip"
-
-          package_changed = python_job == "run" or frontend_job == "run" or matches(
-              ("config/",), {"README.md", "LICENSE", ".gitignore"}
-          )
-          outputs = {
-              "guards": "run",
-              "python": python_job,
-              "frontend": frontend_job,
-              "package": "run" if package_changed else "skip",
-              "macos_menubar": macos_job,
-              "base": base,
-          }
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
-              for key, value in outputs.items():
-                  fh.write(f"{key}={value}\n")
-          print("plan:", outputs)
-          print("changed files:", len(changed))
-          PY
+        run: python3 scripts/ci_plan.py
 
   guards:
     name: Repo guards
@@ -160,7 +90,7 @@ jobs:
           fi
 
   python:
-    name: Python lint, architecture, migrations, floor & e2e
+    name: Python lint, architecture, migrations & floor
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.python != 'skip' }}
     runs-on: ubuntu-latest
@@ -186,8 +116,32 @@ jobs:
         run: make migration-check
       - name: Floor tests
         run: make test-floor
+
+  e2e:
+    name: E2E ${{ matrix.shard }}/10
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.e2e != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
       - name: E2E tests
-        run: make test-e2e
+        env:
+          AGENT_LB_E2E_SHARD: ${{ matrix.shard }}/10
+        run: make test-e2e PYTEST_ARGS="--durations=10"
 
   package:
     name: Build and test clean wheel install
@@ -250,7 +204,7 @@ jobs:
 
   passed:
     name: CI passed
-    needs: [plan, guards, python, frontend, package, macos-menubar]
+    needs: [plan, guards, python, e2e, frontend, package, macos-menubar]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2

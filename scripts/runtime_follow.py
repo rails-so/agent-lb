@@ -2,79 +2,39 @@
 from __future__ import annotations
 
 import argparse
-import calendar
 import fcntl
-import json
 import os
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.core.thread_delivery import send
-from scripts import runtime_bin, runtime_checks, runtime_imports, runtime_plan, systemd_handoff
+from scripts import (
+    runtime_bin,
+    runtime_checks,
+    runtime_deploy,
+    runtime_head,
+    runtime_imports,
+    runtime_plan,
+    runtime_release,
+    systemd_handoff,
+)
 from scripts import runtime_tree as tree
+from scripts.runtime_deploy import MAX_ATTEMPTS
+from scripts.runtime_state import alert, epoch, load, save, timed
 from scripts.runtime_tree import Paths, log_line, utc
 
 DRIFT_ALERT_S = 30 * 60
 HAND_DEPLOY_GRACE_S = 30 * 60
 RETRY_AFTER_S = 30 * 60
-MAX_ATTEMPTS = 3
 BUSY_ALERT_S = 2 * 3600
 HANDOFF_MAX_MIN = 120
-LABEL = "follow"
-
-
-@contextmanager
-def timed(state: dict, stage: str) -> Iterator[None]:
-    start = time.monotonic()
-    try:
-        yield
-    finally:
-        state.setdefault("stage_ms", {})[stage] = round((time.monotonic() - start) * 1000, 1)
 
 
 def cli_only() -> bool:
     return os.environ.get("AGENT_LB_FOLLOW_CLI_ONLY") == "1"
-
-
-def epoch(stamp: str | None) -> float | None:
-    if not stamp:
-        return None
-    try:
-        return float(calendar.timegm(time.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ")))
-    except ValueError:
-        return None
-
-
-def load(paths: Paths) -> dict:
-    try:
-        return json.loads(paths.state.read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def save(paths: Paths, state: dict) -> None:
-    temp = paths.state.with_suffix(".tmp")
-    temp.write_text(json.dumps(state, indent=1, sort_keys=True) + "\n")
-    os.replace(temp, paths.state)
-
-
-def alert(paths: Paths, state: dict, key: str, text: str) -> None:
-    if state.get("alerted") == key:
-        return
-    state["alerted"] = key
-    log_line(paths, f"ALERT runtime-follow: {text}")
-    target = os.environ.get("AGENT_LB_FOLLOW_ALERT_TO")
-    if target:
-        try:
-            send(target, text)
-        except (OSError, ValueError, subprocess.TimeoutExpired):
-            pass
 
 
 def restart_lock_busy(paths: Paths) -> bool:
@@ -111,103 +71,6 @@ def prepare_stage(paths: Paths, state: dict, want: str) -> bool:
             )
     if state.get("frontend_built") == front:
         return tree.stage_static(paths)
-    return False
-
-
-def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: list, why: str) -> bool:
-    attempts = state.setdefault("attempts", {})
-    entry = attempts.setdefault(want, {"count": 0})
-    entry["count"] += 1
-    entry["last"] = utc()
-    before = state.get("deployed") or "unknown"
-    with timed(state, "backup"):
-        saved = tree.backup(paths, LABEL)
-        runtime_bin.save(bin_todo, saved / "bin")
-        old_lock = tree.lock_sha(paths.runtime)
-    report = runtime_bin.BinReport()
-    try:
-        with timed(state, "install"):
-            tree.apply(paths, manage_static=manage_static)
-            tree.sync_venv(paths)
-            runtime_bin.install(bin_todo, report)
-    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
-        return failed(paths, state, want, saved, old_lock, before, f"install step failed: {exc}")
-    log_line(
-        paths,
-        f"sync ok {want[:10]} (runtime-follow{', bin ' + ','.join(report.refreshed) if report.refreshed else ''})",
-    )
-    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
-    with timed(state, "restart_and_health"):
-        if cli_only():
-            rc, tail = 0, [""]
-            log_line(paths, f"runtime-follow: cli-only host, no local service to restart for {want[:10]}")
-        elif units:
-            state["handoff_at"] = utc()
-            save(paths, state)
-            rc, tail = systemd_handoff.restart(systemd_handoff.without_front(units), paths)
-            state.pop("handoff_at", None)
-        else:
-            cmd = [
-                str(paths.bin_dir / "lb-restart"),
-                "--reason",
-                f"runtime-follow: origin/main {want[:12]} ({why})",
-                "--backup",
-                str(saved),
-            ]
-            try:
-                done = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-                rc, tail = done.returncode, (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                rc, tail = 1, [str(exc)]
-    if rc != 0:
-        held = bool(units) and rc == systemd_handoff.HELD
-        why = tail[0][:200] if held else f"restart rc={rc}: {tail[0][:200]}"
-        result = failed(paths, state, want, saved, old_lock, before, why, held=held)
-        if units and not held:
-            systemd_handoff.restart(systemd_handoff.without_front(units), paths)
-        return result
-    if units and tail[0]:
-        alert(paths, state, f"ceiling:{want}", f"update to origin/main {want[:12]}: {tail[0]}")
-    state["restarted_at"] = utc()
-    for key in runtime_plan.PENDING_KEYS:
-        state.pop(key, None)
-    state["deployed"] = want
-    state["deployed_at"] = utc()
-    state["in_sync"] = True
-    state["drift_paths"] = 0
-    state["drift_sample"] = []
-    state.pop("drift_since", None)
-    attempts.pop(want, None)
-    state.pop("alerted", None)
-    tree.prune_backups(paths, LABEL)
-    return True
-
-
-def failed(
-    paths: Paths, state: dict, want: str, saved: Path, old_lock: str, before: str, why: str, *, held: bool = False
-) -> bool:
-    restored = "restored"
-    try:
-        with timed(state, "restore"):
-            tree.restore(paths, saved)
-            runtime_bin.put_back(saved / "bin", paths.bin_dir)
-            if tree.lock_sha(paths.runtime) == old_lock:
-                tree.sync_venv(paths)
-    except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
-        restored = f"RESTORE FAILED ({exc}); backup {saved}"
-    entry = state["attempts"][want]
-    entry["error"] = why
-    if held:
-        entry["count"] -= 1
-        tree.prune_backups(paths, LABEL)
-        alert(paths, state, f"held:{want}", f"update to origin/main {want[:12]} waits: {why}; disk {restored}")
-        return False
-    alert(
-        paths,
-        state,
-        f"deploy:{want}:{entry['count']}",
-        f"deploy of origin/main {want[:12]} failed (attempt {entry['count']}/{MAX_ATTEMPTS}): {why}; live primary kept serving {before[:12]}; disk {restored}",
-    )
     return False
 
 
@@ -254,12 +117,21 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
     if (paths.root / ".sync.lock").is_dir():
         return 0
     state.pop("handoff_at", None)
+    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
     if not cli_only() and not restart_lock_busy(paths):
-        systemd_handoff.recover(os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split(), paths)
+        systemd_handoff.recover(units, paths)
+        if state.get("go_back_pending"):
+            outcome = runtime_deploy.start_old(paths, state, units)
+            alert(paths, state, f"back:{outcome}", f"going back: {outcome}")
     if not (paths.runtime / "pyproject.toml").is_file():
         raise RuntimeError(f"{paths.runtime} is not an installed runtime")
     with timed(state, "fetch"):
-        fetch_error = tree.fetch_main(paths)
+        head = runtime_head.look(paths) if runtime_head.scan_seconds() and not force else ""
+        if runtime_head.settled(state, head):
+            state.pop("fetch_error", None)
+            state.pop("fetch_failed_since", None)
+            return 0
+        fetch_error = runtime_head.fetch(paths, head)
         if fetch_error:
             state["fetch_error"] = fetch_error
             state.setdefault("fetch_failed_since", utc())
@@ -267,12 +139,7 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         state.pop("fetch_error", None)
         state.pop("fetch_failed_since", None)
         want = tree.origin_main(paths)
-    if (
-        not force
-        and state.get("deployed") == want
-        and state.get("in_sync")
-        and time.time() - state.get("last_scan", 0) < int(os.environ.get("AGENT_LB_FOLLOW_SCAN_S", "0"))
-    ):
+    if not force and runtime_head.settled(state, want):
         return 0
     if state.get("main") != want:
         state["main"] = want
@@ -283,7 +150,11 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         with timed(state, "checks"):
             if not runtime_checks.verified(paths, want, state):
                 return 0
+        state.pop("waiting_for_checks", None)
+        if not force and not runtime_release.first_allows(paths, state, want):
+            return 0
     state.pop("waiting_for_checks", None)
+    state.pop("waiting_for_first", None)
     with timed(state, "stage"):
         manage_static = prepare_stage(paths, state, want)
     with timed(state, "plan"):
@@ -298,7 +169,6 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
         return 0
     if tree.origin_main(paths) != want or tree.staged_rev(paths) != want:
         return 0
-    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
     front_before = systemd_handoff.front_digest(paths.runtime)
     with timed(state, "live_sync"):
         if live:
@@ -323,6 +193,7 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
             "swap it with scripts/front-hot-swap.mjs",
         )
     if not need:
+        runtime_release.settle(paths, state, want, systemd_handoff.without_front(units), systemd_handoff.health_port())
         if state.get("deployed") != want:
             state["deployed"] = want
             state["deployed_at"] = utc()
@@ -374,7 +245,7 @@ def step(paths: Paths, state: dict, *, force: bool) -> int:
     if tree.origin_main(paths) != want:
         return 0
     why = "runtime edited by hand since the last deploy" if hand_deploy else f"{len(changes)} paths behind"
-    return 0 if deploy(paths, state, want, manage_static, bin_todo, why) else 1
+    return 0 if runtime_deploy.deploy(paths, state, want, manage_static, bin_todo, why, cli_only=cli_only()) else 1
 
 
 def age_min(stamp: str | None, now: float) -> int | None:
@@ -434,7 +305,10 @@ def summary(paths: Paths) -> tuple[str, bool]:
         else drift_age * 60 >= DRIFT_ALERT_S
     )
     failed_since = epoch(state.get("fetch_failed_since"))
-    bad = stale or (not in_sync and drift_bad) or (failed_since is not None and now - failed_since >= DRIFT_ALERT_S)
+    note, release_bad = runtime_release.status_note(paths, state, main)
+    text += note
+    fetch_bad = failed_since is not None and now - failed_since >= DRIFT_ALERT_S
+    bad = release_bad or stale or (not in_sync and drift_bad) or fetch_bad
     return text, bad
 
 
