@@ -224,3 +224,14 @@ async def test_resume_by_hand_ends_the_pause_for_good(async_client, sign_in):
     await renew(sign_in, DEAD)
     await sign_in_again(bound=True)
     assert await state() == (AccountStatus.ACTIVE, None)
+
+
+async def test_an_old_pause_does_not_return_after_the_account_was_active(db_setup, sign_in):
+    await add()
+    await renew(sign_in, DEAD)
+    async with get_background_session() as session:
+        await session.execute(update(Account).values(status=AccountStatus.ACTIVE, deactivation_reason=None))
+        await session.commit()
+    await renew(sign_in, DEAD)
+    await sign_in_again(bound=True)
+    assert await state() == (AccountStatus.ACTIVE, None)

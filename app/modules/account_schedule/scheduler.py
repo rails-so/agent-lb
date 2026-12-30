@@ -26,10 +26,11 @@ async def resume_due_accounts_once() -> None:
             try:
                 context = get_accounts_context(session)
                 account = await context.repository.reload_by_id(schedule.account_id)
+                if account is not None and account.pause_held:
+                    await context.repository.forget_pause(schedule.account_id)
+                    account = await context.repository.reload_by_id(schedule.account_id)
                 if account is not None and account.status == AccountStatus.PAUSED:
                     await context.service.reactivate_account(schedule.account_id)
-                elif account is not None and account.pause_held:
-                    await context.repository.forget_pause(schedule.account_id)
                 await schedules.clear(schedule.account_id, resume_at=schedule.resume_at)
             except AccountStateTransitionError:
                 logger.info("Account resume raced with another state change: %s", schedule.account_id)

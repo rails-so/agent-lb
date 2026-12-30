@@ -18,8 +18,10 @@ _held = and_(Account.pause_held, Account.status.in_(SIGNED_OUT))
 
 def remember_pause() -> dict[str, Any]:
     return {
-        "pause_held": case((_paused_by_choice, True), else_=Account.pause_held),
-        "pause_reason": case((_paused_by_choice, Account.deactivation_reason), else_=Account.pause_reason),
+        "pause_held": or_(_paused_by_choice, _held),
+        "pause_reason": case(
+            (_paused_by_choice, Account.deactivation_reason), (_held, Account.pause_reason), else_=None
+        ),
     }
 
 
