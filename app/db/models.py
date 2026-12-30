@@ -61,6 +61,8 @@ class Account(Base):
         nullable=False,
     )
     deactivation_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pause_held: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
+    pause_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     subscription_status: Mapped[str | None] = mapped_column(String, nullable=True)
     subscription_next_charge_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     subscription_current_period_end_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

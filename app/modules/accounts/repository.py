@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from sqlalchemy import delete, func, insert, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from app.core.config.settings import get_settings
 from app.db.account_state_models import AccountExchangeIntent
 from app.db.models import Account, AccountStatus
 from app.modules.accounts.identity_repository import AccountIdentityRepository
+from app.modules.accounts.pause_hold import active_unless_paused, remember_pause
 from app.modules.accounts.removal_repository import AccountRemovalRepository
 from app.modules.accounts.state_repository import AccountStateRepository
 from app.modules.accounts.usage_repository import AccountUsageRepository
@@ -79,7 +80,7 @@ class AccountsRepository(
         exchange_token_hash: str | None = None,
         expected_refresh_token_encrypted: bytes | None = None,
     ) -> bool:
-        values: dict[str, bytes | datetime | str | None] = {
+        values: dict[str, Any] = {
             "access_token_encrypted": access_token_encrypted,
             "refresh_token_encrypted": refresh_token_encrypted,
             "id_token_encrypted": id_token_encrypted,
@@ -88,8 +89,7 @@ class AccountsRepository(
         if access_expires_at is not _UNSET:
             values["access_expires_at"] = access_expires_at
         if exchange_token_hash is not None:
-            values["status"] = AccountStatus.ACTIVE
-            values["deactivation_reason"] = None
+            values.update(active_unless_paused())
         if plan_type is not None:
             values["plan_type"] = plan_type
         if email is not None:
@@ -371,7 +371,7 @@ class AccountsRepository(
         result = await self._session.execute(
             update(Account)
             .where(Account.id == account_id, Account.status == AccountStatus.EXCHANGE_UNCERTAIN)
-            .values(status=AccountStatus.ACTIVE, deactivation_reason=None)
+            .values(**active_unless_paused())
             .returning(Account.id)
         )
         if result.scalar_one_or_none() is None:
@@ -403,7 +403,11 @@ class AccountsRepository(
                 )
             )
             .where(Account.refresh_token_encrypted == expected_token)
-            .values(status=AccountStatus.EXCHANGE_UNCERTAIN, deactivation_reason="Refresh exchange outcome uncertain")
+            .values(
+                status=AccountStatus.EXCHANGE_UNCERTAIN,
+                deactivation_reason="Refresh exchange outcome uncertain",
+                **remember_pause(),
+            )
             .returning(Account.id)
         )
         if result.scalar_one_or_none() is not None and reason is not None:

@@ -4,6 +4,7 @@ from datetime import datetime
 
 from app.core import usage as usage_core
 from app.core.auth import DEFAULT_PLAN
+from app.core.balancer.tiers import reserve_account_ids
 from app.core.config import settings as config_settings
 from app.core.crypto import TokenEncryptor
 from app.core.plan_types import coerce_account_plan_type
@@ -274,6 +275,7 @@ def _account_to_summary(
         seat_type=account.seat_type,
         plan_type=plan_type,
         status=effective_status.value,
+        reserved=account.id in reserve_account_ids(),
         routing_policy=_normalize_account_routing_policy(account.routing_policy),
         security_work_authorized=bool(account.security_work_authorized),
         fable_eligible=_fable_eligible(account, secondary_used_percent, fable_scoped_weekly),
