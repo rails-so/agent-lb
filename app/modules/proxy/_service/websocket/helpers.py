@@ -246,6 +246,7 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     _parse_openai_error,
 )
+from app.modules.proxy.kept_answer import client_kept_answer
 
 
 def _facade() -> Any:
@@ -290,18 +291,17 @@ def _websocket_continuity_anchor_for_payload(
     previous_response_id = continuity_state.last_completed_response_id
     stored_count = continuity_state.last_completed_input_count
     stored_fingerprint = continuity_state.last_completed_input_prefix_fingerprint
-    incoming_input = responses_payload.input
     if (
         previous_response_id is None
-        or stored_count <= 0
-        or stored_fingerprint is None
-        or not isinstance(incoming_input, list)
-        or len(incoming_input) <= stored_count
+        or not _facade()._input_prefix_matches_stored_context(
+            responses_payload.input, stored_count=stored_count, stored_fingerprint=stored_fingerprint
+        )
+        or not client_kept_answer(
+            responses_payload.input,
+            stored_count=stored_count,
+            call_ids=continuity_state.last_pending_function_call_ids,
+        )
     ):
-        return None
-    incoming_input_list = cast(list[JsonValue], incoming_input)
-    incoming_prefix_fingerprint = _facade()._fingerprint_input_items(incoming_input_list[:stored_count])
-    if incoming_prefix_fingerprint != stored_fingerprint:
         return None
     return _WebSocketContinuityAnchor(
         previous_response_id=previous_response_id,

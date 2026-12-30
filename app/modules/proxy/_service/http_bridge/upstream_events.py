@@ -227,20 +227,19 @@ class _HTTPBridgeUpstreamEventsMixin:
             and not isinstance(payload.get("type"), str)
             and isinstance(payload.get("error"), dict)
         )
+        event_error_code = _normalize_error_code(
+            _websocket_event_error_code(event_type, payload),
+            _websocket_event_error_type(event_type, payload),
+        )
+        event_error_param = _websocket_event_error_param(event_type, payload)
         is_previous_response_not_found_event = _is_previous_response_not_found_error(
-            code=_normalize_error_code(
-                _websocket_event_error_code(event_type, payload),
-                _websocket_event_error_type(event_type, payload),
-            ),
-            param=_websocket_event_error_param(event_type, payload),
+            code=event_error_code,
+            param=event_error_param,
             message=error_message,
         )
         is_missing_tool_output_event = _is_missing_tool_output_error(
-            code=_normalize_error_code(
-                _websocket_event_error_code(event_type, payload),
-                _websocket_event_error_type(event_type, payload),
-            ),
-            param=_websocket_event_error_param(event_type, payload),
+            code=event_error_code,
+            param=event_error_param,
             message=error_message,
         )
         previous_response_id_hint = _previous_response_id_from_not_found_message(error_message)
@@ -626,6 +625,7 @@ class _HTTPBridgeUpstreamEventsMixin:
         if event_type == "response.completed" and terminal_request_state is not None:
             if response_id is not None:
                 session.last_completed_response_id = response_id
+                session.last_completed_call_ids = list(terminal_request_state.pending_function_call_ids)
 
             if terminal_request_state.input_item_count > 0:
                 session.last_completed_input_count = terminal_request_state.input_item_count
