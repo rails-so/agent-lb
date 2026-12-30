@@ -30,7 +30,6 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _pop_terminal_websocket_request_state,
     _previous_response_id_from_not_found_message,
     _release_websocket_response_create_gate,
-    _response_output_item_done_function_call_id,
     _rewrite_websocket_continuity_corruption_event,
     _rewrite_websocket_downstream_response_id,
     _rewrite_websocket_previous_response_owner_unavailable_event,
@@ -60,6 +59,7 @@ from app.modules.proxy.affinity import (
 from app.modules.proxy.helpers import (
     _normalize_error_code,
 )
+from app.modules.proxy.kept_answer import note_issued_call
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
@@ -285,12 +285,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                 if actual_service_tier is not None:
                     matched_request_state.actual_service_tier = actual_service_tier
                     matched_request_state.service_tier = actual_service_tier
-                completed_function_call_id = _response_output_item_done_function_call_id(payload)
-                if (
-                    completed_function_call_id is not None
-                    and completed_function_call_id not in matched_request_state.pending_function_call_ids
-                ):
-                    matched_request_state.pending_function_call_ids.append(completed_function_call_id)
+                note_issued_call(payload, matched_request_state)
                 if mark_duplicate_tool_call_downstream_event(
                     payload,
                     seen_tool_call_keys=matched_request_state.seen_tool_call_keys,
@@ -625,7 +620,7 @@ class _HTTPBridgeUpstreamEventsMixin:
         if event_type == "response.completed" and terminal_request_state is not None:
             if response_id is not None:
                 session.last_completed_response_id = response_id
-                session.last_completed_call_ids = list(terminal_request_state.pending_function_call_ids)
+                session.last_completed_call_ids = set(terminal_request_state.issued_call_ids)
 
             if terminal_request_state.input_item_count > 0:
                 session.last_completed_input_count = terminal_request_state.input_item_count

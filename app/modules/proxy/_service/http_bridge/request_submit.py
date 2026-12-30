@@ -133,6 +133,7 @@ class _HTTPBridgeRequestSubmitMixin:
     ) -> tuple[_WebSocketRequestState, str]:
         stripped_reasoning_count = 0
         dropped_reasoning_count = 0
+        client_input = payload.input
         if (
             payload.previous_response_id is None
             and isinstance(payload.input, list)
@@ -144,8 +145,6 @@ class _HTTPBridgeRequestSubmitMixin:
             )
             if stripped_reasoning_count or dropped_reasoning_count:
                 payload = payload.model_copy(update={"input": sanitized_input_items})
-        deduped_replayed_input_count: int | None = None
-        deduped_replayed_input_fingerprint: str | None = None
         deduped_replayed_tool_call_count = 0
         if payload.previous_response_id is not None and isinstance(payload.input, list):
             replayed_input_items = cast(list[JsonValue], payload.input)
@@ -154,8 +153,6 @@ class _HTTPBridgeRequestSubmitMixin:
                 sanitize_missing_outputs=False,
             )
             if deduped_replayed_tool_call_count > 0:
-                deduped_replayed_input_count = len(replayed_input_items)
-                deduped_replayed_input_fingerprint = _fingerprint_input_items(replayed_input_items)
                 payload = payload.model_copy(update={"input": deduped_input_items})
         upstream_payload = dict(payload.to_payload())
         upstream_payload.pop("stream", None)
@@ -167,12 +164,11 @@ class _HTTPBridgeRequestSubmitMixin:
         forwarded_service_tier = _normalize_service_tier_value(upstream_payload.get("service_tier"))
         input_item_count = 0
         input_full_fingerprint: str | None = None
-        payload_input = payload.input
-        if isinstance(payload_input, list):
-            payload_input_list = cast(list[JsonValue], payload_input)
-            input_item_count = len(payload_input_list)
+        if isinstance(client_input, list):
+            client_items = cast(list[JsonValue], client_input)
+            input_item_count = len(client_items)
             if input_item_count > 0:
-                input_full_fingerprint = _fingerprint_input_items(payload_input_list)
+                input_full_fingerprint = _fingerprint_input_items(client_items)
 
         request_state = _WebSocketRequestState(
             request_id=request_id or f"ws_{uuid4().hex}",
@@ -195,16 +191,15 @@ class _HTTPBridgeRequestSubmitMixin:
             is_compaction_request=request_input_contains_compaction_trigger(payload.input),
             identity=get_request_identity(),
         )
-        if deduped_replayed_input_count is not None:
-            request_state.input_item_count = deduped_replayed_input_count
-            request_state.input_full_fingerprint = deduped_replayed_input_fingerprint
+        sent_item_count = len(payload.input) if isinstance(payload.input, list) else 0
+        if deduped_replayed_tool_call_count > 0:
             logger.warning(
                 "%s_replayed_tool_call_input_deduped request_id=%s original_items=%s deduped_to=%s "
                 "removed_tool_calls=%s previous_response_id=%s",
                 transport,
                 request_state.request_id,
-                deduped_replayed_input_count,
                 input_item_count,
+                sent_item_count,
                 deduped_replayed_tool_call_count,
                 payload.previous_response_id,
             )
@@ -217,7 +212,7 @@ class _HTTPBridgeRequestSubmitMixin:
                 request_state.request_log_id,
                 stripped_reasoning_count,
                 dropped_reasoning_count,
-                input_item_count,
+                sent_item_count,
             )
         text_data = json.dumps(upstream_payload, ensure_ascii=True, separators=(",", ":"))
         payload_size = len(text_data.encode("utf-8"))

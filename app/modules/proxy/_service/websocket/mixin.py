@@ -104,6 +104,7 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     _parse_openai_error,
 )
+from app.modules.proxy.kept_answer import note_issued_call
 from app.modules.proxy.load_balancer import AccountLease
 from app.modules.proxy.payload_rejections import rejected_payload_error
 from app.modules.proxy.request_policy import (
@@ -853,12 +854,7 @@ class _WebSocketMixin(
                         raw_payload=payload,
                         current=request_state.response_meta,
                     )
-                completed_function_call_id = _facade()._response_output_item_done_function_call_id(payload)
-                if (
-                    completed_function_call_id is not None
-                    and completed_function_call_id not in request_state.pending_function_call_ids
-                ):
-                    request_state.pending_function_call_ids.append(completed_function_call_id)
+                note_issued_call(payload, request_state)
                 if mark_duplicate_tool_call_downstream_event(
                     payload,
                     seen_tool_call_keys=request_state.seen_tool_call_keys,
