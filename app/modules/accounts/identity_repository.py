@@ -11,6 +11,7 @@ from app.core.providers import normalize_provider_name
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, DashboardSettings, UsageHistory
 from app.db.request_models import AccountLimitWarmup, ApiKeyAccountAssignment, RequestLog
 from app.db.session_models import HttpBridgeSessionRecord, StickySession
+from app.modules.accounts.pause_hold import keep_pause
 
 _SETTINGS_ROW_ID = 1
 _DUPLICATE_ACCOUNT_SUFFIX = "__copy"
@@ -392,8 +393,9 @@ def _apply_account_updates(target: Account, source: Account) -> None:
     target.id_token_encrypted = source.id_token_encrypted
     target.last_refresh = source.last_refresh
     target.access_expires_at = source.access_expires_at
-    target.status = source.status
-    target.deactivation_reason = source.deactivation_reason
+    if not keep_pause(target, source):
+        target.status = source.status
+        target.deactivation_reason = source.deactivation_reason
     target.reset_at = source.reset_at
     target.blocked_at = source.blocked_at
     if source.warmup_until is not None and target.warmup_until is None:

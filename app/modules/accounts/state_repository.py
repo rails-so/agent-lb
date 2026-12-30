@@ -7,6 +7,7 @@ from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Account, AccountStatus, DashboardSettings
+from app.modules.accounts.pause_hold import SIGNED_OUT, active_unless_paused, remember_pause
 from app.modules.usage.additional_quota_keys import normalize_additional_quota_routing_policy_overrides
 
 _SETTINGS_ROW_ID = 1
@@ -37,6 +38,8 @@ class AccountStateRepository:
         }
         if blocked_at is not _UNSET:
             values["blocked_at"] = blocked_at
+        if status in SIGNED_OUT:
+            values.update(remember_pause())
         stmt = update(Account).where(Account.id == account_id)
         if expected_refresh_token_encrypted is not None:
             stmt = stmt.where(Account.refresh_token_encrypted == expected_refresh_token_encrypted)
@@ -45,6 +48,21 @@ class AccountStateRepository:
         result = await self._session.execute(stmt.values(**values).returning(Account.id))
         await self._session.commit()
         return result.scalar_one_or_none() is not None
+
+    async def end_replay(self, account_id: str, expected_refresh_token_encrypted: bytes) -> None:
+        await self._session.execute(
+            update(Account)
+            .where(Account.id == account_id, Account.refresh_token_encrypted == expected_refresh_token_encrypted)
+            .values(**active_unless_paused(), reset_at=None)
+            .execution_options(synchronize_session=False)
+        )
+        await self._session.commit()
+
+    async def forget_pause(self, account_id: str) -> None:
+        await self._session.execute(
+            update(Account).where(Account.id == account_id).values(pause_held=False, pause_reason=None)
+        )
+        await self._session.commit()
 
     async def update_security_work_authorized(self, account_id: str, enabled: bool) -> bool:
         result = await self._session.execute(
@@ -76,6 +94,11 @@ class AccountStateRepository:
         }
         if blocked_at is not _UNSET:
             values["blocked_at"] = blocked_at
+        if status in SIGNED_OUT:
+            values.update(remember_pause())
+        restoring = status == AccountStatus.ACTIVE and expected_status in SIGNED_OUT
+        if restoring:
+            values.update(active_unless_paused())
         stmt = (
             update(Account)
             .where(Account.id == account_id)
@@ -98,6 +121,8 @@ class AccountStateRepository:
                 stmt = stmt.where(Account.blocked_at.is_(None))
             else:
                 stmt = stmt.where(Account.blocked_at == expected_blocked_at)
+        if restoring:
+            stmt = stmt.execution_options(synchronize_session=False)
         result = await self._session.execute(stmt)
         await self._session.commit()
         return result.scalar_one_or_none() is not None

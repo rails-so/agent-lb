@@ -122,6 +122,7 @@ class AccountSummary(DashboardModel):
     plan_type: str
     routing_policy: str = Field(default="normal", pattern=r"^(normal|burn_first|preserve)$")
     status: str
+    reserved: bool = False
     security_work_authorized: bool = False
 
     fable_eligible: bool | None = None

@@ -48,6 +48,20 @@ def _path(account_id: str) -> str:
     return f"/api/accounts/{quote(account_id, safe='')}/rate-limit-reset-credits"
 
 
+def mark_reserved(accounts: list[dict[str, Any]], ids: dict[str, str]) -> None:
+    listed = _request("/api/accounts", 60).get("accounts")
+    if not isinstance(listed, list):
+        raise CallError("malformed accounts list")
+    reserved = {entry["accountId"]: entry.get("reserved") for entry in listed}
+    for account in accounts:
+        account_id = ids.get(account["account"])
+        if account_id is None:
+            continue
+        if not isinstance(reserved.get(account_id), bool):
+            raise CallError(f"no word whether {account['account']} is reserved")
+        account["reserved"] = reserved[account_id]
+
+
 def preview(account_id: str) -> dict[str, Any]:
     found = _request(_path(account_id), 60)
     return {
