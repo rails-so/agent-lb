@@ -23,7 +23,7 @@ from app.usage_export_routing_sql import (
     USAGE_DELTAS_SQL,
     WEEKLY_MINUTES,
 )
-from app.usage_export_sql import rows
+from app.usage_export_sql import READ_OPTIONS, rows
 
 SCHEMA = "agent-lb-routing-telemetry/1"
 TELEMETRY_FILE = "routing-telemetry-7d.json"
@@ -359,7 +359,7 @@ def collect(url: str, host: str) -> dict[str, Any]:
     with psycopg.connect(
         _plain_url(url),
         connect_timeout=15,
-        options="-c default_transaction_read_only=on -c statement_timeout=120000",
+        options=READ_OPTIONS,
     ) as connection:
         connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         connection.read_only = True
