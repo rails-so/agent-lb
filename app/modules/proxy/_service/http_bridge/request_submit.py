@@ -31,6 +31,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_precreated_retry_failure_error,
     _log_http_bridge_event,
 )
+from app.modules.proxy._service.http_bridge.lane_claim import claim_lane
 from app.modules.proxy._service.http_bridge.lane_order import abandon_closes_socket
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _classify_upstream_close,
@@ -470,7 +471,7 @@ class _HTTPBridgeRequestSubmitMixin:
                 async with session.pending_lock:
                     if session.upstream_control.retire_after_drain or session.upstream_close_attempted:
                         raise socket_retired_error()
-                    session.pending_requests.append(request_state)
+                    claim_lane(session, request_state)
                 request_enqueued = True
                 request_state.bridge_observation = UpstreamObservation(status=101)
                 await session.upstream.send_text(text_data)
@@ -630,7 +631,7 @@ class _HTTPBridgeRequestSubmitMixin:
                     async with session.pending_lock:
                         if session.upstream_control.retire_after_drain or session.upstream_close_attempted:
                             raise socket_retired_error()
-                        session.pending_requests.append(warmup_state)
+                        claim_lane(session, warmup_state)
                     request_enqueued = True
                     await session.upstream.send_text(warmup_text)
                 while True:

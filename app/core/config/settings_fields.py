@@ -186,7 +186,7 @@ class SettingsFields(GeminiSettingsFields):
     public_usage_enabled: bool = True
     openai_cache_affinity_max_age_seconds: int = Field(default=1800, gt=0)
     warmup_model: str = "gpt-5.4-mini"
-    openai_prompt_cache_key_derivation_enabled: bool = True
+    openai_prompt_cache_key_derivation_enabled: bool = False
     http_responses_session_bridge_enabled: bool = True
     http_responses_session_bridge_request_budget_seconds: float = Field(default=7200.0, gt=0)
 
