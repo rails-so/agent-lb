@@ -1,0 +1,1 @@
+Keep the words of a request out of the log when the balancer crashes or refuses it: a crash leaves the type and place of the error, and a refused request leaves only known roles, tool types, fields, clients and model names, otherwise "unknown".

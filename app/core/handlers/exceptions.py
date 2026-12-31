@@ -129,7 +129,7 @@ def add_exception_handlers(app: FastAPI) -> None:
                 request,
                 422,
                 "validation_error",
-                detail,
+                None,
                 category="dashboard_error_response",
             )
             return JSONResponse(
@@ -150,7 +150,7 @@ def add_exception_handlers(app: FastAPI) -> None:
                 request,
                 400,
                 "invalid_request_error",
-                first_message or "Invalid request payload",
+                None,
                 category="openai_error_response",
             )
             return JSONResponse(status_code=400, content=error)
@@ -210,7 +210,7 @@ def add_exception_handlers(app: FastAPI) -> None:
         fmt = _error_format(request)
         category = "unhandled_error_response"
         code = "server_error"
-        message = str(exc) or "Unexpected error"
+        message = type(exc).__name__
         log_error_response(logger, request, 500, code, message, category=category, exc_info=True)
         if fmt == "dashboard":
             return JSONResponse(

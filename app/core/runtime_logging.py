@@ -6,10 +6,13 @@ import json
 import logging
 import logging.config
 import logging.handlers
+import os
 import re
 import time
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
+from types import TracebackType
 from typing import cast
 
 from fastapi import Request
@@ -67,8 +70,44 @@ def _utc_converter(seconds: float | None) -> time.struct_time:
     return time.gmtime(seconds)
 
 
+type ExcInfo = tuple[type[BaseException] | None, BaseException | None, TracebackType | None]
+
+
+def _exception_line(exc: BaseException) -> str:
+    name = f"{type(exc).__module__}.{type(exc).__qualname__}".removeprefix("builtins.")
+    if isinstance(exc, OSError) and exc.errno is not None:
+        return f"{name}: [Errno {exc.errno}] {os.strerror(exc.errno)}"
+    return name
+
+
+def _exception_chain(exc: BaseException, seen: set[int]) -> list[str]:
+    seen.add(id(exc))
+    earlier = exc.__cause__ if exc.__cause__ is not None or exc.__suppress_context__ else exc.__context__
+    lines = [*_exception_chain(earlier, seen), "", "Then:", ""] if earlier and id(earlier) not in seen else []
+    lines += ["Traceback (most recent call last):", *(line.rstrip() for line in traceback.format_tb(exc.__traceback__))]
+    lines.append(_exception_line(exc))
+    if isinstance(exc, BaseExceptionGroup):
+        for inner in exc.exceptions:
+            if id(inner) not in seen:
+                lines += ["", "Inside the group:", "", *_exception_chain(inner, seen)]
+    return lines
+
+
+def exception_without_words(exc_info: ExcInfo) -> str:
+    exc = exc_info[1]
+    return "\n".join(_exception_chain(exc, set())) if exc is not None else "No exception"
+
+
+class WordlessExceptionFormatter(logging.Formatter):
+    def formatException(self, ei: ExcInfo) -> str:
+        return exception_without_words(ei)
+
+
 class UtcDefaultFormatter(DefaultFormatter):
     converter: Callable[[float | None], time.struct_time] = staticmethod(_utc_converter)
+
+    def formatException(self, ei: ExcInfo) -> str:
+        return exception_without_words(ei)
 
 
 class UtcAccessFormatter(AccessFormatter):
@@ -86,7 +125,7 @@ class ArgsPreservingQueueHandler(logging.handlers.QueueHandler):
         return record
 
 
-class JsonFormatter(logging.Formatter):
+class JsonFormatter(WordlessExceptionFormatter):
     def __init__(self) -> None:
         super().__init__()
 
@@ -172,6 +211,8 @@ def build_log_config() -> LogConfig:
 
     config = copy.deepcopy(LOGGING_CONFIG)
     formatters = config.setdefault("formatters", {})
+    config["filters"] = {"known_words": {"()": "app.core.known_words.KnownWordsFilter"}}
+    formatters["queued"] = {"()": "app.core.runtime_logging.WordlessExceptionFormatter"}
     handlers = config.setdefault("handlers", {})
     settings = get_settings()
 
@@ -229,6 +270,8 @@ def _queue_stream_handlers(handlers: dict[str, object]) -> None:
         )
         handlers[name] = {
             "class": handler_class,
+            "formatter": "queued",
+            "filters": ["known_words"],
             "handlers": [stream_name],
             "respect_handler_level": True,
         }
