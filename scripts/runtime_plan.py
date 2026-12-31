@@ -7,6 +7,7 @@ QUIET_S = 5
 CEILING_S = 10
 LIVE_PREFIXES = (
     "docs/",
+    "news/",
     "openspec/",
     "scripts/",
     "bin/",

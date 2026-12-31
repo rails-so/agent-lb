@@ -24,10 +24,14 @@ FRONT_SCRIPT = Path("scripts/agent-lb-front.mjs")
 STANDBY_UNIT = "agent-lb-standby"
 STANDBY_PORT = 2459
 HEALTHY_WAIT_S = 120
+HEALTHY_AFTER_RESTART_S = 90
 FRONT_WAIT_S = 10
 UNLIMITED_STOP_S = 7 * 86400
 HELD = 75
+UNTOUCHED = 76
+STANDBY_UP, STANDBY_ABSENT, STANDBY_UNHEALTHY = "up", "absent", "unhealthy"
 STOP_MARGIN_S = 60
+CRASH_LOOP = 3
 _UNITS_S = {"w": 604800, "d": 86400, "h": 3600, "min": 60, "s": 1, "ms": 0.001}
 
 Log = Callable[[str], None]
@@ -50,6 +54,39 @@ def front_changed(units: list[str], front_before: str, front_after: str) -> bool
 
 def _systemctl(*args: str, timeout: float = 60) -> subprocess.CompletedProcess:
     return subprocess.run(["systemctl", "--user", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def has_primary(units: list[str]) -> bool:
+    return any(unit.removesuffix(".service") == PRIMARY_UNIT for unit in units)
+
+
+def main_unit(units: list[str]) -> str:
+    return next((unit for unit in units if has_primary([unit])), units[0])
+
+
+def health_url() -> str:
+    return os.environ.get("AGENT_LB_FOLLOW_HEALTH_URL") or "http://127.0.0.1:2477/health"
+
+
+def health_port() -> int:
+    return urlsplit(health_url()).port or 80
+
+
+def process_of(unit: str) -> tuple[str, str]:
+    try:
+        shown = _systemctl("show", unit, "-p", "MainPID", "-p", "NRestarts").stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return "", ""
+    marks = dict(line.split("=", 1) for line in shown.splitlines() if "=" in line)
+    return marks.get("MainPID", ""), marks.get("NRestarts", "")
+
+
+def started_at(unit: str) -> float:
+    try:
+        shown = _systemctl("show", unit, "-p", "ActiveEnterTimestamp", "--timestamp=unix", "--value").stdout
+        return float(shown.strip().lstrip("@"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return 0.0
 
 
 def stop_budget(unit: str) -> float:
@@ -93,7 +130,7 @@ def answers_running(port: int) -> int:
 
 
 def edge_busy(units: list[str], health_url: str) -> bool:
-    if any(unit.removesuffix(".service") == PRIMARY_UNIT for unit in units):
+    if has_primary(units):
         return False
     return bool(units) and answers_running(urlsplit(health_url).port or 80) > 0
 
@@ -115,6 +152,17 @@ def _wait(ready: Callable[[], bool], seconds: float) -> bool:
     return ready()
 
 
+def _comes_up(unit: str, port: int, seconds: float) -> bool:
+    before = _restarts(unit)
+    _wait(lambda: healthy(port) or _restarts(unit) - before >= CRASH_LOOP, seconds)
+    return healthy(port)
+
+
+def _restarts(unit: str) -> int:
+    count = process_of(unit)[1]
+    return int(count) if count.isdigit() else 0
+
+
 def _front(front_state: Path) -> dict:
     try:
         if time.time() - front_state.stat().st_mtime > 5:
@@ -125,7 +173,7 @@ def _front(front_state: Path) -> dict:
 
 
 def standby_busy(units: list[str], paths: Paths) -> bool:
-    if not any(unit.removesuffix(".service") == PRIMARY_UNIT for unit in units):
+    if not has_primary(units):
         return False
     state = _front(paths.root.parent / "state" / "front.json")
     return state.get("preferred") == STANDBY_PORT or state.get("open_by_port", {}).get(str(STANDBY_PORT), 0) > 0
@@ -182,42 +230,44 @@ def _standby_command(primary: str, log_dir: Path) -> list[str]:
     return [*command, "/usr/bin/env", "AGENT_LB_METRICS_ENABLED=false", *args]
 
 
-def start_standby(primary: str, log_dir: Path, log: Log) -> bool:
+def start_standby(primary: str, log_dir: Path, log: Log, *, wait_for_old: bool) -> str:
     if healthy(STANDBY_PORT):
         log(f"standby already serving on :{STANDBY_PORT}; using it")
-        return True
+        return STANDBY_UP
     if _systemctl("is-active", STANDBY_UNIT).stdout.strip() in {"active", "activating", "deactivating"}:
+        if not wait_for_old:
+            log("the last standby still finishes its answers; restarting in place")
+            return STANDBY_ABSENT
         _systemctl("stop", STANDBY_UNIT, timeout=stop_budget(STANDBY_UNIT) + STOP_MARGIN_S)
     _systemctl("reset-failed", STANDBY_UNIT)
     try:
         done = subprocess.run(_standby_command(primary, log_dir), capture_output=True, text=True, timeout=60)
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
         log(f"standby start failed: {exc}")
-        return False
+        return STANDBY_ABSENT
     if done.returncode:
         log(f"standby start failed: {(done.stderr or '').strip()[:200]}")
-        return False
-    if _wait(lambda: healthy(STANDBY_PORT), HEALTHY_WAIT_S):
+        return STANDBY_ABSENT
+    if _comes_up(STANDBY_UNIT, STANDBY_PORT, HEALTHY_WAIT_S):
         log(f"standby healthy on :{STANDBY_PORT}")
-        return True
-    log(f"standby not healthy on :{STANDBY_PORT} after {HEALTHY_WAIT_S}s; stopping it")
+        return STANDBY_UP
+    log(f"standby did not become healthy on :{STANDBY_PORT}; stopping it")
     _systemctl("stop", "--no-block", STANDBY_UNIT)
-    return False
+    return STANDBY_UNHEALTHY
 
 
 def recover(units: list[str], paths: Paths) -> None:
     front_state = paths.root.parent / "state" / "front.json"
-    if not any(unit.removesuffix(".service") == PRIMARY_UNIT for unit in units):
+    if not has_primary(units):
         return
-    port = urlsplit(os.environ.get("AGENT_LB_FOLLOW_HEALTH_URL") or "http://127.0.0.1:2477/health").port or 80
+    port = health_port()
     if _front(front_state).get("preferred") == STANDBY_PORT and healthy(port) and prefer(front_state, port):
         _systemctl("stop", "--no-block", STANDBY_UNIT)
         log_line(paths, f"front back on :{port} after an interrupted update; standby stopping")
 
 
-def restart(units: list[str], paths: Paths) -> tuple[int, list[str]]:
-    health_url = os.environ.get("AGENT_LB_FOLLOW_HEALTH_URL") or "http://127.0.0.1:2477/health"
-    port = urlsplit(health_url).port or 80
+def restart(units: list[str], paths: Paths, *, going_back: bool = False) -> tuple[int, list[str]]:
+    port = health_port()
     primary = next((unit for unit in units if unit.removesuffix(".service") == PRIMARY_UNIT), None)
     front_state = paths.root.parent / "state" / "front.json"
 
@@ -231,7 +281,10 @@ def restart(units: list[str], paths: Paths) -> tuple[int, list[str]]:
     handoff = False
     try:
         if primary is not None:
-            handoff = start_standby(primary, paths.root.parent, log)
+            standby = start_standby(primary, paths.root.parent, log, wait_for_old=not going_back)
+            if standby == STANDBY_UNHEALTHY and not going_back:
+                return UNTOUCHED, ["the new version never became healthy on the standby; nothing was restarted"]
+            handoff = standby == STANDBY_UP
             if handoff and not prefer(front_state, STANDBY_PORT):
                 log(f"front would not prefer :{STANDBY_PORT}; restarting in place")
                 _systemctl("stop", "--no-block", STANDBY_UNIT)
@@ -240,22 +293,22 @@ def restart(units: list[str], paths: Paths) -> tuple[int, list[str]]:
                 log(f"front now prefers standby :{STANDBY_PORT}")
         if not handoff and answers_running(port) > 0:
             return HELD, ["answers are running and nothing else can take new requests; not restarted"]
-        main_unit = primary or units[0]
-        ceiling = drain_seconds(main_unit)
+        main = main_unit(units)
+        ceiling = drain_seconds(main)
         try:
             budget = sum(stop_budget(unit) for unit in units)
             done = _systemctl("restart", *units, timeout=budget + 4 * STOP_MARGIN_S)
         except (OSError, subprocess.TimeoutExpired) as exc:
             return 1, [str(exc)]
         note = ""
-        if ceiling is not None and drained_for(main_unit) >= ceiling:
+        if ceiling is not None and drained_for(main) >= ceiling:
             note = f"drain ceiling of {ceiling:.0f}s reached; answers still running were cut"
         if done.returncode:
             lines = (done.stderr or "").strip().splitlines()
             return done.returncode, [lines[-1] if lines else ""]
-        if _wait(lambda: healthy(port), 90):
+        if _comes_up(main, port, HEALTHY_AFTER_RESTART_S):
             return 0, [note]
-        return 1, [f"{health_url} not healthy 90s after systemctl restart"]
+        return 1, [f"{health_url()} not healthy after systemctl restart"]
     finally:
         if handoff and healthy(port):
             if prefer(front_state, port):

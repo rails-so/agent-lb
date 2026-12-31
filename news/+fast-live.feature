@@ -1,0 +1,1 @@
+Updates reach servers sooner: the follower looks at main every 15 seconds and doesn't wait for checks to repeat on the same files. It watches a new version for a minute and puts the old one back if it fails. Set `AGENT_LB_FOLLOW_FIRST_CMD` to let one server go first; see `docs/runtime-follow.md`.

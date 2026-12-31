@@ -92,6 +92,11 @@ def test_runtime_follow_admission_and_rollback(tmp_path: Path) -> None:
     follow("tick")
     assert (runtime / "README.md").read_text() == "live"
     assert "restarted_at" not in state()
+    (src / "news").mkdir()
+    receipt.write_text(commit("news/1.bugfix", "note"))
+    follow("tick")
+    assert (runtime / "news/1.bugfix").read_text() == "note"
+    assert "restarted_at" not in state()
     env["AGENT_LB_FOLLOW_SCAN_S"] = "600"
     follow("tick")
     assert set(state()["stage_ms"]) == {"fetch", "tick"}

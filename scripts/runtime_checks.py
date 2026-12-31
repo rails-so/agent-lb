@@ -6,7 +6,10 @@ import subprocess
 import time
 from pathlib import Path
 
-from scripts.runtime_tree import Paths, run
+from scripts import checked_tree
+from scripts.runtime_tree import Paths, log_line, run
+
+PROOF_TRIES = 8
 
 
 def verified(paths: Paths, want: str, state: dict) -> bool:
@@ -56,4 +59,21 @@ def verified(paths: Paths, want: str, state: dict) -> bool:
     if passed or not runs or runs[0].get("status") != "completed":
         state.pop("check_retry_rev", None)
         state.pop("check_retry_at", None)
+        passed = passed or same_files_passed(paths, want, state)
     return passed
+
+
+def same_files_passed(paths: Paths, want: str, state: dict) -> bool:
+    tries = state.get("proof_tries") or {}
+    count = tries.get("count", 0) if tries.get("rev") == want else 0
+    if count >= PROOF_TRIES:
+        return False
+    state["proof_tries"] = {"rev": want, "count": count + 1}
+    try:
+        run_url = checked_tree.proof(want, paths.src)
+    except checked_tree.NotProven as exc:
+        state["proof_tries"]["why"] = str(exc)
+        return False
+    state.pop("proof_tries")
+    log_line(paths, f"runtime-follow: {want[:10]} has exactly the files that passed in {run_url}")
+    return True
