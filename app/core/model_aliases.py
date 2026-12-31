@@ -12,6 +12,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.core.config.settings import get_settings
 from app.core.model_payloads import rewrite_models
 from app.core.parsed_body import hand_over_parsed_body
+from app.core.replayed_body import ReplayedBody
 
 requested_model_alias: ContextVar[str | None] = ContextVar("requested_model_alias", default=None)
 
@@ -97,54 +98,54 @@ class Aliases:
 
                 await self.app(scope, receive_frame, send)
                 return
-            chunks = bytearray()
-            limit = max(settings.max_decompressed_body_bytes, settings.max_decompressed_responses_body_bytes)
-            while True:
-                message = await receive()
-                if message["type"] == "http.disconnect":
-                    return
-                chunks.extend(message.get("body", b""))
-                if len(chunks) > limit:
-                    await JSONResponse(
-                        {"error": {"type": "invalid_request_error", "message": "Request body too large"}},
-                        status_code=413,
-                    )(scope, receive, send)
-                    return
-                if not message.get("more_body", False):
-                    break
-            raw = bytes(chunks)
-
-            def rewrite(model: str) -> str:
-                if not model_is_visible(model):
-                    raise ModelExcluded(model)
-                target = resolve_model(model)
-                if target != model:
-                    requested_model_alias.set(model)
-                return target
-
-            content_type = next((v for k, v in scope["headers"] if k.lower() == b"content-type"), b"")
-            try:
-                rewritten = (
-                    rewrite_models(raw, content_type, rewrite, partial(hand_over_parsed_body, scope))
-                    if has_policy
-                    else raw
-                )
-            except ModelExcluded as exc:
-                await model_error(str(exc), "/messages" in path)(scope, receive, send)
-                return
-            if rewritten != raw:
-                raw = rewritten
-                scope["headers"] = [(k, v) for k, v in scope["headers"] if k.lower() != b"content-length"]
-                scope["headers"].append((b"content-length", str(len(raw)).encode()))
-            delivered = False
-
-            async def receive_body() -> Message:
-                nonlocal delivered
-                if delivered:
-                    return await receive()
-                delivered = True
-                return {"type": "http.request", "body": raw, "more_body": False}
-
-            await self.app(scope, receive_body, send)
+            replayed = await self._read(has_policy, scope, receive, send)
+            if replayed is not None:
+                await self.app(scope, replayed, send)
         finally:
             requested_model_alias.reset(token)
+
+    async def _read(self, has_policy: bool, scope: Scope, receive: Receive, send: Send) -> ReplayedBody | None:
+        settings = get_settings()
+        chunks: list[bytes] = []
+        size = 0
+        limit = max(settings.max_decompressed_body_bytes, settings.max_decompressed_responses_body_bytes)
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return None
+            chunk = message.get("body", b"")
+            size += len(chunk)
+            if chunk:
+                chunks.append(chunk)
+            if size > limit:
+                await JSONResponse(
+                    {"error": {"type": "invalid_request_error", "message": "Request body too large"}},
+                    status_code=413,
+                )(scope, receive, send)
+                return None
+            if not message.get("more_body", False):
+                break
+        raw = b"".join(chunks)
+        chunks.clear()
+
+        def rewrite(model: str) -> str:
+            if not model_is_visible(model):
+                raise ModelExcluded(model)
+            target = resolve_model(model)
+            if target != model:
+                requested_model_alias.set(model)
+            return target
+
+        content_type = next((v for k, v in scope["headers"] if k.lower() == b"content-type"), b"")
+        try:
+            rewritten = (
+                rewrite_models(raw, content_type, rewrite, partial(hand_over_parsed_body, scope)) if has_policy else raw
+            )
+        except ModelExcluded as exc:
+            await model_error(str(exc), "/messages" in scope.get("path", ""))(scope, receive, send)
+            return None
+        if rewritten != raw:
+            raw = rewritten
+            scope["headers"] = [(k, v) for k, v in scope["headers"] if k.lower() != b"content-length"]
+            scope["headers"].append((b"content-length", str(len(raw)).encode()))
+        return ReplayedBody(raw, receive)
