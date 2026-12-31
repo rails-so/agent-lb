@@ -7,6 +7,7 @@ from app.core.middleware.api_firewall import parse_trusted_proxy_networks
 from app.modules.proxy.anthropic_routes import anthropic_routes_frame_db_router, anthropic_routes_v1_router
 from app.modules.proxy.anthropic_service import anthropic_request_session_id, is_fable_model
 from app.modules.proxy.api_dependencies import proxy_dependencies
+from app.modules.proxy.artifact_pages import artifact_pages_router
 from app.modules.proxy.chat_routes import chat_routes_v1_router
 from app.modules.proxy.compact_requests import compact_requests_router, compact_requests_v1_router
 from app.modules.proxy.control_routes import (
@@ -93,6 +94,7 @@ wham_router.include_router(control_routes_wham_router)
 router.include_router(response_routes_router)
 ws_router.include_router(response_routes_ws_router)
 v1_router.include_router(anthropic_routes_v1_router)
+v1_router.include_router(artifact_pages_router)
 frame_db_router.include_router(anthropic_routes_frame_db_router)
 v1_router.include_router(response_routes_v1_router)
 internal_router.include_router(response_routes_internal_router)

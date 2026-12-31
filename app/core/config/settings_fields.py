@@ -69,6 +69,7 @@ class SettingsFields(GeminiSettingsFields):
     anthropic_stream_idle_timeout_seconds: float = Field(default=300.0, ge=0)
     sse_keepalive_interval_seconds: float = Field(default=10.0, ge=0)
     anthropic_frame_account_id: str = "2c436b54-a7e2-4299-9d6b-689ad2dda8cb"
+    artifact_content_url: str = "https://{id}.frame.claudeusercontent.com/_f/{version}/_src/index.html?__frame_t="
     proxy_downstream_websocket_idle_timeout_seconds: float = Field(default=120.0, gt=0)
 
     max_sse_event_bytes: int = Field(default=16 * 1024 * 1024, gt=0)
