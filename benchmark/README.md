@@ -51,7 +51,10 @@ matching private `/tmp/albbench-<id>` directory after the unit stops.
 | `retries` | Slow the first four provider handshakes. Start four clients each second for eight seconds, with a 1.25 s deadline and up to two retries. Measure abandoned work while the queue drains. |
 | `failover` | Disconnect an HTTP client while a timed-out socket is closing. Repeat twice. Trigger idle cleanup, ping replacement sockets and count leases after the peers close. |
 | `slow_reader` | Pause an HTTP reader for two seconds during a 64 MiB response. Measure queued SSE data, then verify that the client receives all 1,024 frames. |
-| `storage` | Complete three requests and force three first-event timeouts. Count diagnostic files and database rows. Apply the two session purges with a cutoff advanced by 31 days in the disposable database. |
+| `bodies` | Send six simultaneous 4 MiB HTTP requests through the Codex API and the Claude-to-Codex adapter, plain and gzip-compressed. Measure the peak for each case in a new worker while the provider holds its response. |
+| `cancel` | Disconnect HTTP clients before the first event while another connection holds the database write lock. Count provider sockets and leases soon after the disconnect and again later, for the Codex, Chat Completions and Claude APIs. |
+| `idle` | Let eight sessions pass their 2 s idle timeout while no request arrives. One stream stays active. Count sockets and leases, and verify that the stream completes. |
+| `storage` | Start Agent LB twice. Each time, complete three requests and force three first-event timeouts, then move all records and files 31 days into the past. Start it again and count what the scheduled cleanup leaves. |
 
 The CLI tests exercise configuration, a serial smoke sweep, and baseline
 checks. They do not require the current defects to persist.
@@ -112,7 +115,8 @@ python -m benchmark.report path/to/run --baseline path/to/earlier-run -o compari
 
 Pass run directories, individual summary files with adjacent measurements,
 or sweep directories with one subdirectory per job. Only jobs with a
-summary are included. A baseline must match every run in the report.
+summary are included. A baseline can be a run, a summary or a sweep. It must
+contain every job in the report.
 
 ## Read the results
 
@@ -130,8 +134,8 @@ Check completed requests, attempts and errors first. Retries can exhaust
 every client deadline while the benchmark itself completes successfully.
 `received_after_all_clients_closed` counts provider requests received after
 the last client disconnected. `received_without_waiting_client` also includes
-gaps between retries of the same logical request. Failover and slow-reader
-runs take on-demand snapshots of live leases and queued ASCII event bytes.
+gaps between retries of the same logical request. The failover, slow-reader, cancel
+and idle runs take on-demand snapshots of live leases and queued ASCII event bytes.
 These probes add work, so compare like scenarios. A lease count is a point-in-time
 observation. It does not establish that the lease would stay open forever.
 
@@ -141,6 +145,17 @@ To compare a later run, pass the earlier summary path with the same overrides.
 uvx nox -s benchmark -- scenario=memory baseline=/path/to/summary.json
 ```
 
-A different benchmark, scenario, workload or limit rejects the baseline. The summary reports a signed peak RSS difference only when Python,
-kernel, dependency lock and client outcomes also match. Repeat runs to assess
-variation. The benchmark sets no pass/fail threshold for resource usage.
+The report then has a Comparison tab. It lists every metric that changed,
+including client outcomes. The `comparison` field in `summary.json` also lists
+the unchanged ones. Memory varies between runs, so repeat both sides. With
+several repeats, the report shows the median and the range. A metric counts as
+changed if either of them differs, because a race may appear in one run only.
+
+```sh
+uvx nox -s benchmark -- -m all repeat=1,2,3
+uvx nox -s benchmark -- -m all repeat=1,2,3 baseline=/path/to/earlier-sweep
+```
+
+A different benchmark, scenario, workload or limit rejects the baseline. The
+report warns when Python, the kernel or the dependency lock differs. The
+benchmark sets no pass/fail threshold for resource usage.

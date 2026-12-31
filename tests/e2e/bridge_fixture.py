@@ -51,6 +51,7 @@ async def _bridge_server(
     *,
     handler: Callable[[web.Request], Awaitable[web.WebSocketResponse]] | None = None,
     worker_module: str = "app.cli",
+    env: dict[str, str] | None = None,
 ) -> AsyncIterator[tuple[httpx.AsyncClient, _Creates, int]]:
     creates: _Creates = asyncio.Queue()
 
@@ -80,8 +81,8 @@ async def _bridge_server(
         port_probe.bind(("127.0.0.1", 0))
         port = port_probe.getsockname()[1]
 
-    env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_LB_")}
-    env.update(
+    server_env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_LB_")}
+    server_env.update(
         AGENT_LB_DATA_DIR=str(tmp_path),
         AGENT_LB_DATABASE_URL=f"sqlite+aiosqlite:///{tmp_path / 'store.db'}",
         AGENT_LB_ENCRYPTION_KEY_FILE=str(tmp_path / "encryption.key"),
@@ -101,6 +102,7 @@ async def _bridge_server(
         AGENT_LB_SSE_KEEPALIVE_INTERVAL_SECONDS="0.1",
         AGENT_LB_CONVERSATION_ARCHIVE_DIR=str(tmp_path / "archive"),
     )
+    server_env.update(env or {})
     root = Path(__file__).resolve().parents[2]
     with (tmp_path / "server.log").open("w+") as log:
         server = subprocess.Popen(
@@ -114,7 +116,7 @@ async def _bridge_server(
                 str(port),
             ],
             cwd=root,
-            env=env,
+            env=server_env,
             stdout=log,
             stderr=log,
         )

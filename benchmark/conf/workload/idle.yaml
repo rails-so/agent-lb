@@ -1,0 +1,5 @@
+defaults:
+  - /schema/workload/idle@_here_
+
+sessions: 8
+wait_s: 14

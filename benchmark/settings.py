@@ -1,6 +1,7 @@
 """Structured Config schemas for conf/. The values live in the YAML files."""
 
 from dataclasses import dataclass
+from enum import Enum
 
 from hydra.core.config_store import ConfigStore
 from omegaconf import OmegaConf
@@ -11,6 +12,16 @@ RANGES = {
     "environment.worker_mib": (384, 4096),
     "environment.driver_mib": (384, 2048),
 }
+
+
+class Api(Enum):
+    codex = "codex"
+    claude = "claude"
+
+
+class Encoding(Enum):
+    plain = "plain"
+    gzip = "gzip"
 
 
 @dataclass
@@ -42,8 +53,21 @@ class SlowReaderScenario(Scenario):
 
 
 @dataclass
+class BodiesScenario(Scenario):
+    hold_s: float
+
+
+@dataclass
+class CancelScenario(Scenario):
+    lock_s: float
+    settle_s: float
+    late_s: float
+
+
+@dataclass
 class StorageScenario(Scenario):
-    cutoff_days: int
+    age_days: int
+    cleanup_s: float
 
 
 @dataclass
@@ -80,8 +104,29 @@ class SlowReaderWorkload(Workload):
 
 
 @dataclass
+class BodiesWorkload(Workload):
+    concurrency: int
+    input_mib: float
+    idle_s: float
+    apis: list[Api]
+    encodings: list[Encoding]
+
+
+@dataclass
+class CancelWorkload(Workload):
+    clients: int
+
+
+@dataclass
+class IdleWorkload(Workload):
+    sessions: int
+    wait_s: int
+
+
+@dataclass
 class StorageWorkload(Workload):
     sessions: int
+    rounds: int
     input_mib: float
 
 
@@ -100,6 +145,7 @@ class BenchmarkConfig:
     workload: Workload
     environment: Environment
     baseline: str | None = None
+    repeat: int = 1
 
 
 def check_ranges(cfg: BenchmarkConfig) -> None:
@@ -120,6 +166,9 @@ def register_schemas() -> None:
         ("retries", RetryScenario, RetryWorkload),
         ("failover", FailoverScenario, FailoverWorkload),
         ("slow_reader", SlowReaderScenario, SlowReaderWorkload),
+        ("bodies", BodiesScenario, BodiesWorkload),
+        ("cancel", CancelScenario, CancelWorkload),
+        ("idle", Scenario, IdleWorkload),
         ("storage", StorageScenario, StorageWorkload),
     ):
         store.store(group="schema/scenario", name=name, node=scenario)
