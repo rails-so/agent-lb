@@ -36,7 +36,6 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _classify_upstream_close,
     _count_external_image_urls,
     _enforce_response_create_size_limit,
-    _fingerprint_input_items,
     _inline_top_level_input_image_urls,
     _normalize_service_tier_value,
     _normalize_session_id,
@@ -77,6 +76,7 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     _parse_openai_error,
 )
+from app.modules.proxy.input_fingerprints import InputFingerprints
 from app.modules.proxy.tool_call_dedupe import (
     dedupe_replayed_side_effect_input_items,
 )
@@ -101,6 +101,7 @@ class _HTTPBridgeRequestSubmitMixin:
         api_key: ApiKeyData | None,
         api_key_reservation: ApiKeyUsageReservationData | None,
         request_id: str | None = None,
+        fingerprints: InputFingerprints | None = None,
     ) -> tuple[_WebSocketRequestState, str]:
         request_state, text_data = self._prepare_response_bridge_request_state(
             payload,
@@ -112,6 +113,7 @@ class _HTTPBridgeRequestSubmitMixin:
             client_metadata=_response_create_client_metadata(payload.to_payload(), headers=headers),
             session_id=_owner_lookup_session_id_from_headers(headers),
             request_log_id=request_id or get_request_id() or ensure_request_id(None),
+            fingerprints=fingerprints,
         )
         request_state.useragent, request_state.useragent_group = _request_log_useragent_fields(headers)
         request_state.bridge_observation = UpstreamObservation()
@@ -130,6 +132,7 @@ class _HTTPBridgeRequestSubmitMixin:
         session_id: str | None = None,
         request_id: str | None = None,
         request_log_id: str | None = None,
+        fingerprints: InputFingerprints | None = None,
     ) -> tuple[_WebSocketRequestState, str]:
         stripped_reasoning_count = 0
         dropped_reasoning_count = 0
@@ -168,7 +171,7 @@ class _HTTPBridgeRequestSubmitMixin:
             client_items = cast(list[JsonValue], client_input)
             input_item_count = len(client_items)
             if input_item_count > 0:
-                input_full_fingerprint = _fingerprint_input_items(client_items)
+                input_full_fingerprint = (fingerprints or InputFingerprints()).of(client_items)
 
         request_state = _WebSocketRequestState(
             request_id=request_id or f"ws_{uuid4().hex}",

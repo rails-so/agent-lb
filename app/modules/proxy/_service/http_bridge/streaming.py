@@ -70,10 +70,8 @@ from app.modules.proxy._service.http_bridge.lane_order import is_notice_event, l
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _build_rewritten_stream_response_failed_event,
     _codex_keepalive_frame,
-    _fingerprint_input_items,
     _header_value_case_insensitive,
     _http_bridge_startup_keepalive_grace_seconds,
-    _input_prefix_matches_stored_context,
     _is_previous_response_not_found_error,
     _maybe_log_proxy_request_payload,
     _maybe_log_proxy_request_shape,
@@ -118,6 +116,7 @@ from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
 from app.modules.proxy.helpers import (
     _normalize_error_code,
 )
+from app.modules.proxy.input_fingerprints import InputFingerprints
 from app.modules.proxy.kept_answer import client_kept_answer
 
 logger = logging.getLogger("app.modules.proxy.service")
@@ -389,6 +388,7 @@ class _HTTPBridgeStreamingMixin:
         fresh_upstream_request_text: str | None = None
         previous_response_trimmed_input_count: int | None = None
         previous_response_trimmed_input_fingerprint: str | None = None
+        fingerprints = InputFingerprints()
         if durable_lookup is not None:
             bridge_session_key = _HTTPBridgeSessionKey(
                 durable_lookup.canonical_kind,
@@ -435,7 +435,7 @@ class _HTTPBridgeStreamingMixin:
             trimmed_input_items = _trim_http_bridge_previous_response_input_items(previous_response_input_items)
             if len(trimmed_input_items) != len(previous_response_input_items):
                 previous_response_trimmed_input_count = len(previous_response_input_items)
-                previous_response_trimmed_input_fingerprint = _fingerprint_input_items(previous_response_input_items)
+                previous_response_trimmed_input_fingerprint = fingerprints.of(previous_response_input_items)
                 effective_payload = effective_payload.model_copy(update={"input": trimmed_input_items})
         request_state, text_data = self._prepare_http_bridge_request(
             effective_payload,
@@ -443,6 +443,7 @@ class _HTTPBridgeStreamingMixin:
             api_key=api_key,
             api_key_reservation=api_key_reservation,
             request_id=request_id,
+            fingerprints=fingerprints,
         )
         if downstream_turn_state is not None:
             request_state.session_id = _normalize_session_id(downstream_turn_state)
@@ -694,7 +695,7 @@ class _HTTPBridgeStreamingMixin:
         incoming_input_preview = effective_payload.input
         stored_count_preview = session.last_completed_input_count
         stored_fingerprint_preview = session.last_completed_input_prefix_fingerprint
-        session_anchor_trimmable = _input_prefix_matches_stored_context(
+        session_anchor_trimmable = fingerprints.prefix_matches(
             incoming_input_preview,
             stored_count=stored_count_preview,
             stored_fingerprint=stored_fingerprint_preview,
@@ -721,6 +722,7 @@ class _HTTPBridgeStreamingMixin:
                 api_key=api_key,
                 api_key_reservation=api_key_reservation,
                 request_id=request_id,
+                fingerprints=fingerprints,
             )
             request_state.transport = _REQUEST_TRANSPORT_HTTP
             request_state.request_stage = _http_bridge_request_stage(
@@ -753,7 +755,7 @@ class _HTTPBridgeStreamingMixin:
             and len(incoming_input) > stored_count
         ):
             incoming_input_list = cast(list[JsonValue], incoming_input)
-            incoming_prefix_fingerprint = _fingerprint_input_items(incoming_input_list[:stored_count])
+            incoming_prefix_fingerprint = fingerprints.of(incoming_input_list, stored_count)
             if incoming_prefix_fingerprint == stored_fingerprint:
                 original_count = len(incoming_input_list)
                 trimmed_input = incoming_input_list[stored_count:]
@@ -777,7 +779,7 @@ class _HTTPBridgeStreamingMixin:
                 )
                 request_state.preferred_account_id = previous_preferred_account_id
                 request_state.input_item_count = original_count
-                request_state.input_full_fingerprint = _fingerprint_input_items(incoming_input_list)
+                request_state.input_full_fingerprint = fingerprints.of(incoming_input_list)
                 if proxy_injected_previous_response_id:
                     request_state.proxy_injected_previous_response_id = True
                     request_state.fresh_upstream_request_text = fresh_upstream_request_text
@@ -799,6 +801,7 @@ class _HTTPBridgeStreamingMixin:
                     stored_count,
                     effective_payload.previous_response_id,
                 )
+        fingerprints.clear()
         session_events: AsyncGenerator[str, None] = self._stream_http_bridge_session_events(
             session,
             request_state=request_state,
