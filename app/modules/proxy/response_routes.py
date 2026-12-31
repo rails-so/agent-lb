@@ -19,6 +19,7 @@ from app.dependencies import ProxyContext, get_proxy_context, get_proxy_websocke
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy import affinity as proxy_affinity_module
 from app.modules.proxy._service.support import request_input_contains_compaction_trigger
+from app.modules.proxy.client_disconnect import respond_unless_disconnected
 from app.modules.proxy.connection_auth import validate_internal_bridge_api_key, validate_proxy_websocket_request
 from app.modules.proxy.control_routes import (
     compaction_retry_breaker_response,
@@ -192,7 +193,7 @@ async def v1_responses(
             openai_cache_affinity=True,
             prefer_http_bridge=True,
         )
-    return await collect_responses(
+    collected = collect_responses(
         request,
         responses_payload,
         context,
@@ -201,6 +202,7 @@ async def v1_responses(
         openai_cache_affinity=True,
         prefer_http_bridge=True,
     )
+    return await respond_unless_disconnected(request, collected)
 
 
 @response_routes_internal_router.post(
