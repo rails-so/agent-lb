@@ -68,6 +68,8 @@ async def _ask(
         body["previous_response_id"] = after
     text = ""
     headers = {} if session is None else {"session_id": session}
+    if session is None:
+        body["prompt_cache_key"] = "one-key"
     async with client.stream("POST", "/backend-api/codex/responses", headers=headers, json=body) as response:
         if response.status_code in {409, 502} and session is not None:
             refusal = json.loads(await response.aread())["error"]["code"]
@@ -87,7 +89,7 @@ async def _ask(
     return text
 
 
-@pytest.mark.parametrize("session", [None, "one-session"], ids=["same-opening", "same-session"])
+@pytest.mark.parametrize("session", [None, "one-session"], ids=["same-key", "same-session"])
 @pytest.mark.parametrize("hang_ups", [0, 3], ids=["all-stay", "some-hang-up"])
 async def test_questions_at_once_each_get_their_own_answer(tmp_path: Path, session: str | None, hang_ups: int) -> None:
     provider = _MixingProvider()
