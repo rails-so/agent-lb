@@ -83,7 +83,7 @@ class StickyPinStore:
             seen = current.get((pin.key, pin.kind))
             if seen is None:
                 statements.append(self._insert(pin, bound_at))
-            elif seen[0] != pin.account_id and (seed or bound_at > seen[1]):
+            elif bound_at > seen[1] or (seed and seen[0] != pin.account_id):
                 statements.append(self._rebind(pin, bound_at, seen_account_id=seen[0], seed=seed))
         if not statements:
             return 0
