@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import dataclass
 
@@ -66,26 +67,22 @@ def window_from_parts(
 async def fetch_openrouter_credits(
     api_key: str,
     *,
-    credits_url: str | None = None,
     session: aiohttp.ClientSession | None = None,
 ) -> CreditsWindow | None:
-    url = credits_url or get_settings().openrouter_credits_url
+    url = get_settings().openrouter_credits_url
     headers = {"Authorization": f"Bearer {api_key}"}
+    opened = (
+        contextlib.nullcontext(session)
+        if session is not None
+        else aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
+    )
     try:
-        if session is not None:
-            async with session.get(url, headers=headers) as response:
+        async with opened as client:
+            async with client.get(url, headers=headers) as response:
                 if response.status != 200:
                     logger.warning("openrouter_credits_fetch_failed status=%s", response.status)
                     return None
                 payload = await response.json(content_type=None)
-        else:
-            timeout = aiohttp.ClientTimeout(total=10)
-            async with aiohttp.ClientSession(timeout=timeout) as owned:
-                async with owned.get(url, headers=headers) as response:
-                    if response.status != 200:
-                        logger.warning("openrouter_credits_fetch_failed status=%s", response.status)
-                        return None
-                    payload = await response.json(content_type=None)
     except (aiohttp.ClientError, TimeoutError, ValueError):
         logger.warning("openrouter_credits_fetch_failed", exc_info=True)
         return None

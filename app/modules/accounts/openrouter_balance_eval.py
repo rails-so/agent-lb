@@ -30,8 +30,9 @@ class OpenRouterThresholds:
     critical_usd: float = 2.0
     exhausted_usd: float = 0.0
     pace_horizon_hours: float = 24.0
+    pace_clear_hours: float = 36.0
     consecutive_failures_threshold: int = 2
-    min_pace_span_seconds: float = 300.0
+    min_pace_span_seconds: float = 3600.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,7 +225,8 @@ def evaluate_openrouter_account(
     eta_hours: float | None = None
     if burn_rate is not None and burn_rate >= _MIN_BURN_RATE_USD_PER_HOUR and balance > thresholds.exhausted_usd:
         eta_hours = max(0.0, (balance - thresholds.exhausted_usd) / burn_rate)
-    pace_due = eta_hours is not None and eta_hours <= thresholds.pace_horizon_hours
+    pace_limit = thresholds.pace_clear_hours if "pace" in delivered else thresholds.pace_horizon_hours
+    pace_due = eta_hours is not None and eta_hours <= pace_limit
     if not pace_due and balance > thresholds.exhausted_usd:
         delivered.pop("pace", None)
 

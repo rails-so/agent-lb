@@ -279,6 +279,10 @@ def test_pace_warning_within_24h_and_topup_never_breaks_pace(harness: OpenRouter
         harness.wait_polls(key, 2)
         assert len(harness.t3.delivered()) == 1
 
+        harness.credits.set_balance(key, cap=80.0, spent=28.0)
+        harness.wait_polls(key, 3)
+        assert len(harness.t3.delivered()) == 1
+
         harness.credits.set_balance(key, cap=200.0, spent=28.5)
         wait_for(
             lambda: len(harness.t3.delivered()) == 2,
