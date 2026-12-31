@@ -36,16 +36,20 @@ def counters(path: Path) -> dict:
 
 
 class Meter:
-    def __init__(self, pid: int, worker: Path):
-        self.pid = pid
+    def __init__(self, worker: Path):
         self.worker = worker
-        self.process = Path("/proc") / str(pid)
         self.start = time.monotonic()
         self.phase = "warmup"
         self.records: list[dict] = []
+        self.error = None
+
+    def follow(self, pid: int) -> "Meter":
+        """Measure this worker process inside a with block. A restarted worker continues the same series."""
+        self.pid = pid
+        self.process = Path("/proc") / str(pid)
         self.stop = threading.Event()
         self.thread = threading.Thread(target=self._monitor, daemon=True)
-        self.error = None
+        return self
 
     def elapsed(self) -> float:
         return round(time.monotonic() - self.start, 4)

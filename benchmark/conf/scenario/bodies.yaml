@@ -1,0 +1,5 @@
+defaults:
+  - /schema/scenario/bodies@_here_
+
+name: bodies
+hold_s: 0.5

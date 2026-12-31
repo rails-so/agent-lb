@@ -48,7 +48,7 @@ def test_checkout_lock_contention_reports_reason(tmp_path):
     assert str(lock) in result.stderr
 
 
-@pytest.mark.parametrize("name", ["smoke", "memory", "retries", "slow_reader", "failover", "storage"])
+@pytest.mark.parametrize("name", sorted(path.stem for path in (Path(__file__).parents[1] / "conf/scenario").glob("*")))
 def test_hydra_profiles(name: str):
     output = invoke("--cfg", "job", "--resolve", f"scenario={name}").stdout
     cfg = yaml.safe_load(output)
@@ -63,11 +63,12 @@ def test_hydra_profiles(name: str):
         ("workload.concurrency=0", "workload.concurrency must be between 1 and 32"),
         ("workload.concurrency=many", "could not be converted to Integer"),
         ("workload.concurrency=null", "is not Optional"),
+        ("workload=bodies workload.apis=[codex,unknown]", "Invalid value 'unknown'"),
         ("workload.remote=x", "Key 'remote' not in 'BurstWorkload'"),
     ],
 )
 def test_invalid_config_never_launches(tmp_path, override, message):
-    result = invoke(override, f"hydra.run.dir={tmp_path}", check=False)
+    result = invoke(*override.split(), f"hydra.run.dir={tmp_path}", check=False)
     assert result.returncode != 0
     assert message in result.stderr
     assert "Starting smoke" not in result.stdout
@@ -160,22 +161,27 @@ def test_serial_sweep_and_baseline(tmp_path):
     assert mismatch.returncode != 0 and "Baseline must have the same" in mismatch.stderr
     single = invoke("workload.concurrency=1", f"baseline={baseline}", f"hydra.run.dir={tmp_path}/good")
     assert single.stdout.splitlines()[-1].endswith((tmp_path / "good/report.html").as_uri())
-    comparison = json.loads((tmp_path / "good/summary.json").read_text())["baseline"]
-    assert comparison["matched_outcomes_and_runtime"]
-    assert isinstance(comparison["peak_rss_delta_mib"], float)
+    comparison = json.loads((tmp_path / "good/summary.json").read_text())["comparison"]
+    assert comparison["same_runtime"] and comparison["runs"] == [1, 1]
+    rows = {row["metric"]: row for row in comparison["metrics"]}
+    assert rows["provider.received"]["before"] == rows["provider.received"]["after"]
+    assert rows["peak_rss_mib"]["before"]["median"] == json.loads(baseline.read_text())["peak_rss_mib"]
     report(tmp_path / "good", "--baseline", baseline, "-o", regenerated)
-    assert "Peak RSS change" in regenerated.read_text()
     assert regenerated.read_text() == (tmp_path / "good/report.html").read_text()
 
     changed = json.loads(baseline.read_text())
     changed["outcomes"]["completed"] = 0
-    altered = tmp_path / "changed.json"
-    altered.write_text(json.dumps(changed))
-    invoke("workload.concurrency=1", f"baseline={altered}", f"hydra.run.dir={tmp_path}/different")
-    comparison = json.loads((tmp_path / "different/summary.json").read_text())["baseline"]
-    assert not comparison["matched_outcomes_and_runtime"]
-    assert comparison["peak_rss_delta_mib"] is None
-    assert "comparison withheld" in (tmp_path / "different/report.html").read_text()
+    changed["kernel"] = "other"
+    earlier = tmp_path / "earlier"
+    for repeat, received in enumerate((5, 7, 90)):
+        (earlier / str(repeat)).mkdir(parents=True)
+        changed["provider"]["received"] = received
+        (earlier / str(repeat) / "summary.json").write_text(json.dumps(changed))
+    report(tmp_path / "0", tmp_path / "good", "--baseline", earlier, "-o", regenerated)
+    page = regenerated.read_text()
+    assert "(3 runs)" in page and "(2 runs)" in page and "kernel" in page
+    assert "<th>provider.received</th><td>7 (5 to 90)</td><td>1</td><td>-6 (-86%)</td>" in page
+    assert "<th>outcomes.completed</th><td>0</td><td>1</td><td>+1</td>" in page
 
     changed["source"]["revision"] = "</pre><script>throw 1</script>"
     baseline.write_text(json.dumps(changed))

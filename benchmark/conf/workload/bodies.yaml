@@ -1,0 +1,8 @@
+defaults:
+  - /schema/workload/bodies@_here_
+
+concurrency: 6
+input_mib: 4
+idle_s: 2
+apis: [codex, claude]
+encodings: [plain, gzip]

@@ -118,9 +118,11 @@ async def test_server_idle_memory_after_normal_traffic(tmp_path: Path) -> None:
                 payload = json.dumps({"type": "response.create", "model": _MODEL, "input": "context " * 1024})
                 await ws.send(payload.encode() if binary else payload)
                 async with asyncio.timeout(10):
-                    for expected in ("response.created", "response.output_text.delta", "response.completed"):
-                        event = json.loads(await ws.recv())
-                        assert event["type"] == expected
+                    received = []
+                    while "response.completed" not in received:
+                        received.append(json.loads(await ws.recv())["type"])
+                answer = [kind for kind in received if kind != "codex.keepalive"]
+                assert answer == ["response.created", "response.output_text.delta", "response.completed"]
 
             await conversation(False)
             await _dashboard(client, 2)

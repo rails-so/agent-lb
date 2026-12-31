@@ -23,6 +23,7 @@ class Peer:
     async def live(self) -> bool:
         if self.ws.closed:
             return False
+        self.pong.clear()
         try:
             await self.ws.ping(b"probe")
             await asyncio.wait_for(self.pong.wait(), timeout=1)
@@ -58,7 +59,7 @@ class Bridge:
                 elif msg.type == WSMsgType.TEXT:
                     peer.creates += 1
                     if not peer.stall:
-                        await send_frames(ws, number, self.scenario.get("frames", 0), 65536)
+                        await self.answer(peer, number)
                 else:
                     if msg.type == WSMsgType.CLOSE and peer.stall and self.scenario["name"] == "failover":
                         peer.closing.set()
@@ -70,28 +71,25 @@ class Bridge:
             raise
         return ws
 
+    async def answer(self, peer: Peer, number: int) -> None:
+        await send_frames(peer.ws, number, self.scenario.get("frames", 0), 65536)
+
+    def check(self) -> None:
+        if self.failures:
+            raise RuntimeError(f"Provider errors: {self.failures}")
+
     async def run(self, client, meter: Meter) -> dict:
         meter.phase = self.scenario["name"]
-        if self.scenario["name"] == "storage":
-            from .storage import storage
-
-            result = await storage(self, client)
-        elif self.scenario["name"] == "slow_reader":
+        if self.scenario["name"] == "slow_reader":
             result = await self.slow_reader(client, meter)
         else:
             result = await self.failover(client, meter)
-        if self.failures:
-            raise RuntimeError(f"Provider errors: {self.failures}")
+        self.check()
         return result
 
-    def stream(self, client, session):
-        return client.stream(
-            "POST",
-            ENDPOINT,
-            headers=headers(session),
-            timeout=30,
-            json={"model": _MODEL, "input": "synthetic", "stream": True, "store": False},
-        )
+    def stream(self, client, session, path=ENDPOINT, body=None):
+        body = body or {"model": _MODEL, "input": "synthetic", "stream": True, "store": False}
+        return client.stream("POST", path, headers=headers(session), timeout=30, json=body)
 
     async def slow_reader(self, client, meter: Meter) -> dict:
         frames = completed = size = 0
