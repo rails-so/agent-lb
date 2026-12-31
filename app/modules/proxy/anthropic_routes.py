@@ -138,13 +138,13 @@ async def v1_messages(
         return _apply_rewrite_headers(response, rewrite_headers)
     resolved_request = await context.service.resolve_message_request(payload)
     payload = resolved_request.payload
+    validate_model_access(api_key, payload.model)
     if resolved_request.provider_name == GROK_PROVIDER_NAME:
         return anthropic_error_response(
             400,
             "invalid_request_error",
             "Grok API models use /v1/responses or /v1/chat/completions.",
         )
-    validate_model_access(api_key, payload.model)
     warn_untagged_headless_opus(request, payload.model)
     held = await start_gate.held_start(request.headers, payload)
     if held is not None:

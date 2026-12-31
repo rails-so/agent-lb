@@ -4,6 +4,7 @@ import asyncio
 
 from sqlalchemy.exc import OperationalError
 
+from app.core.providers.grok import is_grok_model
 from app.db.request_models import LimitType
 from app.db.session import sqlite_writer_section
 from app.modules.api_keys.key_validation import _ensure_valid_api_key_row, _lazy_reset_expired_limits
@@ -23,6 +24,7 @@ from app.modules.api_keys.reservation_pricing import (  # noqa: I001  # fmt: ski
 from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
     _SQLITE_BUSY_RETRY_ATTEMPTS,
     _SQLITE_BUSY_RETRY_BASE_SECONDS,
+    ApiKeyCostCapRequiredError,
     ApiKeyInvalidError,
     ApiKeyRequestUsageBudget,
     ApiKeyUnpricedModelError,
@@ -81,6 +83,15 @@ class ApiKeyReservationService:
             reservation_items: list[UsageReservationItemData] = []
             normalized_usage_budget = _normalize_request_usage_budget(request_usage_budget)
             try:
+                if is_grok_model(request_model):
+                    has_grok_cost_cap = any(
+                        limit.limit_type == LimitType.COST_USD
+                        and limit.max_value > 0
+                        and _limit_applies_for_request(limit, request_model=request_model)
+                        for limit in refreshed.limits
+                    )
+                    if not has_grok_cost_cap:
+                        raise ApiKeyCostCapRequiredError(model=request_model or "")
                 for limit in refreshed.limits:
                     if (
                         request_is_file_operation

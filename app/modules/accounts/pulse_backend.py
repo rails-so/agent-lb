@@ -91,10 +91,9 @@ async def default_probe_sender(account: Account, access_token: str) -> tuple[int
     if compat_profile is not None:
         base_url = compat_profile.upstream_base_url or str(getattr(settings, compat_profile.upstream_settings_attr))
         if provider == GROK_PROVIDER_NAME:
-            return await probes.send_responses_probe(
+            return await probes.send_models_probe(
                 access_token=access_token,
                 base_url=base_url,
-                model=compat_profile.default_probe_model,
             )
         return await probes.send_messages_probe(
             access_token=access_token,

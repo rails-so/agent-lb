@@ -6,6 +6,7 @@ import aiohttp
 
 from app.core.anthropic import model_registry, models, parsing
 from app.core.auth.refresh import TokenRefreshResult
+from app.core.model_aliases import resolve_model
 from app.core.providers.api_key_refresh import echo_api_key_refresh
 from app.core.providers.types import AccountMetadata, ProviderOAuthConfig
 from app.core.usage import pricing as usage_pricing
@@ -17,6 +18,22 @@ GROK_LISTED_MODELS: tuple[str, ...] = (
     "grok-5-beta",
     "grok-4.7",
 )
+
+GROK_MODEL_ALIASES: dict[str, str] = {
+    "grok-4.7-latest": "grok-4.7",
+}
+
+
+def canonical_grok_model(model: str) -> str:
+    resolved = resolve_model(model.strip())
+    normalized = resolved.strip().lower()
+    return GROK_MODEL_ALIASES.get(normalized, normalized)
+
+
+def is_grok_model(model: str | None) -> bool:
+    if not isinstance(model, str) or not model.strip():
+        return False
+    return canonical_grok_model(model).startswith("grok-")
 
 
 @dataclass(frozen=True, slots=True)

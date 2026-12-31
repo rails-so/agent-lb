@@ -265,10 +265,9 @@ class AccountsLifecycle(AccountsTransfer):
                 assert compat_profile.upstream_settings_attr is not None
                 base_url = str(getattr(get_settings(), compat_profile.upstream_settings_attr))
             if provider == GROK_PROVIDER_NAME:
-                probe_status, _ = await probes.send_responses_probe(
+                probe_status, _ = await probes.send_models_probe(
                     access_token=access_token,
                     base_url=base_url,
-                    model=model or compat_profile.default_probe_model,
                 )
             else:
                 probe_status, _ = await self._send_messages_probe_request(

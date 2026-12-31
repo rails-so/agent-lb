@@ -1,1 +1,1 @@
-Add opt-in Grok API provider support (`grok-5-beta`, `grok-4.7`) via `/v1/responses` and `/v1/chat/completions`, plus live Grok CLI (`~/.grok/auth.json`) quota collection for the `grok` weekly usage pool.
+Add deny-by-default Grok API provider support (`grok-5-beta`, `grok-4.7`) via `/v1/responses` and `/v1/chat/completions` requiring explicit per-key model allowlists, hard `cost_usd` spend caps, and free `/v1/models` health probes, plus live Grok CLI (`~/.grok/auth.json`) quota collection for the `grok` weekly usage pool.

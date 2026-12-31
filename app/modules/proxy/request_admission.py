@@ -14,6 +14,7 @@ from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import (
     TRAFFIC_CLASS_OPPORTUNISTIC,
+    ApiKeyCostCapRequiredError,
     ApiKeyData,
     ApiKeyInvalidError,
     ApiKeyRateLimitExceededError,
@@ -56,6 +57,8 @@ async def enforce_request_limits(
         except ApiKeyRateLimitExceededError as exc:
             message = f"{exc}. Usage resets at {format_reset_time(exc.reset_at)}."
             raise ProxyRateLimitError(message) from exc
+        except ApiKeyCostCapRequiredError as exc:
+            raise ProxyModelNotAllowed(str(exc), code="grok_cost_cap_required") from exc
         except ApiKeyUnpricedModelError as exc:
             raise ProxyModelNotAllowed(str(exc), code="model_unpriced_under_cost_cap") from exc
         except ApiKeyInvalidError as exc:

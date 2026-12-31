@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.core.model_aliases import resolve_model
 from app.core.openai.requests import ResponsesCompactRequest
 from app.db.session import get_background_session
 from app.modules.api_keys.repository import ApiKeysRepository
@@ -53,13 +54,13 @@ async def finalize_image_reservation(
 def effective_model_for_api_key(api_key: ApiKeyData | None, requested_model: str) -> str:
     if api_key is None or api_key.enforced_model is None:
         return requested_model
-    return api_key.enforced_model
+    return resolve_model(api_key.enforced_model)
 
 
 def effective_optional_model_for_api_key(api_key: ApiKeyData | None, requested_model: str | None) -> str | None:
     if api_key is None or api_key.enforced_model is None:
         return requested_model
-    return api_key.enforced_model
+    return resolve_model(api_key.enforced_model)
 
 
 def compact_request_service_tier(payload: ResponsesCompactRequest) -> str | None:

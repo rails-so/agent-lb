@@ -9,6 +9,7 @@ from app.core.anthropic.models import AnthropicUsage
 from app.core.anthropic.pricing import calculate_anthropic_cost_from_usage
 from app.core.anthropic.pricing import get_list_pricing_for_known_model as get_anthropic_list_pricing
 from app.core.anthropic.pricing import get_pricing_for_model as get_anthropic_pricing_for_model
+from app.core.providers.grok import canonical_grok_model, is_grok_model
 from app.core.usage.pricing import DEFAULT_MODEL_ALIASES as OPENAI_MODEL_ALIASES
 from app.core.usage.pricing import DEFAULT_PRICING_MODELS as OPENAI_PRICING_MODELS
 from app.core.usage.pricing import UsageTokens, calculate_cost_from_usage, get_pricing_for_model
@@ -37,7 +38,11 @@ def _limit_applies_for_request(limit: ApiKeyLimit, *, request_model: str | None)
         return True
     if request_model is None:
         return False
-    return limit.model_filter == request_model
+    if limit.model_filter == request_model:
+        return True
+    if is_grok_model(limit.model_filter) and is_grok_model(request_model):
+        return canonical_grok_model(limit.model_filter) == canonical_grok_model(request_model)
+    return False
 
 
 def _reserve_delta_for_limit(

@@ -190,24 +190,15 @@ async def send_messages_probe(
         return PROBE_NETWORK_FAILURE_STATUS, str(exc)
 
 
-async def send_responses_probe(
+async def send_models_probe(
     *,
     access_token: str,
     base_url: str,
-    model: str,
-    max_output_tokens: int = 16,
 ) -> tuple[int, str | None]:
-    url = urljoin(base_url.rstrip("/") + "/", "v1/responses")
+    url = urljoin(base_url.rstrip("/") + "/", "v1/models")
     headers = {
         "Authorization": f"Bearer {access_token}",
-        "content-type": "application/json",
         "accept": "application/json",
-    }
-    body = {
-        "model": model,
-        "input": "Reply OK only.",
-        "max_output_tokens": max_output_tokens,
-        "stream": False,
     }
     timeout = aiohttp.ClientTimeout(
         total=PROBE_REQUEST_TIMEOUT_SECONDS,
@@ -215,12 +206,15 @@ async def send_responses_probe(
     )
     try:
         async with lease_http_session() as session:
-            async with session.post(url, headers=headers, json=body, timeout=timeout) as resp:
+            async with session.get(url, headers=headers, timeout=timeout) as resp:
                 if resp.status >= 400:
-                    return resp.status, await read_probe_error(resp)
+                    message = await read_probe_error(resp)
+                    if resp.status == 400 and "incorrect api key" in message.lower():
+                        return 401, message
+                    return resp.status, message
                 return resp.status, None
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-        logger.warning("Responses probe failed error=%s", exc)
+        logger.warning("Models probe failed error=%s", exc)
         return PROBE_NETWORK_FAILURE_STATUS, str(exc)
 
 
