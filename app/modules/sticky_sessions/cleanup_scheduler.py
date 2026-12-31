@@ -12,7 +12,9 @@ from app.core import startup as startup_module
 from app.core.config.settings import get_settings
 from app.core.utils.time import utcnow
 from app.db.session import get_background_session
+from app.modules.proxy._service.response_create_diagnostics import _oversized_response_create_dump_dir
 from app.modules.proxy.durable_bridge_repository import DurableBridgeRepository, missing_durable_bridge_tables
+from app.modules.proxy.response_create_dump_retention import prune_response_create_dumps
 from app.modules.proxy.sticky_repository import StickySessionsRepository
 from app.modules.settings.repository import SettingsRepository
 
@@ -57,11 +59,18 @@ class StickySessionCleanupScheduler:
 
     async def _run_loop(self) -> None:
         while not self._stop.is_set():
+            await self._prune_dumps()
             await self._cleanup_once()
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=self.interval_seconds)
             except asyncio.TimeoutError:
                 continue
+
+    async def _prune_dumps(self) -> None:
+        try:
+            await asyncio.to_thread(prune_response_create_dumps, _oversized_response_create_dump_dir())
+        except Exception:
+            logger.exception("Response dump cleanup failed")
 
     async def _cleanup_once(self) -> None:
         if not await _get_leader_election().try_acquire():
