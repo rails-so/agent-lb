@@ -1,0 +1,1 @@
+Large WebSocket requests use less memory while they wait for a provider connection. Agent LB no longer keeps the received message and its parsed copy during the wait.
