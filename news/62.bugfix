@@ -1,0 +1,1 @@
+Leave only size, model, time and a checksum in the log when a request is too large or gets no first event.

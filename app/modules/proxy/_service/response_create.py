@@ -17,7 +17,7 @@ from app.core.errors import OpenAIErrorEnvelope, openai_error
 from app.core.openai.requests import ResponsesRequest
 from app.core.types import JsonValue
 from app.core.utils.json_guards import is_json_mapping
-from app.modules.proxy._service.response_create_diagnostics import _service_global_or, _write_response_create_dump
+from app.modules.proxy._service.response_create_diagnostics import _note_response_create, _service_global_or
 from app.modules.proxy._service.support import _WebSocketRequestState
 
 logger = logging.getLogger("app.modules.proxy.service")
@@ -426,13 +426,11 @@ def _enforce_response_create_size_limit(request_state: _WebSocketRequestState) -
 
     payload = _response_create_too_large_error_envelope(payload_size, max_bytes)
     error = payload["error"]
-    write_response_create_dump = _service_global_or("_write_response_create_dump", _write_response_create_dump)
-    write_response_create_dump(
+    _note_response_create(
         request_state,
         account_id_value=None,
         error_code=cast(str, error.get("code") or "payload_too_large"),
-        error_message=error.get("message"),
-        log_prefix="guarded",
+        reason="guarded",
     )
     raise ProxyResponseError(
         413,

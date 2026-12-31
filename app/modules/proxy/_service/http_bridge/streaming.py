@@ -83,8 +83,8 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _responses_request_uses_image_generation,
     _service_get_settings,
     _service_get_settings_cache,
+    _service_note_response_create,
     _service_time,
-    _service_write_response_create_dump,
     _stream_keepalive_max_count,
     _websocket_downstream_response_id,
     _websocket_event_error_code,
@@ -1292,20 +1292,12 @@ class _HTTPBridgeStreamingMixin:
                                 ),
                             )
 
-                            try:
-                                _service_write_response_create_dump(
-                                    request_state,
-                                    account_id_value=session.account.id,
-                                    error_code=timeout_code,
-                                    error_message=timeout_message,
-                                    log_prefix="first-event-timeout",
-                                )
-                            except Exception:
-                                logger.warning(
-                                    "Failed to dump first-event-timeout response.create payload request_id=%s",
-                                    request_state.request_id,
-                                    exc_info=True,
-                                )
+                            _service_note_response_create(
+                                request_state,
+                                account_id_value=session.account.id,
+                                error_code=timeout_code,
+                                reason="first-event-timeout",
+                            )
                             yield format_sse_event(
                                 cast(
                                     Mapping[str, JsonValue],
