@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from hashlib import sha256
 
-from sqlalchemy import case, delete, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import HttpBridgeSessionState
@@ -21,7 +22,8 @@ REQUIRED_DURABLE_BRIDGE_TABLES = (
     "http_bridge_sessions",
     "http_bridge_session_aliases",
 )
-_PURGE_CLOSED_BATCH_SIZE = 500
+_PURGE_BATCH_SIZE = 500
+_ALIAS_TOUCH_INTERVAL = timedelta(days=1)
 
 
 def durable_bridge_api_key_scope(api_key_id: str | None) -> str:
@@ -66,8 +68,9 @@ class DurableBridgeRepository:
         alias_value: str,
         api_key_scope: str,
     ) -> DurableBridgeSessionSnapshot | None:
+        """Find the session of an alias. The use is recorded once a day, for the cleanup."""
         statement = (
-            select(HttpBridgeSessionRecord)
+            select(HttpBridgeSessionRecord, HttpBridgeSessionAlias.id, HttpBridgeSessionAlias.updated_at)
             .join(HttpBridgeSessionAlias, HttpBridgeSessionAlias.session_id == HttpBridgeSessionRecord.id)
             .where(
                 HttpBridgeSessionAlias.alias_kind == alias_kind,
@@ -76,9 +79,18 @@ class DurableBridgeRepository:
             )
             .limit(1)
         )
-        result = await self._session.execute(statement)
-        row = result.scalar_one_or_none()
-        return _to_snapshot(row)
+        found = (await self._session.execute(statement)).one_or_none()
+        if found is None:
+            return None
+        row, alias_id, used_at = found
+        snapshot = _to_snapshot(row)
+        now = utcnow()
+        if now - to_utc_naive(used_at) >= _ALIAS_TOUCH_INTERVAL:
+            touch = update(HttpBridgeSessionAlias).where(HttpBridgeSessionAlias.id == alias_id)
+            async with sqlite_writer_section(self._session):
+                await self._session.execute(touch.values(updated_at=now))
+                await self._session.commit()
+        return snapshot
 
     async def find_session_by_latest_turn_state(
         self,
@@ -311,42 +323,32 @@ class DurableBridgeRepository:
         await self._commit_writer_section()
         return len(rows)
 
-    async def purge_closed_before(self, cutoff: datetime, *, batch_size: int = _PURGE_CLOSED_BATCH_SIZE) -> int:
-        deleted_count = 0
-        while True:
-            result = await self._session.execute(
-                select(HttpBridgeSessionRecord.id)
-                .where(
-                    HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED,
-                    HttpBridgeSessionRecord.last_seen_at < cutoff,
-                )
-                .order_by(HttpBridgeSessionRecord.last_seen_at.asc())
-                .limit(batch_size)
-            )
-            session_ids = list(result.scalars().all())
-            if not session_ids:
-                return deleted_count
+    async def purge_expired(self, *, closed_before: datetime, unused_before: datetime) -> int:
+        """Remove closed sessions, and sessions and aliases that nobody has used for the longer time.
+
+        The database removes the aliases of a removed session.
+        """
+        session = HttpBridgeSessionRecord
+        closed = and_(session.state == HttpBridgeSessionState.CLOSED, session.last_seen_at < closed_before)
+        unused = and_(
+            session.last_seen_at < unused_before,
+            func.coalesce(session.lease_expires_at, session.last_seen_at) < unused_before,
+        )
+        deleted = await self._purge(session, or_(closed, unused))
+        await self._purge(HttpBridgeSessionAlias, HttpBridgeSessionAlias.updated_at < unused_before)
+        return deleted
+
+    async def _purge(
+        self, model: type[HttpBridgeSessionRecord] | type[HttpBridgeSessionAlias], expired: ColumnElement[bool]
+    ) -> int:
+        deleted = 0
+        batch = select(model.id).where(expired).limit(_PURGE_BATCH_SIZE)
+        while ids := list((await self._session.execute(batch)).scalars()):
             async with sqlite_writer_section(self._session):
-                await self._session.execute(
-                    delete(HttpBridgeSessionAlias).where(
-                        HttpBridgeSessionAlias.session_id.in_(
-                            select(HttpBridgeSessionRecord.id).where(
-                                HttpBridgeSessionRecord.id.in_(session_ids),
-                                HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED,
-                                HttpBridgeSessionRecord.last_seen_at < cutoff,
-                            )
-                        )
-                    )
-                )
-                deleted = await self._session.execute(
-                    delete(HttpBridgeSessionRecord)
-                    .where(HttpBridgeSessionRecord.id.in_(session_ids))
-                    .where(HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED)
-                    .where(HttpBridgeSessionRecord.last_seen_at < cutoff)
-                    .returning(HttpBridgeSessionRecord.id)
-                )
+                statement = delete(model).where(model.id.in_(ids), expired).returning(model.id)
+                deleted += len((await self._session.execute(statement)).scalars().all())
                 await self._session.commit()
-            deleted_count += len(deleted.scalars().all())
+        return deleted
 
     async def upsert_alias(
         self,
