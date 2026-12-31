@@ -1,0 +1,6 @@
+defaults:
+  - /schema/scenario/memory@_here_
+
+name: memory
+frames: 24
+interval_s: 0.125

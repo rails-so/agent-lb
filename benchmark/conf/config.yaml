@@ -1,0 +1,23 @@
+defaults:
+  - base_config
+  - scenario: smoke
+  - workload: ${scenario}
+  - environment: local
+  - _self_
+
+hydra:
+  aliases:
+    smoke: scenario=smoke
+    quick: scenario=memory,retries
+    all: scenario=glob(*)
+  job_logging: &logging
+    formatters:
+      simple:
+        format: "%(asctime)s %(levelname)s %(message)s"
+        datefmt: "%H:%M:%S"
+  hydra_logging: *logging
+  run:
+    dir: .local/benchmarks/${now:%Y-%m-%d_%H-%M-%S-%f}
+  sweep:
+    dir: .local/benchmarks/${now:%Y-%m-%d_%H-%M-%S-%f}
+    subdir: ${hydra.job.num}

@@ -1,0 +1,7 @@
+defaults:
+  - /schema/scenario/retries@_here_
+
+name: retries
+slots: 4
+handshake_s: 0.6
+initial_handshake_s: 1.9
