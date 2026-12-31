@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import and_, bindparam, delete, func, or_, select
+from sqlalchemy import and_, bindparam, delete, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 
 
 _DELETE_ENTRIES_CHUNK_SIZE = 250
+_PURGE_BATCH_SIZE = 500
+_DAY_SECONDS = 86400.0
 _GET_STICKY_ENTRY_STMT = select(StickySession).where(
     StickySession.key == bindparam("key"),
     StickySession.kind == bindparam("kind"),
@@ -57,11 +59,11 @@ async def touch_sticky_session(
     kind: StickySessionKind,
     max_age_seconds: int | None,
 ) -> None:
-    if max_age_seconds is None:
-        return
     touch = getattr(sticky_repo, "touch_if_stale", None)
     if touch is not None:
         await touch(key, account_id, kind=kind, max_age_seconds=max_age_seconds)
+        return
+    if max_age_seconds is None:
         return
     put = getattr(sticky_repo, "put", getattr(sticky_repo, "upsert"))
     await put(key, account_id, kind=kind)
@@ -84,13 +86,11 @@ class StickySessionsRepository:
         row = await self.get_entry(key, kind=kind)
         if row is None:
             return None
-        if max_age_seconds is not None:
-            now = utcnow()
-            age_seconds = (now - to_utc_naive(row.updated_at)).total_seconds()
-            if age_seconds > max_age_seconds:
-                await self.delete(key, kind=kind)
-                return None
-            self._seen_age[(key, kind)] = (row.account_id, age_seconds)
+        age_seconds = (utcnow() - to_utc_naive(row.updated_at)).total_seconds()
+        if max_age_seconds is not None and age_seconds > max_age_seconds:
+            await self.delete(key, kind=kind)
+            return None
+        self._seen_age[(key, kind)] = (row.account_id, age_seconds)
         return row.account_id
 
     async def touch_if_stale(
@@ -99,10 +99,12 @@ class StickySessionsRepository:
         account_id: str,
         *,
         kind: StickySessionKind,
-        max_age_seconds: int,
+        max_age_seconds: int | None,
     ) -> None:
+        """Record that an affinity is in use. One without a maximum age is refreshed once a day, for the cleanup."""
         seen = self._seen_age.get((key, kind))
-        if seen is not None and seen[0] == account_id and seen[1] < min(60.0, max_age_seconds / 4.0):
+        refresh_after = _DAY_SECONDS if max_age_seconds is None else min(60.0, max_age_seconds / 4.0)
+        if seen is not None and seen[0] == account_id and seen[1] < refresh_after:
             return
         await self.put(key, account_id, kind=kind)
 
@@ -248,14 +250,19 @@ class StickySessionsRepository:
         return await self.purge_before(cutoff, kind=StickySessionKind.PROMPT_CACHE)
 
     async def purge_before(self, cutoff: datetime, *, kind: StickySessionKind | None = None) -> int:
-        stmt = delete(StickySession).where(StickySession.updated_at < to_utc_naive(cutoff))
-        if kind is not None:
-            stmt = stmt.where(StickySession.kind == kind)
-        async with sqlite_writer_section(self._session):
-            result = await self._session.execute(stmt.returning(StickySession.key))
-            deleted = len(result.scalars().all())
-            await self._session.commit()
-        return deleted
+        kinds = tuple(StickySessionKind) if kind is None else (kind,)
+        expired = and_(StickySession.kind.in_(kinds), StickySession.updated_at < to_utc_naive(cutoff))
+        batch = select(StickySession.key, StickySession.kind).where(expired).limit(_PURGE_BATCH_SIZE)
+        statement = delete(StickySession).where(tuple_(StickySession.key, StickySession.kind).in_(batch), expired)
+        total = 0
+        while True:
+            async with sqlite_writer_section(self._session):
+                result = await self._session.execute(statement.returning(StickySession.key))
+                deleted = len(result.scalars().all())
+                await self._session.commit()
+            total += deleted
+            if deleted < _PURGE_BATCH_SIZE:
+                return total
 
     def _upsert_statement(self) -> Insert:
         dialect = self._session.get_bind().dialect.name
