@@ -41,6 +41,7 @@ def test_stale_balance_refreshes_and_skips_paused_and_deactivated(harness: OpenR
         with harness.db() as conn:
             conn.execute("UPDATE accounts SET status = 'paused' WHERE id = ?", (paused_id,))
             conn.execute("UPDATE accounts SET status = 'deactivated' WHERE id = ?", (dead_id,))
+        harness.wait_polls(active_key, 2)
         harness.credits.clear_requests()
 
         def _active_refreshed() -> bool:
