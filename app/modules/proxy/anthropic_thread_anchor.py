@@ -118,9 +118,12 @@ class ThreadAnchor:
                 return entry[0], "inflight_timeout"
             return entry[0], "inflight_waited"
         async with self._repo_factory() as repos:
-            row = await repos.sticky_sessions.get_entry(_KEY_PREFIX + message_id, kind=StickySessionKind.CODEX_SESSION)
-            account_id = row.account_id if row is not None else None
-        return (account_id, "stored") if account_id is not None else (None, "unknown")
+            key, kind = _KEY_PREFIX + message_id, StickySessionKind.CODEX_SESSION
+            account_id = await repos.sticky_sessions.get_account_id(key, kind=kind)
+            if account_id is None:
+                return None, "unknown"
+            await repos.sticky_sessions.touch_if_stale(key, account_id, kind=kind, max_age_seconds=None)
+            return account_id, "stored"
 
     async def _remember(self, message_id: str, account_id: str) -> None:
         try:
