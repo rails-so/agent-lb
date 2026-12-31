@@ -28,6 +28,7 @@ def _retained_payloads(min_size):
         tracemalloc.Filter(True, str(Path(module.__file__).parent / "*"))
         for module in (uvicorn, websockets, wsproto, websocket)
     ]
+    filters.append(tracemalloc.Filter(True, json.decoder.__file__))
     snapshot = tracemalloc.take_snapshot().filter_traces(filters)
     return [trace for trace in snapshot.traces if trace.size >= min_size]
 
@@ -42,8 +43,11 @@ async def test_idle_websocket_releases_request_and_frame(
     headers = {"Authorization": f"Bearer {key['key']}"}
     marker = f"idle-request-{mode}"
     received = []
+    retained_while_connecting = []
 
     async def respond(request):
+        gc.collect()
+        retained_while_connecting.extend(_retained_payloads(512 * 1024))
         upstream = web.WebSocketResponse()
         await upstream.prepare(request)
         async for message in upstream:
@@ -113,3 +117,4 @@ async def test_idle_websocket_releases_request_and_frame(
                 proxy.should_exit = True
                 await task
     assert received == [True, False]
+    assert retained_while_connecting == []
