@@ -42,17 +42,25 @@ async def chat_response(
     request: Request, effective_model: str, stream_requested: bool | None, api_key: ApiKeyData | None
 ) -> Response:
     from app.core.errors import openai_error
+    from app.core.providers.grok import is_grok_model
     from app.core.providers.grok_body import validate_grok_request_body
+    from app.core.providers.grok_budget import build_grok_request_budget
     from app.modules.proxy.anthropic_errors import collect_anthropic_body, estimate_anthropic_request_usage
     from app.modules.proxy.request_admission import enforce_request_limits
     from app.modules.proxy.request_policy import validate_model_access
-    from app.modules.proxy.reservations import release_reservation
+    from app.modules.proxy.reservations import (
+        forfeit_reservation,
+        release_reservation,
+        settle_grok_proxy_error_reservation,
+    )
     from app.modules.proxy.response_errors import logged_error_json_response
 
     validate_model_access(api_key, effective_model)
     raw_body = await request.json()
     raw_body["model"] = effective_model
-    if effective_model.strip().lower().startswith("grok-"):
+    grok_request = is_grok_model(effective_model)
+    grok_budget = None
+    if grok_request:
         validation_error = validate_grok_request_body(raw_body)
         if validation_error is not None:
             return logged_error_json_response(
@@ -64,6 +72,11 @@ async def chat_response(
                     error_type="invalid_request_error",
                 ),
             )
+        grok_budget = build_grok_request_budget(
+            effective_model,
+            raw_body,
+            output_limit_fields=("max_completion_tokens", "max_tokens"),
+        )
     if stream_requested:
         raw_body["stream_options"] = {**(raw_body.get("stream_options") or {}), "include_usage": True}
     routing_payload = AnthropicMessageRequest(
@@ -77,7 +90,19 @@ async def chat_response(
         request_model=effective_model,
         request_service_tier=None,
         request_usage_budget=estimate_anthropic_request_usage(routing_payload, raw_body=await request.body()),
+        grok_budget=grok_budget,
     )
+    if (
+        grok_request
+        and raw_body.get("max_completion_tokens") is None
+        and raw_body.get("max_tokens") is None
+        and reservation is not None
+        and reservation.effective_output_tokens is not None
+    ):
+        raw_body["max_completion_tokens"] = reservation.effective_output_tokens
+        routing_payload = routing_payload.model_copy(update={"max_tokens": reservation.effective_output_tokens})
+
+    dispose_reservation = forfeit_reservation if grok_request else release_reservation
 
     async def release_body(body: AsyncIterator[bytes], first: bytes) -> AsyncIterator[bytes]:
         try:
@@ -86,7 +111,7 @@ async def chat_response(
                 yield chunk
         finally:
             with CancelScope(shield=True):
-                await release_reservation(reservation)
+                await dispose_reservation(reservation)
 
     try:
         stream = await get_anthropic_proxy_context(request).service.stream_messages(
@@ -100,18 +125,20 @@ async def chat_response(
             try:
                 first = await _prime_stream(request, stream.body)
                 if first is None:
-                    await release_reservation(reservation)
+                    await dispose_reservation(reservation)
                     return Response(status_code=499)
             except StopAsyncIteration:
-                await release_reservation(reservation)
+                await dispose_reservation(reservation)
                 return Response(content=b"", media_type=stream.media_type)
             return StreamingResponse(release_body(stream.body, first), media_type=stream.media_type)
-        try:
-            return Response(content=await collect_anthropic_body(stream.body), media_type=stream.media_type)
-        finally:
-            await release_reservation(reservation)
+        content = await collect_anthropic_body(stream.body)
+        await dispose_reservation(reservation)
+        return Response(content=content, media_type=stream.media_type)
     except AnthropicProxyError as exc:
-        await release_reservation(reservation)
+        if grok_request:
+            await settle_grok_proxy_error_reservation(reservation, exc)
+        else:
+            await release_reservation(reservation)
         return logged_error_json_response(
             request,
             exc.status_code,
@@ -125,5 +152,5 @@ async def chat_response(
         )
     except BaseException:
         with CancelScope(shield=True):
-            await release_reservation(reservation)
+            await dispose_reservation(reservation)
         raise

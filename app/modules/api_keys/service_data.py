@@ -205,6 +205,7 @@ class ApiKeyUsageReservationData:
     reservation_id: str
     key_id: str
     model: str
+    effective_output_tokens: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

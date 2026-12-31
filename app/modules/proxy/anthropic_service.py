@@ -955,7 +955,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     await self._release_api_key_reservation(api_key_reservation)
                     raise fallback
                 if last_stall is not None:
-                    await self._release_api_key_reservation(api_key_reservation)
+                    await self._release_or_forfeit_api_key_reservation(
+                        api_key_reservation,
+                        keep_spent=provider_name == "grok",
+                    )
                     raise AnthropicProxyError(529, str(last_stall), code="overloaded_error")
                 message = last_error_message or f"No available {provider_label(provider_name)} accounts"
                 eligibility = await self._provider_quota_eligibility(provider_name, quota_key, model=payload.model)
@@ -969,7 +972,12 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     pending_wait_error = exhausted_error
                     account_override = None
                     continue
-                await self._release_api_key_reservation(api_key_reservation)
+                await self._release_or_forfeit_api_key_reservation(
+                    api_key_reservation,
+                    keep_spent=provider_name == "grok"
+                    and last_account is not None
+                    and (last_error_status is None or last_error_status >= 500),
+                )
                 await self._persist_request_log(
                     account=last_account,
                     provider_name=provider_name,

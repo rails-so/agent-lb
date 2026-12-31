@@ -6,7 +6,10 @@ from app.db.session import get_background_session
 from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
+from app.modules.proxy.anthropic_proxy_error import AnthropicProxyError
 from app.modules.proxy.constants import logger
+
+_GROK_CLEAN_REJECTION_STATUSES = frozenset({400, 401, 403, 404, 422, 429})
 
 
 async def release_reservation(reservation: ApiKeyUsageReservationData | None) -> None:
@@ -15,6 +18,24 @@ async def release_reservation(reservation: ApiKeyUsageReservationData | None) ->
     async with get_background_session() as session:
         service = ApiKeysService(ApiKeysRepository(session))
         await service.release_usage_reservation(reservation.reservation_id)
+
+
+async def forfeit_reservation(reservation: ApiKeyUsageReservationData | None) -> None:
+    if reservation is None:
+        return
+    async with get_background_session() as session:
+        service = ApiKeysService(ApiKeysRepository(session))
+        await service.forfeit_usage_reservation(reservation.reservation_id)
+
+
+async def settle_grok_proxy_error_reservation(
+    reservation: ApiKeyUsageReservationData | None,
+    exc: AnthropicProxyError,
+) -> None:
+    if exc.code == "no_available_grok_accounts" or exc.status_code in _GROK_CLEAN_REJECTION_STATUSES:
+        await release_reservation(reservation)
+        return
+    await forfeit_reservation(reservation)
 
 
 async def finalize_image_reservation(

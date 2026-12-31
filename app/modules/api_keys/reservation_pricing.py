@@ -10,6 +10,11 @@ from app.core.anthropic.pricing import calculate_anthropic_cost_from_usage
 from app.core.anthropic.pricing import get_list_pricing_for_known_model as get_anthropic_list_pricing
 from app.core.anthropic.pricing import get_pricing_for_model as get_anthropic_pricing_for_model
 from app.core.providers.grok import canonical_grok_model, is_grok_model
+from app.core.providers.grok_budget import (
+    GrokRequestBudget,
+    grok_reasoning_token_reserve,
+    size_grok_output_tokens_for_remaining,
+)
 from app.core.usage.pricing import DEFAULT_MODEL_ALIASES as OPENAI_MODEL_ALIASES
 from app.core.usage.pricing import DEFAULT_PRICING_MODELS as OPENAI_PRICING_MODELS
 from app.core.usage.pricing import UsageTokens, calculate_cost_from_usage, get_pricing_for_model
@@ -20,8 +25,10 @@ from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
     API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS,
     API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS,
     API_KEY_USAGE_RESERVATION_MAX_TOKEN_BUDGET,
+    ApiKeyCostCapRequiredError,
     ApiKeyRateLimitExceededError,
     ApiKeyRequestUsageBudget,
+    ApiKeyUnpricedModelError,
 )
 
 
@@ -43,6 +50,48 @@ def _limit_applies_for_request(limit: ApiKeyLimit, *, request_model: str | None)
     if is_grok_model(limit.model_filter) and is_grok_model(request_model):
         return canonical_grok_model(limit.model_filter) == canonical_grok_model(request_model)
     return False
+
+
+def _plan_grok_cost_reservation(
+    limits: list[ApiKeyLimit],
+    *,
+    request_model: str | None,
+    normalized_usage_budget: ApiKeyRequestUsageBudget,
+    request_usage_budget: ApiKeyRequestUsageBudget | None,
+    grok_budget: GrokRequestBudget | None,
+) -> tuple[int, int]:
+    grok_cost_limits = [
+        limit
+        for limit in limits
+        if limit.limit_type == LimitType.COST_USD
+        and limit.max_value > 0
+        and _limit_applies_for_request(limit, request_model=request_model)
+    ]
+    if not grok_cost_limits:
+        raise ApiKeyCostCapRequiredError(model=request_model or "")
+    if request_model is not None and not _model_has_list_price(request_model):
+        raise ApiKeyUnpricedModelError(
+            model=request_model,
+            limit_window=grok_cost_limits[0].limit_window.value,
+            max_microdollars=grok_cost_limits[0].max_value,
+        )
+    tightest_limit = min(grok_cost_limits, key=lambda item: item.max_value - item.current_value)
+    remaining = tightest_limit.max_value - tightest_limit.current_value
+    if remaining <= 0:
+        raise _rate_limit_exceeded_error(tightest_limit)
+    active_budget = grok_budget or GrokRequestBudget(
+        input_tokens=normalized_usage_budget.input_tokens or 0,
+        reasoning_tokens=grok_reasoning_token_reserve({}, model=request_model or ""),
+        requested_output_tokens=request_usage_budget.output_tokens if request_usage_budget else None,
+    )
+    sized = size_grok_output_tokens_for_remaining(
+        request_model or "",
+        budget=active_budget,
+        remaining_microdollars=remaining,
+    )
+    if sized is None:
+        raise _rate_limit_exceeded_error(tightest_limit)
+    return sized
 
 
 def _reserve_delta_for_limit(

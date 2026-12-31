@@ -11,6 +11,7 @@ from typing import Any
 from app.core.anthropic.models import AnthropicUsage, cache_creation_1h_tokens
 from app.core.anthropic.parsing import AnthropicResponseMetadata
 from app.core.identity import RequestIdentity, attach_member, get_request_identity
+from app.core.providers.grok import is_grok_model
 from app.core.utils.client_session import get_dispatch_id
 from app.db.models import Account
 from app.modules.api_keys.service import ApiKeysService
@@ -173,7 +174,10 @@ class AnthropicBookkeepingMixin:
         if reservation is None:
             return
         if usage is None:
-            await self._release_api_key_reservation(reservation)
+            if is_grok_model(model):
+                await self._forfeit_api_key_reservation(reservation)
+            else:
+                await self._release_api_key_reservation(reservation)
             return
         async with self._repo_factory() as repos:
             service = ApiKeysService(repos.api_keys)
@@ -318,7 +322,10 @@ class AnthropicBookkeepingMixin:
                 yield chunk
         except asyncio.CancelledError:
             if not forwarded and reservation is not None:
-                await self._shielded(self._release_api_key_reservation(reservation))
+                if is_grok_model(reservation.model):
+                    await self._shielded(self._forfeit_api_key_reservation(reservation))
+                else:
+                    await self._shielded(self._release_api_key_reservation(reservation))
             raise
         finally:
             await close_async_iterator(body)
@@ -343,6 +350,24 @@ class AnthropicBookkeepingMixin:
             logger.warning("Anthropic bookkeeping task cancelled")
         except Exception:
             logger.warning("Anthropic bookkeeping task failed", exc_info=True)
+
+    async def _forfeit_api_key_reservation(self, reservation: ApiKeyUsageReservationData | None) -> None:
+        if reservation is None:
+            return
+        async with self._repo_factory() as repos:
+            service = ApiKeysService(repos.api_keys)
+            await service.forfeit_usage_reservation(reservation.reservation_id)
+
+    async def _release_or_forfeit_api_key_reservation(
+        self,
+        reservation: ApiKeyUsageReservationData | None,
+        *,
+        keep_spent: bool,
+    ) -> None:
+        if keep_spent:
+            await self._forfeit_api_key_reservation(reservation)
+            return
+        await self._release_api_key_reservation(reservation)
 
     async def _release_api_key_reservation(self, reservation: ApiKeyUsageReservationData | None) -> None:
         if reservation is None:

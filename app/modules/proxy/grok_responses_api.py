@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 
 from app.core.anthropic.models import AnthropicMessageRequest
 from app.core.providers.grok_body import GrokResponsesBody, validate_grok_request_body
+from app.core.providers.grok_budget import GROK_DEFAULT_OUTPUT_TOKENS, build_grok_request_budget
 from app.dependencies import get_anthropic_proxy_context
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.anthropic_proxy_error import AnthropicProxyError
@@ -24,7 +25,7 @@ async def grok_responses_response(
     from app.modules.proxy.anthropic_errors import collect_anthropic_body, estimate_anthropic_request_usage
     from app.modules.proxy.request_admission import enforce_request_limits
     from app.modules.proxy.request_policy import validate_model_access
-    from app.modules.proxy.reservations import release_reservation
+    from app.modules.proxy.reservations import forfeit_reservation, settle_grok_proxy_error_reservation
     from app.modules.proxy.response_errors import logged_error_json_response
 
     validate_model_access(api_key, effective_model)
@@ -42,9 +43,14 @@ async def grok_responses_response(
             ),
         )
     stream_requested = bool(body.get("stream", False))
+    grok_budget = build_grok_request_budget(
+        effective_model,
+        body,
+        output_limit_fields=("max_output_tokens",),
+    )
     routing_payload = AnthropicMessageRequest(
         model=effective_model,
-        max_tokens=body.get("max_output_tokens") or 4096,
+        max_tokens=body.get("max_output_tokens") or GROK_DEFAULT_OUTPUT_TOKENS,
         messages=[{"role": "user", "content": ""}],
         stream=stream_requested,
     )
@@ -53,7 +59,15 @@ async def grok_responses_response(
         request_model=effective_model,
         request_service_tier=None,
         request_usage_budget=estimate_anthropic_request_usage(routing_payload, raw_body=await request.body()),
+        grok_budget=grok_budget,
     )
+    if (
+        body.get("max_output_tokens") is None
+        and reservation is not None
+        and reservation.effective_output_tokens is not None
+    ):
+        body["max_output_tokens"] = reservation.effective_output_tokens
+        routing_payload = routing_payload.model_copy(update={"max_tokens": reservation.effective_output_tokens})
 
     async def release_body(stream_iter: AsyncIterator[bytes], first: bytes) -> AsyncIterator[bytes]:
         try:
@@ -62,7 +76,7 @@ async def grok_responses_response(
                 yield chunk
         finally:
             with CancelScope(shield=True):
-                await release_reservation(reservation)
+                await forfeit_reservation(reservation)
 
     try:
         stream = await get_anthropic_proxy_context(request).service.stream_messages(
@@ -76,18 +90,17 @@ async def grok_responses_response(
             try:
                 first = await _prime_stream(request, stream.body)
                 if first is None:
-                    await release_reservation(reservation)
+                    await forfeit_reservation(reservation)
                     return Response(status_code=499)
             except StopAsyncIteration:
-                await release_reservation(reservation)
+                await forfeit_reservation(reservation)
                 return Response(content=b"", media_type=stream.media_type)
             return StreamingResponse(release_body(stream.body, first), media_type=stream.media_type)
-        try:
-            return Response(content=await collect_anthropic_body(stream.body), media_type=stream.media_type)
-        finally:
-            await release_reservation(reservation)
+        content = await collect_anthropic_body(stream.body)
+        await forfeit_reservation(reservation)
+        return Response(content=content, media_type=stream.media_type)
     except AnthropicProxyError as exc:
-        await release_reservation(reservation)
+        await settle_grok_proxy_error_reservation(reservation, exc)
         return logged_error_json_response(
             request,
             exc.status_code,
@@ -101,5 +114,5 @@ async def grok_responses_response(
         )
     except BaseException:
         with CancelScope(shield=True):
-            await release_reservation(reservation)
+            await forfeit_reservation(reservation)
         raise

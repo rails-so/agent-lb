@@ -297,17 +297,30 @@ async def test_grok_requires_hard_cost_cap_and_blocks_spend_once_reached(async_c
         allowed_models=["grok-4.7"],
         limits=_cap(300_000, model_filter="grok-4.7"),
     )
+    too_large = await async_client.post(
+        "/v1/chat/completions",
+        headers={"Authorization": f"Bearer {tight_cap_key}"},
+        json={
+            "model": "grok-4.7-latest",
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_completion_tokens": 60_000,
+            "stream": False,
+        },
+    )
+    assert too_large.status_code == 429
+    assert too_large.json()["error"]["code"] == "rate_limit_exceeded"
+    assert len(access_grok.requests) == 0
+
     access_grok.next_json = {
-        "id": "chatcmpl-big",
+        "id": "chatcmpl-within-cap",
         "object": "chat.completion",
         "model": "grok-4.7",
         "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}, "finish_reason": "stop"}],
         "usage": {
-            "prompt_tokens": 100_000,
-            "completion_tokens": 10_000,
-            "total_tokens": 150_000,
-            "prompt_tokens_details": {"cached_tokens": 80_000},
-            "completion_tokens_details": {"reasoning_tokens": 40_000},
+            "prompt_tokens": 10_000,
+            "completion_tokens": 4_000,
+            "total_tokens": 46_000,
+            "completion_tokens_details": {"reasoning_tokens": 32_000},
         },
     }
     first = await async_client.post(
@@ -317,6 +330,7 @@ async def test_grok_requires_hard_cost_cap_and_blocks_spend_once_reached(async_c
     )
     assert first.status_code == 200
     assert len(access_grok.requests) == 1
+    assert access_grok.requests[0][1]["max_completion_tokens"] == 4096
 
     blocked = await async_client.post(
         "/v1/responses",
