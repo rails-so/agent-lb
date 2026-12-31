@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from contextvars import ContextVar
 from fnmatch import fnmatchcase
+from functools import partial
 
 from starlette.responses import JSONResponse
 from starlette.routing import Match
@@ -10,6 +11,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config.settings import get_settings
 from app.core.model_payloads import rewrite_models
+from app.core.parsed_body import hand_over_parsed_body
 
 requested_model_alias: ContextVar[str | None] = ContextVar("requested_model_alias", default=None)
 
@@ -88,6 +90,8 @@ class Aliases:
                         return await receive_frame()
                     target = resolve_model(model)
                     requested_model_alias.set(model if target != model else None)
+                    if target == model and isinstance(raw, str):
+                        return message
                     body["model"] = target
                     return {"type": "websocket.receive", "text": json.dumps(body)}
 
@@ -120,7 +124,11 @@ class Aliases:
 
             content_type = next((v for k, v in scope["headers"] if k.lower() == b"content-type"), b"")
             try:
-                rewritten = rewrite_models(raw, content_type, rewrite) if has_policy else raw
+                rewritten = (
+                    rewrite_models(raw, content_type, rewrite, partial(hand_over_parsed_body, scope))
+                    if has_policy
+                    else raw
+                )
             except ModelExcluded as exc:
                 await model_error(str(exc), "/messages" in path)(scope, receive, send)
                 return

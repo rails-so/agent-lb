@@ -11,6 +11,7 @@ from app.core.openai.models import CompactResponseResult, OpenAIError
 from app.core.openai.models import OpenAIErrorEnvelope as OpenAIErrorEnvelopeModel
 from app.core.openai.requests import ResponsesCompactRequest
 from app.core.openai.v1_requests import V1ResponsesCompactRequest
+from app.core.parsed_body import ParsedBodyRoute
 from app.dependencies import ProxyContext, get_proxy_context
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
@@ -28,10 +29,10 @@ from app.modules.proxy.response_errors import (
     parse_error_envelope,
 )
 
-compact_requests_router = APIRouter(prefix="/backend-api/codex")
+compact_requests_router = APIRouter(prefix="/backend-api/codex", route_class=ParsedBodyRoute)
 
 
-compact_requests_v1_router = APIRouter(prefix="/v1")
+compact_requests_v1_router = APIRouter(prefix="/v1", route_class=ParsedBodyRoute)
 
 
 @compact_requests_router.post("/responses/compact", response_model=CompactResponseResult)
