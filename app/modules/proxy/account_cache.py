@@ -29,7 +29,7 @@ class AccountSelectionCache:
             raise ValueError("ttl_seconds must be non-negative")
         self._ttl_seconds = ttl_seconds
         self._cache: dict[_CacheKey, _CachedSelectionInputs] = {}
-        self._lock = anyio.Lock()
+        self._lock = anyio.Lock(fast_acquire=True)
         self._generation: int = 0
 
     @property

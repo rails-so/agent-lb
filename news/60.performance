@@ -1,0 +1,1 @@
+Parse and fingerprint each conversation once per request instead of several times, so a busy gateway answers sooner.

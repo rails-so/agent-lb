@@ -8,6 +8,7 @@ from app.core.config.settings import get_settings
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, OPENAI_PROVIDER_NAME
 from app.db.account_state_models import AccountExchangeIntent
 from app.db.models import Account
+from app.modules.accounts.pause_hold import active_unless_paused
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.oauth.durable import DurableOAuthFlows
 from app.modules.oauth.state import ExpectedAccount
@@ -91,8 +92,7 @@ async def _replace_expected_account(
         "id_token_encrypted": account.id_token_encrypted,
         "last_refresh": account.last_refresh,
         "access_expires_at": account.access_expires_at,
-        "status": account.status,
-        "deactivation_reason": None,
+        **active_unless_paused(new_sign_in=True),
         "reset_at": None,
         "blocked_at": None,
     }

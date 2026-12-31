@@ -148,6 +148,9 @@ async def inject_sse_keepalives(
     timer: asyncio.TimerHandle | None = None
     waiter: asyncio.Future[bool] | None = None
 
+    async def _next_chunk() -> str:
+        return await iterator.__anext__()
+
     def _on_timer() -> None:
         nonlocal timer
         timer = None
@@ -162,7 +165,7 @@ async def inject_sse_keepalives(
         deadline = loop.time() + interval_seconds
         while True:
             if pending is None:
-                pending = asyncio.ensure_future(iterator.__anext__())
+                pending = asyncio.Task(_next_chunk(), loop=loop, eager_start=True)
             if pending.done():
                 try:
                     chunk = pending.result()

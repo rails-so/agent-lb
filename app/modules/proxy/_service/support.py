@@ -7,6 +7,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal, cast
 
 import anyio
@@ -237,6 +238,7 @@ class _WebSocketRequestState:
     suppressed_downstream_tool_call: bool = False
     suppressed_duplicate_tool_call: bool = False
     pending_function_call_ids: list[str] = field(default_factory=list)
+    issued_call_ids: set[str] = field(default_factory=set)
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
     input_item_count: int = 0
     input_full_fingerprint: str | None = None
@@ -302,8 +304,8 @@ class _HTTPBridgeSession:
     queued_request_count: int
     last_used_at: float
     idle_ttl_seconds: float
-    lifecycle_lock: anyio.Lock = field(default_factory=anyio.Lock)
-    reconnect_lock: anyio.Lock = field(default_factory=anyio.Lock)
+    lifecycle_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
+    reconnect_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
     api_key: ApiKeyData | None = None
     codex_session: bool = False
     prewarmed: bool = False
@@ -315,6 +317,7 @@ class _HTTPBridgeSession:
     last_completed_input_count: int = 0
     last_completed_response_id: str | None = None
     last_completed_input_prefix_fingerprint: str | None = None
+    last_completed_call_ids: set[str] = field(default_factory=set)
     durable_session_id: str | None = None
     durable_owner_epoch: int | None = None
     upstream_reader: asyncio.Task[None] | None = None
@@ -336,6 +339,7 @@ class _WebSocketContinuityState:
     last_completed_response_id: str | None = None
     last_completed_input_prefix_fingerprint: str | None = None
     last_pending_function_call_ids: list[str] = field(default_factory=list)
+    last_completed_call_ids: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)

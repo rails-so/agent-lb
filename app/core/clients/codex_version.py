@@ -24,7 +24,7 @@ class CodexVersionCache:
         self._ttl_seconds = ttl_seconds
         self._cached_version: str | None = None
         self._cached_at = 0.0
-        self._lock = anyio.Lock()
+        self._lock = anyio.Lock(fast_acquire=True)
 
     async def get_version(self) -> str:
         now = time.monotonic()

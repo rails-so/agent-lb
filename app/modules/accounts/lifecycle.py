@@ -39,6 +39,8 @@ class AccountsLifecycle(AccountsTransfer):
             raise AccountStateTransitionError("Account requires re-authentication and cannot be reactivated directly")
         if account.status == AccountStatus.EXCHANGE_UNCERTAIN:
             raise AccountStateTransitionError("Refresh exchange is unresolved; reset and re-login before reactivation")
+        if account.pause_held:
+            await self._repo.forget_pause(account_id)
         result = await self._repo.update_status_if_current(
             account_id,
             AccountStatus.ACTIVE,

@@ -12,7 +12,7 @@ from typing import Any
 
 from app import pool_reset_call, pool_reset_lanes, pool_reset_readings
 from app.core.claude_reset_week import week_start
-from app.pool_reset_rule import Redemption, banked_total, decide, minutes_left, pace, points_left
+from app.pool_reset_rule import Redemption, banked_total, decide, left_out, minutes_left, pace, points_left
 
 DEFAULT_STATE = Path.home() / ".agent-rails" / "factory" / "pool-reset-auto"
 CONFIRM_WAIT_SECONDS = 210
@@ -95,6 +95,7 @@ def _fill_held(readings: dict[str, Any], ids: dict[str, str], state: Path | None
 def _pool_after(cursor: Any) -> dict[str, Any]:
     readings = pool_reset_readings.headroom(cursor)
     ids = pool_reset_readings.owned(cursor)
+    pool_reset_call.mark_reserved(readings["accounts_now"], ids)
     _fill_held(readings, ids, None, fetch=True)
     points = points_left(readings, set(ids))
     per_hour = pace(readings, set(ids))
@@ -103,7 +104,11 @@ def _pool_after(cursor: Any) -> dict[str, Any]:
         "points_per_hour_last_1h": per_hour,
         "lasts": _lasts(points, per_hour),
         "banked_total": banked_total(readings),
-        "banked_own": sum(int(a["resets_held"] or 0) for a in readings["accounts_now"] if a.get("owner") == "primary"),
+        "banked_own": sum(
+            int(a["resets_held"] or 0)
+            for a in readings["accounts_now"]
+            if a.get("owner") == "primary" and left_out(a) is None
+        ),
         "banked_by_account": {a["account"]: a["resets_held"] for a in readings["accounts_now"]},
     }
 
@@ -335,6 +340,7 @@ def _run(args: argparse.Namespace) -> tuple[str, dict[str, Any], str]:
             mode = "copy"
         else:
             readings = pool_reset_readings.headroom(cursor)
+            pool_reset_call.mark_reserved(readings["accounts_now"], ids)
             _fill_held(readings, ids, state, fetch=False)
             now = pool_reset_readings.db_now(cursor).replace(tzinfo=timezone.utc)
             mode = "live" if args.live else "dry"

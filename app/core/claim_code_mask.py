@@ -12,6 +12,8 @@ _TOOL_RESULT_TYPES = frozenset({"mcp_call", "mcp_tool_call_output"})
 
 def _scrub(value: JsonValue) -> JsonValue:
     if isinstance(value, str):
+        if "rac_" not in value:
+            return value
         return _CLAIM_CODE_PATTERN.sub(_CLAIM_CODE_MASK, value)
     if isinstance(value, list):
         return [_scrub(item) for item in value]
