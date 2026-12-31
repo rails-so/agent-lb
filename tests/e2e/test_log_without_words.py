@@ -11,9 +11,10 @@ from tests.e2e.test_http_bridge_receipts import _MODEL, _bridge_fixture
 pytestmark = [pytest.mark.e2e]
 
 _PRIVATE = "private words 7f3a91"
-_REAL_MODELS = ("claude-opus-5-6", "claude-sonnet-5[1m]", "gpt-6.2-sol", "k3.1-pro", "glm-5.2")
+_REAL_MODELS = ("claude-opus-5-6", "claude-sonnet-5[1m]", "gpt-6.2-sol", "k3.1-pro", "glm-5.2", "kimi-for-coding")
 _CRASH = """
-import asyncio, gc, logging, sys
+import asyncio, gc, logging, socket, sqlite3, ssl, sys, threading
+from sqlalchemy.exc import OperationalError
 from pydantic import BaseModel
 from app.core.runtime_logging import configure_runtime_logging
 configure_runtime_logging()
@@ -33,7 +34,38 @@ try:
     raise ConnectionRefusedError(111, words)
 except OSError:
     log.exception("Connection failed")
-for model in (*models, "claude-no-such-model", "gpt-" + words, "gpt-" + "1-" * 60):
+class Hostile(OSError):
+    def __bool__(self):
+        raise RuntimeError(words)
+class Unequal:
+    def __eq__(self, other):
+        raise RuntimeError(words)
+missing = sqlite3.OperationalError(words)
+missing.sqlite_errorname = "SQLITE_ERROR"
+for error in (
+    OSError(words, "x"),
+    OSError(10**30, words),
+    ssl.SSLCertVerificationError(1, words),
+    socket.gaierror(socket.EAI_NONAME, words),
+    OperationalError(words, {"text": words}, missing),
+):
+    try:
+        try:
+            raise Hostile(words)
+        except OSError:
+            raise error
+    except Exception:
+        log.exception("Odd error")
+        log.error("%s %s", words)
+log.info("model=%s text=%s", Unequal(), words)
+def crash():
+    raise RuntimeError(words)
+thread = threading.Thread(target=crash)
+thread.start()
+thread.join()
+for number in range(5000):
+    log.debug("model=%s", number)
+for model in (*models, "claude-no-such-model", "gpt-" + words, "gpt-" + "1-" * 60, "555-867-5309", "pro-max-high"):
     log.info("100%% requested_model=%s status=%s", model, 200)
 async def background():
     raise RuntimeError(words)
@@ -62,12 +94,17 @@ def test_a_crash_leaves_its_type_and_place_but_no_words(log_format: str) -> None
         "RuntimeError",
         "Exception in ASGI application",
         "ConnectionRefusedError: [Errno 111] Connection refused",
+        "socket.gaierror: EAI_NONAME",
+        "sqlalchemy.exc.OperationalError: OperationalError: SQLITE_ERROR",
+        "A background thread crashed",
+        "A log line could not be written: app:",
+        "A log line was withheld",
         "Task exception was never retrieved",
         "model=unknown error=no account for unknown",
         *(f"100% requested_model={model} status=200" for model in _REAL_MODELS),
     ):
         assert part in done.stderr, part
-    assert done.stderr.count("requested_model=unknown status=200") == 3
+    assert done.stderr.count("requested_model=unknown status=200") == 5
     assert _PRIVATE not in done.stderr
 
 

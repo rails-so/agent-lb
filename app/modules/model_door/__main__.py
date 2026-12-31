@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import uvicorn
 
+from app.core.runtime_logging import model_door_log_config
 from app.modules.model_door.config import DoorConfig
 from app.modules.model_door.door import build_app
 
@@ -15,6 +16,7 @@ def main() -> None:
         proxy_headers=True,
         forwarded_allow_ips="127.0.0.1",
         log_level="warning",
+        log_config=model_door_log_config(),
     )
 
 

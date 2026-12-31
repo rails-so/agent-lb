@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 import re
+import time
 from collections.abc import Collection, Iterable, Mapping
 from functools import lru_cache
 
@@ -37,7 +38,10 @@ TOOL_TYPES = frozenset(
 CLIENTS = frozenset(
     {
         "AsyncOpenAI",
+        "Bun",
+        "Go-http-client",
         "OpenAI",
+        "axios",
         "claude-cli",
         "codex-tui",
         "codex_cli_rs",
@@ -47,6 +51,8 @@ CLIENTS = frozenset(
         "node",
         "opencode",
         "python-httpx",
+        "python-requests",
+        "undici",
     }
 )
 FIELDS = frozenset(
@@ -132,11 +138,12 @@ INCLUDES = frozenset(
         "web_search_call.results",
     }
 )
-_MODEL_NAMES = frozenset({"model", "requested_model", "requested_alias", "response_model"})
+_MODEL_NAMES = frozenset({"model", "normalized_model", "requested_alias", "requested_model", "response_model"})
 _TEXT_NAMES = frozenset({"error", "message", "selection_error_message"})
-_PLACEHOLDER = re.compile(r"(?:(\w+)=)?%[-+ #0-9.]*[a-zA-Z]")
-_SEEN_MODELS: set[str] = set()
-_MAX_SEEN_MODELS = 1024
+_PLACEHOLDER = re.compile(r"(?:(\w+)(?:=|:? )['\"]?)?%[-+ #0-9.]*[a-zA-Z]")
+_MODEL_VENDORS = frozenset({"anthropic", "deepseek", "google", "models", "moonshotai", "openai", "z-ai"})
+_MODEL_FAMILY = re.compile(r"abliterated|claude|codex|deepseek|gemini|glm|gpt|kimi|[ko]\d")
+_WHOLE_MODELS = frozenset({"deepseek-flash-floor", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "kimi-for-coding"})
 _MAX_LISTED = 12
 _MAX_MODEL_CHARS = 80
 _MODEL_BREAK = re.compile(r"[-._/:\[\]]")
@@ -163,6 +170,7 @@ _MODEL_WORDS = frozenset(
         "nano",
         "none",
         "opus",
+        "preview",
         "pro",
         "sonnet",
         "thinking",
@@ -186,11 +194,8 @@ def known_path(path: str | None) -> str:
     return ".".join(part if part.isdecimal() and len(part) < 7 else known_word(part, FIELDS) for part in parts) or "-"
 
 
-def known_model(name: str | None) -> str:
-    if not name or len(name) > _MAX_MODEL_CHARS:
-        return UNKNOWN
-    if name in _SEEN_MODELS:
-        return name
+@lru_cache(maxsize=1)
+def _registry_words(_minute: int) -> frozenset[str]:
     models = {
         *get_model_registry().get_models_with_fallback(),
         *get_anthropic_model_registry().get_models_with_fallback(),
@@ -198,13 +203,28 @@ def known_model(name: str | None) -> str:
         *DEFAULT_PRICING_MODELS,
         *ANTHROPIC_PRICING_MODELS,
     }
-    words = _MODEL_WORDS.union(*(_MODEL_BREAK.split(model.lower()) for model in models))
-    parts = [part for part in _MODEL_BREAK.split(name.lower()) if part]
-    if not parts or not all(part in words or _MODEL_NUMBER.fullmatch(part) for part in parts):
+    return _MODEL_WORDS.union(*(_MODEL_BREAK.split(model.lower()) for model in models))
+
+
+@lru_cache(maxsize=4096)
+def _is_known_model(name: str, minute: int) -> bool:
+    lowered = name.lower()
+    vendor, slash, rest = lowered.partition("/")
+    if slash and vendor in _MODEL_VENDORS:
+        lowered = rest
+    if lowered in _WHOLE_MODELS:
+        return True
+    parts = [part for part in _MODEL_BREAK.split(lowered) if part]
+    if not parts or not _MODEL_FAMILY.fullmatch(parts[0]):
+        return False
+    words = _registry_words(minute)
+    return all(part in words or _MODEL_NUMBER.fullmatch(part) for part in parts)
+
+
+def known_model(name: str | None) -> str:
+    if not name or len(name) > _MAX_MODEL_CHARS:
         return UNKNOWN
-    if len(_SEEN_MODELS) < _MAX_SEEN_MODELS:
-        _SEEN_MODELS.add(name)
-    return name
+    return name if _is_known_model(name, int(time.monotonic()) // 60) else UNKNOWN
 
 
 @lru_cache(maxsize=1024)
@@ -217,6 +237,14 @@ def _model_places(template: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
 
 class KnownWordsFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool | logging.LogRecord:
+        try:
+            return self._with_known_words(record)
+        except Exception:
+            withheld = copy.copy(record)
+            withheld.msg, withheld.args = "A log line was withheld", None
+            return withheld
+
+    def _with_known_words(self, record: logging.LogRecord) -> bool | logging.LogRecord:
         if record.name == "asyncio" and record.levelno >= logging.ERROR:
             first_line = copy.copy(record)
             first_line.msg, first_line.args = record.getMessage().partition("\n")[0], None
