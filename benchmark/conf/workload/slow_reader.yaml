@@ -1,0 +1,4 @@
+defaults:
+  - /schema/workload/slow_reader@_here_
+
+pause_s: 2
