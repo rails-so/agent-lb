@@ -44,6 +44,7 @@ from app.modules.proxy._service.support import (
 )
 from app.modules.proxy._service.websocket import downstream_close
 from app.modules.proxy._service.websocket.connect_mixin import _WebSocketConnectMixin
+from app.modules.proxy._service.websocket.downstream_inbox import DownstreamInbox
 from app.modules.proxy._service.websocket.facade import _facade
 from app.modules.proxy._service.websocket.finalize_mixin import _WebSocketFinalizeMixin
 from app.modules.proxy._service.websocket.helpers import (
@@ -152,6 +153,7 @@ class _WebSocketMixin(
         upstream_turn_state: str | None = _sticky_key_from_turn_state_header(headers)
         downstream_activity = _DownstreamWebSocketActivity(pending_requests)
         replay_state: _WebSocketRequestState | None = None
+        inbox = DownstreamInbox(websocket)
 
         async def release_current_account_lease() -> None:
             nonlocal account_lease
@@ -230,13 +232,10 @@ class _WebSocketMixin(
                     downstream_idle_timeout_seconds = runtime_settings.proxy_downstream_websocket_idle_timeout_seconds
                     message: Any | None = None
                     try:
-                        message = await asyncio.wait_for(
-                            websocket.receive(),
-                            timeout=min(
-                                downstream_idle_timeout_seconds, _facade()._DOWNSTREAM_WEBSOCKET_RECEIVE_POLL_SECONDS
-                            ),
+                        message = await inbox.receive(
+                            min(downstream_idle_timeout_seconds, _facade()._DOWNSTREAM_WEBSOCKET_RECEIVE_POLL_SECONDS)
                         )
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         close_args = {
                             "pending_lock": pending_lock,
                             "activity": downstream_activity,
@@ -247,8 +246,8 @@ class _WebSocketMixin(
                         closed = False
                         async with client_send_lock:
                             try:
-                                message = await asyncio.wait_for(websocket.receive(), timeout=0.05)
-                            except asyncio.TimeoutError:
+                                message = await inbox.receive(0.05)
+                            except TimeoutError:
                                 closed = await downstream_close.close_if_due(websocket, pending_requests, **close_args)
                         if closed:
                             break
@@ -368,6 +367,9 @@ class _WebSocketMixin(
                                     )
                                 continue
 
+                if request_state is not None:
+                    message = payload = None
+
                 if upstream_reader is not None and upstream_reader.done():
                     try:
                         await upstream_reader
@@ -447,9 +449,6 @@ class _WebSocketMixin(
                             error_param=error_param,
                             downstream_activity=downstream_activity,
                         )
-                        request_state = None
-                        text_data = None
-                        payload = None
                         continue
 
                 if request_state is not None and await _websocket_full_resend_conflicts_with_visible_pending(
@@ -473,9 +472,6 @@ class _WebSocketMixin(
                         error_type="server_error",
                         downstream_activity=downstream_activity,
                     )
-                    request_state = None
-                    text_data = None
-                    payload = None
                     continue
 
                 if request_state is not None and not request_state_registered:
@@ -539,7 +535,7 @@ class _WebSocketMixin(
                         raise
 
                 if upstream is None:
-                    if text_data is not None and payload is None:
+                    if request_state is None and text_data is not None and payload is None:
                         async with client_send_lock:
                             await websocket.send_text(
                                 _serialize_websocket_error_event(
@@ -563,7 +559,7 @@ class _WebSocketMixin(
                             )
                         continue
                     connect_headers = _facade()._headers_with_turn_state(filtered_headers, upstream_turn_state)
-                    account, upstream = await proxy._connect_proxy_websocket(
+                    connecting = proxy._connect_proxy_websocket(
                         connect_headers,
                         sticky_key=request_affinity.key,
                         sticky_kind=request_affinity.kind,
@@ -578,6 +574,11 @@ class _WebSocketMixin(
                         client_send_lock=client_send_lock,
                         websocket=websocket,
                     )
+                    account, upstream = await inbox.until_disconnect(connecting) or (None, None)
+                    if inbox.disconnected:
+                        account_lease = request_state.websocket_stream_lease
+                        downstream_activity.mark_disconnected()
+                        break
                     if upstream is None or account is None:
                         proxy._cancel_request_state_api_key_reservation_heartbeat(request_state)
                         if request_state_registered:
@@ -612,11 +613,8 @@ class _WebSocketMixin(
 
                 try:
                     if (
-                        text_data is not None
-                        and request_state is not None
-                        and payload is not None
+                        request_state is not None
                         and account is not None
-                        and _is_websocket_response_create(payload)
                         and request_state.account_response_create_lease is None
                     ):
                         request_state.account_response_create_lease = (
@@ -714,6 +712,7 @@ class _WebSocketMixin(
                     account = None
                     continue
         finally:
+            inbox.close()
             if upstream_reader is not None:
                 await _facade()._await_cancelled_task(upstream_reader, label="proxy websocket upstream reader")
             if upstream is not None:

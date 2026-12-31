@@ -42,6 +42,7 @@ from app.modules.proxy.claude_codex_bridge import (
     responses_to_claude_events,
     split_startup_error,
 )
+from app.modules.proxy.client_disconnect import respond_unless_disconnected
 from app.modules.proxy.constants import logger
 from app.modules.proxy.model_families import default_ccgpt_model, resolve_ccgpt_model
 from app.modules.proxy.request_admission import enforce_request_limits
@@ -275,6 +276,29 @@ async def ccgpt_messages_response(
     alias_effort: str | None = None,
     locked_model: str | None = None,
 ) -> Response:
+    response = _ccgpt_messages_response(request, payload, context, api_key, alias_effort, locked_model)
+    return await respond_unless_disconnected(request, response)
+
+
+def _ccgpt_cache_key(request: Request, payload: AnthropicMessageRequest, session_id: str, model: str) -> str:
+    agent_id = request.headers.get("x-claude-code-agent-id", "").strip()
+    if agent_id:
+        conversation = f"agent:{agent_id}"
+    else:
+        first = payload.messages[0].content if payload.messages else ""
+        conversation = first if isinstance(first, str) else "\n".join(part.text or part.type for part in first)
+    digest = sha256("\0".join((session_id, model, conversation)).encode()).hexdigest()
+    return f"ccgpt-{digest[:32]}"
+
+
+async def _ccgpt_messages_response(
+    request: Request,
+    payload: AnthropicMessageRequest,
+    context: ProxyContext,
+    api_key: ApiKeyData | None,
+    alias_effort: str | None,
+    locked_model: str | None,
+) -> Response:
     thread = (payload.model_extra or {}).get("thread")
     if thread is not None:
         return anthropic_error_response(
@@ -294,14 +318,7 @@ async def ccgpt_messages_response(
     responses_payload = claude_to_responses(payload, locked_model)
     responses_payload.model = locked_model
     if client_session_id:
-        agent_id = request.headers.get("x-claude-code-agent-id", "").strip()
-        if agent_id:
-            conversation = f"agent:{agent_id}"
-        else:
-            first = payload.messages[0].content if payload.messages else ""
-            conversation = first if isinstance(first, str) else "\n".join(part.text or part.type for part in first)
-        anchor = "\0".join((client_session_id, locked_model, conversation))
-        responses_payload.prompt_cache_key = f"ccgpt-{sha256(anchor.encode()).hexdigest()[:32]}"
+        responses_payload.prompt_cache_key = _ccgpt_cache_key(request, payload, client_session_id, locked_model)
     forwarded_headers = {
         key: value
         for key, value in request.headers.items()

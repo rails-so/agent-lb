@@ -30,6 +30,7 @@ from app.core.utils.client_session import (
 from app.db.models import Account
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyRequestUsageBudget, ApiKeyUsageReservationData
 from app.modules.proxy.affinity import _AffinityPolicy
+from app.modules.proxy.event_queue import EventQueue
 from app.modules.proxy.load_balancer import AccountLease
 from app.modules.proxy.work_admission import AdmissionLease
 
@@ -198,7 +199,7 @@ class _WebSocketRequestState:
     actual_service_tier: str | None = None
     response_id: str | None = None
     awaiting_response_created: bool = False
-    event_queue: asyncio.Queue[str | None] | None = None
+    event_queue: EventQueue | None = None
     transport: str = _REQUEST_TRANSPORT_WEBSOCKET
     api_key: ApiKeyData | None = None
     request_usage_budget: ApiKeyRequestUsageBudget | None = None
@@ -325,6 +326,7 @@ class _HTTPBridgeSession:
     closed: bool = False
     account_lease: AccountLease | None = None
     upstream_close_attempted: bool = False
+    open_streams: int = 0
     lane_settling: bool = False
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
     upstream_proxy_route_mode: str | None = None

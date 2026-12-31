@@ -22,6 +22,7 @@ from app.core.utils.sse import inject_sse_keepalives
 from app.dependencies import ProxyContext, get_proxy_context
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
+from app.modules.proxy.client_disconnect import respond_unless_disconnected
 from app.modules.proxy.constants import (
     CHAT_COMPLETIONS_STARTUP_ERROR_PROBE_SECONDS,
     CURSOR_CHAT_COMPLETIONS_STARTUP_ERROR_PROBE_SECONDS,
@@ -74,6 +75,12 @@ async def v1_chat_completions(
     payload: ChatCompletionsRequest = Body(...),
     context: ProxyContext = Depends(get_proxy_context),
     api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    return await respond_unless_disconnected(request, _chat_completions(request, payload, context, api_key))
+
+
+async def _chat_completions(
+    request: Request, payload: ChatCompletionsRequest, context: ProxyContext, api_key: ApiKeyData | None
 ) -> Response:
     timer = PreAttemptTimer(request)
     effective_model = effective_model_for_api_key(api_key, payload.model)

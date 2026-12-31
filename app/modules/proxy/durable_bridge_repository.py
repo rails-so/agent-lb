@@ -3,11 +3,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from hashlib import sha256
 
-from sqlalchemy import case, delete, select, text
+from sqlalchemy import and_, case, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import HttpBridgeSessionState
@@ -21,7 +22,7 @@ REQUIRED_DURABLE_BRIDGE_TABLES = (
     "http_bridge_sessions",
     "http_bridge_session_aliases",
 )
-_PURGE_CLOSED_BATCH_SIZE = 500
+_PURGE_BATCH_SIZE = 500
 
 
 def durable_bridge_api_key_scope(api_key_id: str | None) -> str:
@@ -142,71 +143,65 @@ class DurableBridgeRepository:
         latest_turn_state: str | None,
         latest_response_id: str | None,
         allow_takeover: bool,
-        force_owner_epoch_advance: bool = False,
     ) -> DurableBridgeSessionSnapshot:
         session_key_hash = durable_bridge_hash(session_key_value)
         for attempt in range(2):
-            now = utcnow()
-            lease_expires_at = now + timedelta(seconds=max(1.0, lease_ttl_seconds))
-            row = await self._session.execute(
-                select(HttpBridgeSessionRecord)
-                .where(
-                    HttpBridgeSessionRecord.session_key_kind == session_key_kind,
-                    HttpBridgeSessionRecord.session_key_hash == session_key_hash,
-                    HttpBridgeSessionRecord.api_key_scope == api_key_scope,
-                )
-                .with_for_update()
-            )
-            existing = row.scalar_one_or_none()
-            if existing is None:
-                record = HttpBridgeSessionRecord(
-                    session_key_kind=session_key_kind,
-                    session_key_value=session_key_value,
-                    session_key_hash=session_key_hash,
-                    api_key_scope=api_key_scope,
-                    owner_instance_id=instance_id,
-                    owner_epoch=1,
-                    lease_expires_at=lease_expires_at,
-                    state=HttpBridgeSessionState.ACTIVE,
-                    account_id=account_id,
-                    model=model,
-                    service_tier=service_tier,
-                    latest_turn_state=latest_turn_state,
-                    latest_response_id=latest_response_id,
-                    last_seen_at=now,
-                    closed_at=None,
-                )
-                self._session.add(record)
-                try:
-                    await self._commit_writer_section()
-                except IntegrityError:
-                    await self._session.rollback()
-                    if attempt == 0:
-                        continue
-                    raise
-                await self._session.refresh(record)
-                return _to_snapshot_required(record)
-
-            state_allows_takeover = existing.state in {
-                HttpBridgeSessionState.DRAINING,
-                HttpBridgeSessionState.CLOSED,
-            }
-            previous_state = existing.state
-            account_changed = existing.account_id != account_id
-            owner_changed = existing.owner_instance_id != instance_id
-            if owner_changed:
-                lease_expired = existing.lease_expires_at is None or to_utc_naive(existing.lease_expires_at) <= now
-                if not allow_takeover and not lease_expired and not state_allows_takeover:
-                    return _to_snapshot_required(existing)
-                next_epoch = existing.owner_epoch + 1
-            elif account_changed or force_owner_epoch_advance:
-                next_epoch = existing.owner_epoch + 1
-            else:
-                next_epoch = existing.owner_epoch
-
             async with sqlite_writer_section(self._session):
+                now = utcnow()
+                lease_expires_at = now + timedelta(seconds=max(1.0, lease_ttl_seconds))
+                row = await self._session.execute(
+                    select(HttpBridgeSessionRecord)
+                    .where(
+                        HttpBridgeSessionRecord.session_key_kind == session_key_kind,
+                        HttpBridgeSessionRecord.session_key_hash == session_key_hash,
+                        HttpBridgeSessionRecord.api_key_scope == api_key_scope,
+                    )
+                    .with_for_update()
+                )
+                existing = row.scalar_one_or_none()
+                if existing is None:
+                    record = HttpBridgeSessionRecord(
+                        session_key_kind=session_key_kind,
+                        session_key_value=session_key_value,
+                        session_key_hash=session_key_hash,
+                        api_key_scope=api_key_scope,
+                        owner_instance_id=instance_id,
+                        owner_epoch=1,
+                        lease_expires_at=lease_expires_at,
+                        state=HttpBridgeSessionState.ACTIVE,
+                        account_id=account_id,
+                        model=model,
+                        service_tier=service_tier,
+                        latest_turn_state=latest_turn_state,
+                        latest_response_id=latest_response_id,
+                        last_seen_at=now,
+                        closed_at=None,
+                    )
+                    self._session.add(record)
+                    try:
+                        await self._session.commit()
+                    except IntegrityError:
+                        await self._session.rollback()
+                        if attempt == 0:
+                            continue
+                        raise
+                    await self._session.refresh(record)
+                    return _to_snapshot_required(record)
+
+                state_allows_takeover = existing.state in {
+                    HttpBridgeSessionState.DRAINING,
+                    HttpBridgeSessionState.CLOSED,
+                }
+                previous_state = existing.state
+                account_changed = existing.account_id != account_id
+                owner_changed = existing.owner_instance_id != instance_id
+                if owner_changed:
+                    lease_expired = existing.lease_expires_at is None or to_utc_naive(existing.lease_expires_at) <= now
+                    if not allow_takeover and not lease_expired and not state_allows_takeover:
+                        return _to_snapshot_required(existing)
+
                 existing.owner_instance_id = instance_id
-                existing.owner_epoch = next_epoch
+                existing.owner_epoch += 1
                 existing.lease_expires_at = lease_expires_at
                 existing.state = HttpBridgeSessionState.ACTIVE
                 if account_changed:
@@ -236,8 +231,8 @@ class DurableBridgeRepository:
                 existing.last_seen_at = now
                 existing.closed_at = None
                 await self._session.commit()
-            await self._session.refresh(existing)
-            return _to_snapshot_required(existing)
+                await self._session.refresh(existing)
+                return _to_snapshot_required(existing)
         raise RuntimeError("Failed to claim durable bridge session after retry")
 
     async def renew_session(
@@ -281,7 +276,9 @@ class DurableBridgeRepository:
         draining: bool,
     ) -> DurableBridgeSessionSnapshot | None:
         async with sqlite_writer_section(self._session):
-            row = await self._session.get(HttpBridgeSessionRecord, session_id, populate_existing=True)
+            row = await self._session.get(
+                HttpBridgeSessionRecord, session_id, populate_existing=True, with_for_update=True
+            )
             if row is None:
                 return None
             if row.owner_instance_id != instance_id or row.owner_epoch != owner_epoch:
@@ -311,42 +308,32 @@ class DurableBridgeRepository:
         await self._commit_writer_section()
         return len(rows)
 
-    async def purge_closed_before(self, cutoff: datetime, *, batch_size: int = _PURGE_CLOSED_BATCH_SIZE) -> int:
-        deleted_count = 0
-        while True:
-            result = await self._session.execute(
-                select(HttpBridgeSessionRecord.id)
-                .where(
-                    HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED,
-                    HttpBridgeSessionRecord.last_seen_at < cutoff,
-                )
-                .order_by(HttpBridgeSessionRecord.last_seen_at.asc())
-                .limit(batch_size)
-            )
-            session_ids = list(result.scalars().all())
-            if not session_ids:
-                return deleted_count
+    async def purge_expired(self, *, closed_before: datetime, unused_before: datetime) -> int:
+        """Remove closed sessions, and sessions and aliases that nobody has used for the longer time.
+
+        The database removes the aliases of a removed session.
+        """
+        session = HttpBridgeSessionRecord
+        closed = and_(session.state == HttpBridgeSessionState.CLOSED, session.last_seen_at < closed_before)
+        unused = and_(
+            session.last_seen_at < unused_before,
+            func.coalesce(session.lease_expires_at, session.last_seen_at) < unused_before,
+        )
+        deleted = await self._purge(session, or_(closed, unused))
+        await self._purge(HttpBridgeSessionAlias, HttpBridgeSessionAlias.updated_at < unused_before)
+        return deleted
+
+    async def _purge(
+        self, model: type[HttpBridgeSessionRecord] | type[HttpBridgeSessionAlias], expired: ColumnElement[bool]
+    ) -> int:
+        deleted = 0
+        batch = select(model.id).where(expired).limit(_PURGE_BATCH_SIZE)
+        while ids := list((await self._session.execute(batch)).scalars()):
             async with sqlite_writer_section(self._session):
-                await self._session.execute(
-                    delete(HttpBridgeSessionAlias).where(
-                        HttpBridgeSessionAlias.session_id.in_(
-                            select(HttpBridgeSessionRecord.id).where(
-                                HttpBridgeSessionRecord.id.in_(session_ids),
-                                HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED,
-                                HttpBridgeSessionRecord.last_seen_at < cutoff,
-                            )
-                        )
-                    )
-                )
-                deleted = await self._session.execute(
-                    delete(HttpBridgeSessionRecord)
-                    .where(HttpBridgeSessionRecord.id.in_(session_ids))
-                    .where(HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED)
-                    .where(HttpBridgeSessionRecord.last_seen_at < cutoff)
-                    .returning(HttpBridgeSessionRecord.id)
-                )
+                statement = delete(model).where(model.id.in_(ids), expired).returning(model.id)
+                deleted += len((await self._session.execute(statement)).scalars().all())
                 await self._session.commit()
-            deleted_count += len(deleted.scalars().all())
+        return deleted
 
     async def upsert_alias(
         self,

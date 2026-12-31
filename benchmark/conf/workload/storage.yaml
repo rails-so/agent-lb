@@ -2,4 +2,5 @@ defaults:
   - /schema/workload/storage@_here_
 
 sessions: 3
+rounds: 2
 input_mib: 1

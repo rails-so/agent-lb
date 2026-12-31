@@ -83,6 +83,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_first_turn_timeout,
     _record_bridge_reattach,
 )
+from app.modules.proxy._service.http_bridge.idle_expiry import _HTTPBridgeIdleExpiryMixin
 from app.modules.proxy._service.http_bridge.owner_forwarding import _HTTPBridgeOwnerForwardingMixin
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
 from app.modules.proxy._service.http_bridge.reconnect import _HTTPBridgeReconnectMixin
@@ -137,7 +138,6 @@ logger = logging.getLogger("app.modules.proxy.service")
 _REQUEST_TRANSPORT_HTTP = "http"
 _HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS = 5.0
 _HTTP_BRIDGE_BACKGROUND_CLEANUP_WARN_THRESHOLD = 100
-_HTTP_BRIDGE_IDLE_PRUNE_MIN_INTERVAL_SECONDS = 5.0
 
 
 class _HTTPBridgeMixin(
@@ -147,6 +147,7 @@ class _HTTPBridgeMixin(
     _HTTPBridgeRequestSubmitMixin,
     _HTTPBridgeUpstreamEventsMixin,
     _HTTPBridgeReconnectMixin,
+    _HTTPBridgeIdleExpiryMixin,
     _HTTPBridgeServiceProtocol,
 ):
     async def _http_bridge_pending_count(self, session: "_HTTPBridgeSession") -> int:
@@ -173,53 +174,12 @@ class _HTTPBridgeMixin(
         *,
         reason: str,
     ) -> None:
-        close_task = asyncio.create_task(
-            self._close_http_bridge_session(session),
-            name=f"http-bridge-close-{_hash_identifier(session.key.affinity_key)}",
-        )
-
-        def _track_close_task_after_interruption(*, interruption: str) -> None:
-            if close_task.done():
-                return
-            self._background_cleanup_tasks.add(close_task)
-
-            def _close_done(done_task: asyncio.Task[None]) -> None:
-                self._background_cleanup_tasks.discard(done_task)
-                try:
-                    done_task.result()
-                except asyncio.CancelledError:
-                    logger.warning(
-                        "http_bridge_session_close_cancelled_after_%s reason=%s bridge_kind=%s "
-                        "bridge_key=%s account_id=%s model=%s",
-                        interruption,
-                        reason,
-                        session.key.affinity_kind,
-                        _hash_identifier(session.key.affinity_key),
-                        session.account.id,
-                        session.request_model,
-                    )
-                except Exception:
-                    logger.warning(
-                        "http_bridge_session_close_failed_after_%s reason=%s bridge_kind=%s "
-                        "bridge_key=%s account_id=%s model=%s",
-                        interruption,
-                        reason,
-                        session.key.affinity_kind,
-                        _hash_identifier(session.key.affinity_key),
-                        session.account.id,
-                        session.request_model,
-                        exc_info=True,
-                    )
-
-            close_task.add_done_callback(_close_done)
-
         try:
             await asyncio.wait_for(
-                asyncio.shield(close_task),
+                self._close_http_bridge_session(session),
                 timeout=_HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS,
             )
         except TimeoutError:
-            _track_close_task_after_interruption(interruption="timeout")
             logger.warning(
                 "http_bridge_session_close_timeout reason=%s bridge_kind=%s bridge_key=%s "
                 "account_id=%s model=%s timeout_seconds=%.1f background_cleanup_tasks=%d",
@@ -231,9 +191,6 @@ class _HTTPBridgeMixin(
                 _HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS,
                 len(self._background_cleanup_tasks),
             )
-        except asyncio.CancelledError:
-            _track_close_task_after_interruption(interruption="cancellation")
-            raise
         except Exception:
             logger.warning(
                 "http_bridge_session_close_failed reason=%s bridge_kind=%s bridge_key=%s account_id=%s model=%s",
@@ -269,11 +226,7 @@ class _HTTPBridgeMixin(
         tasks = [
             task
             for task in self._background_cleanup_tasks
-            if not task.done()
-            and (
-                task.get_name().startswith("proxy-http_bridge_session_close-")
-                or task.get_name().startswith("http-bridge-close-")
-            )
+            if not task.done() and task.get_name().startswith("proxy-http_bridge_session_close-")
         ]
         if not tasks:
             return
@@ -1369,13 +1322,13 @@ class _HTTPBridgeMixin(
                 await self._claim_durable_http_bridge_session(
                     created_session,
                     allow_takeover=force_durable_takeover or _http_bridge_allow_durable_takeover(durable_lookup),
-                    force_owner_epoch_advance=force_durable_takeover,
                 )
                 async with self._http_bridge_lock:
                     current_future = self._http_bridge_inflight_sessions.get(key)
                     if current_future is inflight_future:
                         self._http_bridge_inflight_sessions.pop(key, None)
                         self._http_bridge_sessions[key] = created_session
+                        self._start_http_bridge_idle_expiry()
                         session_registered = True
                         if inflight_future is not None and not inflight_future.done():
                             inflight_future.set_result(created_session)
@@ -1435,6 +1388,7 @@ class _HTTPBridgeMixin(
             self._http_bridge_sessions.clear()
             self._http_bridge_inflight_sessions.clear()
             self._http_bridge_previous_response_index.clear()
+            self._stop_http_bridge_idle_expiry()
 
         shutdown_error = ProxyResponseError(
             503,
@@ -1461,50 +1415,32 @@ class _HTTPBridgeMixin(
         except Exception:
             logger.warning("Failed to mark durable HTTP bridge sessions draining", exc_info=True)
 
-    def _prune_http_bridge_sessions_locked(self) -> list["_HTTPBridgeSession"]:
-        now = _service_time().monotonic()
-
-        if now - self._http_bridge_last_idle_prune_monotonic < _HTTP_BRIDGE_IDLE_PRUNE_MIN_INTERVAL_SECONDS:
-            return []
-        self._http_bridge_last_idle_prune_monotonic = now
-        stale_keys: list[_HTTPBridgeSessionKey] = []
-        for key, session in self._http_bridge_sessions.items():
-            if session.closed:
-                stale_keys.append(key)
-                continue
-            pending_count = self._http_bridge_pending_count_nowait(session)
-            if pending_count:
-                continue
-            if now - session.last_used_at < session.idle_ttl_seconds:
-                continue
-            stale_keys.append(key)
-        sessions_to_close: list[_HTTPBridgeSession] = []
-        for key in stale_keys:
-            session = self._detach_http_bridge_session_locked(key)
-            if session is not None:
-                _log_http_bridge_event(
-                    "evict_idle",
-                    key,
-                    account_id=session.account.id,
-                    model=session.request_model,
-                    cache_key_family=key.affinity_kind,
-                    model_class=_extract_model_class(session.request_model) if session.request_model else None,
-                )
-                sessions_to_close.append(session)
-        return sessions_to_close
-
     async def _close_http_bridge_session(
         self,
         session: "_HTTPBridgeSession",
         *,
         reason: str | None = None,
     ) -> None:
+        """Close the session once. The cleanup finishes even if the caller is cancelled while it waits."""
         session.closed = True
         if session.upstream_close_attempted:
             return
         session.upstream_close_attempted = True
         session.upstream_control.reconnect_requested = True
         session.upstream_control.retire_after_drain = True
+        cleanup = self._release_http_bridge_session(session, reason=reason, caller=asyncio.current_task())
+        request_id = _hash_identifier(session.key.affinity_key)
+        await asyncio.shield(
+            self._schedule_cancel_safe_cleanup(cleanup, action="http_bridge_session_close", request_id=request_id)
+        )
+
+    async def _release_http_bridge_session(
+        self,
+        session: "_HTTPBridgeSession",
+        *,
+        reason: str | None,
+        caller: asyncio.Task[Any] | None,
+    ) -> None:
         async with self._http_bridge_lock:
             if self._detach_http_bridge_session_locked(session.key, expected_session=session) is None:
                 self._unregister_http_bridge_turn_states_locked(session)
@@ -1548,7 +1484,7 @@ class _HTTPBridgeMixin(
                 penalize_account=False,
             )
         upstream_reader = session.upstream_reader
-        if upstream_reader is not None and upstream_reader is not asyncio.current_task():
+        if upstream_reader is not None and upstream_reader is not caller:
             if not upstream_reader.done():
                 await _await_cancelled_task(upstream_reader, label="http bridge upstream reader")
         _log_http_bridge_event(
@@ -1583,7 +1519,6 @@ class _HTTPBridgeMixin(
         session: "_HTTPBridgeSession",
         *,
         allow_takeover: bool,
-        force_owner_epoch_advance: bool = False,
     ) -> None:
         current_instance = _service_get_settings().http_responses_session_bridge_instance_id
         try:
@@ -1601,7 +1536,6 @@ class _HTTPBridgeMixin(
                     latest_turn_state=session.downstream_turn_state,
                     latest_response_id=None,
                     allow_takeover=allow_takeover,
-                    force_owner_epoch_advance=force_owner_epoch_advance or claim_attempt > 0,
                 )
                 if lookup.owner_instance_id == current_instance:
                     break
@@ -1663,7 +1597,7 @@ class _HTTPBridgeMixin(
         if session.durable_session_id is None or session.durable_owner_epoch is None:
             return
         try:
-            lookup = await self._durable_bridge.renew_live_session(
+            await self._durable_bridge.renew_live_session(
                 session_id=session.durable_session_id,
                 api_key_id=session.key.api_key_id,
                 instance_id=_service_get_settings().http_responses_session_bridge_instance_id,
@@ -1672,8 +1606,6 @@ class _HTTPBridgeMixin(
                 latest_turn_state=session.downstream_turn_state,
                 latest_response_id=None,
             )
-            if lookup is not None:
-                session.durable_owner_epoch = lookup.owner_epoch
         except Exception:
             logger.warning("Failed to renew durable HTTP bridge session lease", exc_info=True)
 

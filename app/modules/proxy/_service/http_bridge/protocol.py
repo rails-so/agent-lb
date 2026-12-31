@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from typing import Any, Protocol
 
@@ -30,6 +31,7 @@ class _HTTPBridgeServiceProtocol(Protocol):
     _http_bridge_draining: bool
     _http_bridge_lock: Any
     _http_bridge_last_idle_prune_monotonic: float
+    _http_bridge_idle_expiry_task: asyncio.Task[None] | None
     _work_admission: Any
 
     async def _ensure_fresh_with_budget(
@@ -62,4 +64,4 @@ class _HTTPBridgeServiceProtocol(Protocol):
     async def _reserve_websocket_api_key_usage(self, *args: Any, **kwargs: Any) -> Any: ...
     async def _release_websocket_reservation(self, *args: Any, **kwargs: Any) -> None: ...
     async def _release_websocket_request_state_reservation(self, *args: Any, **kwargs: Any) -> None: ...
-    def _schedule_cancel_safe_cleanup(self, *args: Any, **kwargs: Any) -> None: ...
+    def _schedule_cancel_safe_cleanup(self, *args: Any, **kwargs: Any) -> asyncio.Task[None]: ...

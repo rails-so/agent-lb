@@ -2,4 +2,5 @@ defaults:
   - /schema/scenario/storage@_here_
 
 name: storage
-cutoff_days: 31
+age_days: 31
+cleanup_s: 2

@@ -12,11 +12,15 @@ from app.core import startup as startup_module
 from app.core.config.settings import get_settings
 from app.core.utils.time import utcnow
 from app.db.session import get_background_session
+from app.modules.proxy._service.response_create_diagnostics import _oversized_response_create_dump_dir
 from app.modules.proxy.durable_bridge_repository import DurableBridgeRepository, missing_durable_bridge_tables
+from app.modules.proxy.response_create_dump_retention import prune_response_create_dumps
 from app.modules.proxy.sticky_repository import StickySessionsRepository
 from app.modules.settings.repository import SettingsRepository
 
 logger = logging.getLogger(__name__)
+
+_UNUSED_RETENTION = timedelta(days=30)
 
 
 class _LeaderElectionLike(Protocol):
@@ -55,11 +59,18 @@ class StickySessionCleanupScheduler:
 
     async def _run_loop(self) -> None:
         while not self._stop.is_set():
+            await self._prune_dumps()
             await self._cleanup_once()
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=self.interval_seconds)
             except asyncio.TimeoutError:
                 continue
+
+    async def _prune_dumps(self) -> None:
+        try:
+            await asyncio.to_thread(prune_response_create_dumps, _oversized_response_create_dump_dir())
+        except Exception:
+            logger.exception("Response dump cleanup failed")
 
     async def _cleanup_once(self) -> None:
         if not await _get_leader_election().try_acquire():
@@ -76,10 +87,16 @@ class StickySessionCleanupScheduler:
                     deleted_count = await sticky_repo.purge_prompt_cache_before(cutoff)
                     if deleted_count > 0:
                         logger.info("Purged stale prompt-cache sticky sessions deleted_count=%s", deleted_count)
+                    unused_cutoff = min(cutoff, utcnow() - _UNUSED_RETENTION)
+                    unused_count = await sticky_repo.purge_before(unused_cutoff)
+                    if unused_count > 0:
+                        logger.info("Purged unused sticky sessions deleted_count=%s", unused_count)
                     if startup_module._bridge_durable_schema_ready or not await missing_durable_bridge_tables(session):
-                        bridge_deleted_count = await bridge_repo.purge_closed_before(cutoff)
+                        bridge_deleted_count = await bridge_repo.purge_expired(
+                            closed_before=cutoff, unused_before=unused_cutoff
+                        )
                         if bridge_deleted_count > 0:
-                            logger.info("Purged closed HTTP bridge sessions deleted_count=%s", bridge_deleted_count)
+                            logger.info("Purged expired HTTP bridge sessions deleted_count=%s", bridge_deleted_count)
             except Exception:
                 logger.exception("Sticky session cleanup loop failed")
 

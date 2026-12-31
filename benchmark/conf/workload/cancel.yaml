@@ -1,0 +1,4 @@
+defaults:
+  - /schema/workload/cancel@_here_
+
+clients: 4
