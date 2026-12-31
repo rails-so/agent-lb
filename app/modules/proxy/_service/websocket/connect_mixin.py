@@ -61,6 +61,7 @@ class _WebSocketConnectMixin:
         reallocate_sticky: bool = False,
         sticky_max_age_seconds: int | None = None,
     ) -> tuple[Account | None, UpstreamResponsesWebSocket | None]:
+        """Open an upstream connection. The caller releases the lease in ``request_state``, also after a cancellation."""
         proxy = cast(_WebSocketServiceProtocol, self)
         _ = proxy
         if request_state.useragent is None and request_state.useragent_group is None:
@@ -101,10 +102,7 @@ class _WebSocketConnectMixin:
                 )
             except _WebSocketConnectFailureEmitted:
                 return None, None
-            selected_stream_lease = request_state.websocket_stream_lease
-            request_state.websocket_stream_lease = None
             if account is None:
-                await proxy._load_balancer.release_account_lease(selected_stream_lease)
                 if (
                     last_failover_exc is not None
                     and not require_preferred_account
@@ -146,8 +144,8 @@ class _WebSocketConnectMixin:
                     max_attempts=max_attempts,
                     deterministic_failover_enabled=getattr(base_settings, "deterministic_failover_enabled", True),
                 )
+                await proxy._load_balancer.release_account_lease(request_state.websocket_stream_lease)
                 if action == "failover_next":
-                    await proxy._load_balancer.release_account_lease(selected_stream_lease)
                     last_failover_exc = exc
                     last_failover_account = account
                     excluded_account_ids.add(account.id)
@@ -155,8 +153,6 @@ class _WebSocketConnectMixin:
                 error = _parse_openai_error(exc.payload)
                 error_code = _normalize_error_code(error.code if error else None, error.type if error else None)
                 error_message = error.message if error else None
-                await proxy._load_balancer.release_account_lease(selected_stream_lease)
-                selected_stream_lease = None
                 await proxy._emit_websocket_connect_failure(
                     websocket,
                     client_send_lock=client_send_lock,
@@ -169,15 +165,7 @@ class _WebSocketConnectMixin:
                     error_message=error_message or "Upstream error",
                 )
                 return None, None
-            except BaseException:
-                await proxy._load_balancer.release_account_lease(selected_stream_lease)
-                raise
-
-            if connect_result is None:
-                await proxy._load_balancer.release_account_lease(selected_stream_lease)
-                return None, None
-            request_state.websocket_stream_lease = selected_stream_lease
-            return connect_result
+            return connect_result or (None, None)
 
         if last_failover_exc is not None and last_failover_account is not None:
             error = _parse_openai_error(last_failover_exc.payload)
@@ -256,6 +244,7 @@ class _WebSocketConnectMixin:
             raise
 
         account = selection.account
+        request_state.websocket_stream_lease = selection.lease
         if (
             account is not None
             and require_preferred_account
@@ -288,7 +277,6 @@ class _WebSocketConnectMixin:
             )
             return None
         if account:
-            request_state.websocket_stream_lease = selection.lease
             return account
         if defer_no_account_error:
             _facade().logger.warning(
