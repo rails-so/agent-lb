@@ -13,6 +13,7 @@ from app.core.openai.models import OpenAIResponseResult
 from app.core.openai.requests import ResponsesRequest
 from app.core.openai.v1_requests import V1ResponsesRequest
 from app.core.parsed_body import ParsedBodyRoute
+from app.core.providers.anthropic_compat import routes_grok_responses
 from app.core.types import JsonValue
 from app.core.utils.client_session import FACTORY_ATTRIBUTION
 from app.dependencies import ProxyContext, get_proxy_context, get_proxy_websocket_context
@@ -35,6 +36,7 @@ from app.modules.proxy.request_policy import (
     openai_client_payload_error,
     openai_validation_error,
 )
+from app.modules.proxy.reservations import effective_model_for_api_key
 from app.modules.proxy.response_errors import logged_error_json_response
 from app.modules.proxy.response_requests import collect_responses, stream_responses, strip_internal_bridge_headers
 from app.modules.proxy.responses_tool_output import cap_responses_tool_outputs
@@ -171,6 +173,11 @@ async def v1_responses(
     context: ProxyContext = Depends(get_proxy_context),
     api_key: ApiKeyData | None = Security(validate_proxy_api_key),
 ) -> Response:
+    effective_model = effective_model_for_api_key(api_key, payload.model)
+    if routes_grok_responses(effective_model):
+        from app.modules.proxy.grok_responses_api import grok_responses_response
+
+        return await grok_responses_response(request, effective_model, await request.json(), api_key)
     try:
         responses_payload = payload.to_responses_request()
         enforce_strict_text_format(responses_payload)

@@ -218,7 +218,7 @@ class AccountImportResponse(DashboardModel):
 
 
 class AccountApiKeyImportRequest(DashboardModel):
-    provider: str = Field(default="glm", pattern=r"^(glm|kimi|openrouter|abliteration)$")
+    provider: str = Field(default="glm", pattern=r"^(glm|kimi|openrouter|abliteration|grok)$")
     api_key: SecretStr = Field(min_length=1)
     refresh_token: SecretStr | None = Field(default=None, min_length=1)
     email: str | None = Field(default=None, min_length=3, max_length=320)

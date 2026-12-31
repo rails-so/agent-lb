@@ -9,9 +9,10 @@ import aiohttp
 
 from app.core.clients import upstream_body
 from app.core.config.settings import get_settings
-from app.core.providers import ABLITERATION_PROVIDER_NAME, ANTHROPIC_PROVIDER_NAME
+from app.core.providers import ABLITERATION_PROVIDER_NAME, ANTHROPIC_PROVIDER_NAME, GROK_PROVIDER_NAME
 from app.core.providers.abliteration_body import sanitize_abliteration_body
 from app.core.providers.anthropic_compat import get_anthropic_compat_profile
+from app.core.providers.grok_body import GrokResponsesBody
 
 
 def upstream_base_url(provider_name: str) -> str:
@@ -72,9 +73,11 @@ class AnthropicTransport:
         raw_bytes: bytes | None = None,
     ) -> AsyncContextManager[aiohttp.ClientResponse]:
         settings = get_settings()
-        url = urljoin(
-            upstream_base_url(provider_name).rstrip("/") + "/", "v1/chat/completions" if openai_chat else "v1/messages"
-        )
+        if provider_name == GROK_PROVIDER_NAME and isinstance(json_body, GrokResponsesBody):
+            endpoint = "v1/responses"
+        else:
+            endpoint = "v1/chat/completions" if openai_chat else "v1/messages"
+        url = urljoin(upstream_base_url(provider_name).rstrip("/") + "/", endpoint)
         timeout = aiohttp.ClientTimeout(
             total=settings.proxy_request_budget_seconds,
             connect=settings.upstream_connect_timeout_seconds,

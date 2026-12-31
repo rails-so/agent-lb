@@ -1,0 +1,1 @@
+Add opt-in Grok API provider support (`grok-5-beta`, `grok-4.7`) via `/v1/responses` and `/v1/chat/completions`, plus live Grok CLI (`~/.grok/auth.json`) quota collection for the `grok` weekly usage pool.

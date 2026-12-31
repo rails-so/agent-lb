@@ -30,6 +30,8 @@ const poolModels: Record<string, string> = {
   devin: "Devin seat",
   muse: "Muse seat",
   gemini: "gemini-4-neon · Gemini seat",
+  grok: "Grok Build CLI · weekly",
+  "grok-api": "grok-5-beta · grok-4.7",
 };
 function localWhen(iso: string, now: number) {
   const at = new Date(iso);
@@ -158,7 +160,7 @@ export function PoolRow({ pool, bestAccount }: { pool: Pool; bestAccount?: strin
   const seatMeters = seatPool ? seatPoolMeters(pool, now) : null;
   const no5h = seatPool
     ? !seatMeters?.session
-    : ["openai", "kimi", "openrouter", "abliteration"].includes(pool.provider);
+    : ["openai", "kimi", "openrouter", "abliteration", "grok"].includes(pool.provider);
   const long =
     pool.weeklyRemainingPercent ?? (pool.windowLabel ? pool.aggregateRemainingPercent : null);
   const reset = pool.weeklyResetAt || pool.resetAt;
@@ -284,7 +286,7 @@ export function ProxyAccountRow({
   const hideEmails = usePrivacyStore((state) => state.blurred);
   const [pauseOpen, setPauseOpen] = useState(false);
   const { resumeMutation, probeMutation } = useAccounts();
-  const no5h = ["openai", "kimi", "cursor", "devin", "muse", "openrouter", "abliteration"].includes(
+  const no5h = ["openai", "kimi", "cursor", "devin", "muse", "openrouter", "abliteration", "grok"].includes(
     a.provider || "",
   );
   const has5h = !no5h && a.windowMinutesPrimary === 300;

@@ -42,6 +42,7 @@ async def chat_response(
     request: Request, effective_model: str, stream_requested: bool | None, api_key: ApiKeyData | None
 ) -> Response:
     from app.core.errors import openai_error
+    from app.core.providers.grok_body import validate_grok_request_body
     from app.modules.proxy.anthropic_errors import collect_anthropic_body, estimate_anthropic_request_usage
     from app.modules.proxy.request_admission import enforce_request_limits
     from app.modules.proxy.request_policy import validate_model_access
@@ -51,6 +52,18 @@ async def chat_response(
     validate_model_access(api_key, effective_model)
     raw_body = await request.json()
     raw_body["model"] = effective_model
+    if effective_model.strip().lower().startswith("grok-"):
+        validation_error = validate_grok_request_body(raw_body)
+        if validation_error is not None:
+            return logged_error_json_response(
+                request,
+                400,
+                openai_error(
+                    "invalid_request_error",
+                    validation_error,
+                    error_type="invalid_request_error",
+                ),
+            )
     if stream_requested:
         raw_body["stream_options"] = {**(raw_body.get("stream_options") or {}), "include_usage": True}
     routing_payload = AnthropicMessageRequest(

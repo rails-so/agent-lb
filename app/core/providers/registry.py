@@ -4,6 +4,7 @@ from app.core.providers.abliteration import ABLITERATION_PROVIDER_NAME, Ablitera
 from app.core.providers.anthropic import ANTHROPIC_PROVIDER_NAME, AnthropicProvider
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME, GeminiProvider
 from app.core.providers.glm import GLM_PROVIDER_NAME, GlmProvider
+from app.core.providers.grok import GROK_PROVIDER_NAME, GrokProvider
 from app.core.providers.kimi import KIMI_PROVIDER_NAME, KimiProvider
 from app.core.providers.openai import OPENAI_PROVIDER_NAME, OpenAIProvider
 from app.core.providers.types import Provider
@@ -20,6 +21,7 @@ _PROVIDERS: dict[str, Provider] = {
     ANTHROPIC_PROVIDER_NAME: AnthropicProvider(),
     GEMINI_PROVIDER_NAME: GeminiProvider(),
     GLM_PROVIDER_NAME: GlmProvider(),
+    GROK_PROVIDER_NAME: GrokProvider(),
     KIMI_PROVIDER_NAME: KimiProvider(),
     OPENAI_PROVIDER_NAME: OpenAIProvider(),
 }

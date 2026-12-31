@@ -687,11 +687,19 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     unsent = bytearray()
                                     scanned = 0
                                     stream_log_ctx: dict[str, Any] = dict(
-                                        account=account, reservation=api_key_reservation, provider_name=provider_name,
-                                        request_id=request_id, model=payload.model, reasoning_effort=reasoning_effort,
-                                        started_at=started_at, api_key=api_key, session_id=session_id,
-                                        useragent=useragent, useragent_group=useragent_group,
-                                        cache_creation_tier=cache_creation_tier, unified_headers=unified_headers,
+                                        account=account,
+                                        reservation=api_key_reservation,
+                                        provider_name=provider_name,
+                                        request_id=request_id,
+                                        model=payload.model,
+                                        reasoning_effort=reasoning_effort,
+                                        started_at=started_at,
+                                        api_key=api_key,
+                                        session_id=session_id,
+                                        useragent=useragent,
+                                        useragent_group=useragent_group,
+                                        cache_creation_tier=cache_creation_tier,
+                                        unified_headers=unified_headers,
                                         quota_observed_at=quota_observed_at,
                                         unified_5h_utilization=unified_5h_utilization,
                                         unified_7d_utilization=unified_7d_utilization,
@@ -711,7 +719,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                             else:
                                                 if openai_body is not None:
                                                     text_buffer, usage, chunk_error, saw_output = collect_chat_usage(
-                                                        text_buffer, chunk_bytes, usage
+                                                        text_buffer,
+                                                        chunk_bytes,
+                                                        usage,
+                                                        provider_name=provider_name,
                                                     )
                                                 else:
                                                     (
@@ -754,7 +765,9 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         yield bytes(unsent)
                                     if raw_body is not None:
                                         if openai_body is not None:
-                                            usage = chat_usage(json.loads(raw_body)) or usage
+                                            usage = (
+                                                chat_usage(json.loads(raw_body), provider_name=provider_name) or usage
+                                            )
                                         else:
                                             parsed_usage, response_metadata = _parse_json_response(bytes(raw_body))
                                             usage = parsed_usage or usage
@@ -1015,6 +1028,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
             provider_name=provider_name,
             quota_key=quota_key,
         )
+
 
 __all__ = [
     "AnthropicCountTokensResult",

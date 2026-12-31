@@ -16,6 +16,7 @@ from app.core.openai.model_registry import get_model_registry, is_public_model
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, GEMINI_PROVIDER_NAME
 from app.core.providers.anthropic_compat import ANTHROPIC_COMPAT_PROFILES
 from app.core.providers.gemini_discovery import ensure_gemini_models_loaded
+from app.core.providers.grok import GROK_MODEL_SPECS
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.gemini_models import (
     GEMINI_INPUT_TOKEN_LIMIT,
@@ -118,7 +119,30 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
         for profile in ANTHROPIC_COMPAT_PROFILES:
             for model in profile.listed_models:
                 if allowed_models is None or model in allowed_models:
-                    _append(ModelListItem(id=model, created=created, owned_by=profile.provider_name))
+                    spec = GROK_MODEL_SPECS.get(model)
+                    if spec is not None:
+                        _append(
+                            ModelListItem.model_validate(
+                                {
+                                    "id": model,
+                                    "created": created,
+                                    "owned_by": profile.provider_name,
+                                    "display_name": spec.display_name,
+                                    "context_length": spec.context_length,
+                                    "contextLength": spec.context_length,
+                                    "max_output_tokens": spec.max_output_tokens,
+                                    "maxOutputTokens": spec.max_output_tokens,
+                                    "supports_reasoning": spec.supports_reasoning,
+                                    "supportsReasoning": spec.supports_reasoning,
+                                    "supports_images": spec.supports_images,
+                                    "supportsImages": spec.supports_images,
+                                    "supports_vision": spec.supports_images,
+                                    "supportsVision": spec.supports_images,
+                                }
+                            )
+                        )
+                    else:
+                        _append(ModelListItem(id=model, created=created, owned_by=profile.provider_name))
 
         for anthropic_model in anthropic_result.models.values():
             if allowed_models is not None and anthropic_model.id not in allowed_models:
