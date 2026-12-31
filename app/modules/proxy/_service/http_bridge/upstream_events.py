@@ -55,6 +55,7 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
 )
 from app.modules.proxy.affinity import _extract_model_class
+from app.modules.proxy.event_queue import client_keeps_reading
 from app.modules.proxy.helpers import _normalize_error_code
 from app.modules.proxy.kept_answer import note_issued_call
 from app.modules.proxy.tool_call_dedupe import (
@@ -82,6 +83,15 @@ class _HTTPBridgeUpstreamEventsMixin:
         observation_token = observation.set(None)
         try:
             while not session.upstream_close_attempted:
+                queues = [request.event_queue for request in session.pending_requests]
+                if not await client_keeps_reading(queues, runtime_settings.http_bridge_slow_client_timeout_seconds):
+                    await self._fail_http_bridge_session(
+                        session,
+                        "client_too_slow",
+                        "The client did not read the next event in time while more events were waiting",
+                        penalize_account=False,
+                    )
+                    break
                 receive_timeout = await self._next_websocket_receive_timeout(
                     session.pending_requests,
                     pending_lock=session.pending_lock,
@@ -106,28 +116,9 @@ class _HTTPBridgeUpstreamEventsMixin:
                     retried = await self._retry_http_bridge_precreated_request(session)
                     if retried:
                         continue
-                    async with session.lifecycle_lock:
-                        if session.upstream_close_attempted:
-                            break
-                        try:
-                            session.closed = True
-                            async with session.pending_lock:
-                                session.queued_request_count = 0
-                            await self._fail_pending_websocket_requests(
-                                account=session.account,
-                                account_id_value=session.account.id,
-                                pending_requests=session.pending_requests,
-                                pending_lock=session.pending_lock,
-                                error_code=receive_timeout.error_code,
-                                error_message=receive_timeout.error_message,
-                                api_key=None,
-                                response_create_gate=session.response_create_gate,
-                            )
-                        finally:
-                            await self._close_http_bridge_session(
-                                session,
-                                reason=receive_timeout.error_code,
-                            )
+                    await self._fail_http_bridge_session(
+                        session, receive_timeout.error_code, receive_timeout.error_message
+                    )
                     break
 
                 if session.upstream_close_attempted:
@@ -146,28 +137,9 @@ class _HTTPBridgeUpstreamEventsMixin:
                 )
                 if retried:
                     continue
-                async with session.lifecycle_lock:
-                    if session.upstream_close_attempted:
-                        break
-                    try:
-                        session.closed = True
-                        async with session.pending_lock:
-                            session.queued_request_count = 0
-                        await self._fail_pending_websocket_requests(
-                            account=session.account,
-                            account_id_value=session.account.id,
-                            pending_requests=session.pending_requests,
-                            pending_lock=session.pending_lock,
-                            error_code="stream_incomplete",
-                            error_message=_upstream_websocket_disconnect_message(message),
-                            api_key=None,
-                            response_create_gate=session.response_create_gate,
-                        )
-                    finally:
-                        await self._close_http_bridge_session(
-                            session,
-                            reason="stream_incomplete",
-                        )
+                await self._fail_http_bridge_session(
+                    session, "stream_incomplete", _upstream_websocket_disconnect_message(message)
+                )
                 break
         except asyncio.CancelledError:
             raise
@@ -178,33 +150,47 @@ class _HTTPBridgeUpstreamEventsMixin:
                 session.key.affinity_kind,
                 exc_info=True,
             )
-            async with session.lifecycle_lock:
-                if session.upstream_close_attempted:
-                    return
-                try:
-                    session.closed = True
-                    async with session.pending_lock:
-                        session.queued_request_count = 0
-                    await self._fail_pending_websocket_requests(
-                        account=session.account,
-                        account_id_value=session.account.id,
-                        pending_requests=session.pending_requests,
-                        pending_lock=session.pending_lock,
-                        error_code="stream_incomplete",
-                        error_message="HTTP bridge upstream reader crashed before response.completed",
-                        api_key=None,
-                        response_create_gate=session.response_create_gate,
-                    )
-                finally:
-                    await self._close_http_bridge_session(
-                        session,
-                        reason="reader_crash",
-                    )
+            await self._fail_http_bridge_session(
+                session,
+                "stream_incomplete",
+                "HTTP bridge upstream reader crashed before response.completed",
+                reason="reader_crash",
+            )
         finally:
             session.closed = True
             if session.upstream_reader is asyncio.current_task():
                 session.upstream_reader = None
             observation.reset(observation_token)
+
+    async def _fail_http_bridge_session(
+        self: Any,
+        session: "_HTTPBridgeSession",
+        error_code: str,
+        error_message: str,
+        *,
+        reason: str | None = None,
+        penalize_account: bool = True,
+    ) -> None:
+        async with session.lifecycle_lock:
+            if session.upstream_close_attempted:
+                return
+            try:
+                session.closed = True
+                async with session.pending_lock:
+                    session.queued_request_count = 0
+                await self._fail_pending_websocket_requests(
+                    account=session.account,
+                    account_id_value=session.account.id,
+                    pending_requests=session.pending_requests,
+                    pending_lock=session.pending_lock,
+                    error_code=error_code,
+                    error_message=error_message,
+                    api_key=None,
+                    response_create_gate=session.response_create_gate,
+                    penalize_account=penalize_account,
+                )
+            finally:
+                await self._close_http_bridge_session(session, reason=reason or error_code)
 
     async def _process_http_bridge_upstream_text(
         self: Any,
