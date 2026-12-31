@@ -75,6 +75,7 @@ async def stream_responses(
     admission_denial = await opportunistic_admission_denial(request, context, api_key, model=payload.model)
     if admission_denial is not None:
         return admission_denial
+    rate_limit_headers = await context.service.rate_limit_headers() if include_rate_limit_headers else {}
     owns_reservation = api_key_reservation_override is None
     reservation = (
         api_key_reservation_override
@@ -88,7 +89,6 @@ async def stream_responses(
         )
     )
 
-    rate_limit_headers = await context.service.rate_limit_headers() if include_rate_limit_headers else {}
     bridge_active = prefer_http_bridge and proxy_service_module.get_settings().http_responses_session_bridge_enabled
     effective_headers = forwarded_headers or request.headers
     downstream_turn_state = (
@@ -206,6 +206,7 @@ async def collect_responses(
     admission_denial = await opportunistic_admission_denial(request, context, api_key, model=payload.model)
     if admission_denial is not None:
         return admission_denial
+    rate_limit_headers = await context.service.rate_limit_headers()
     reservation = await enforce_request_limits(
         api_key,
         request_model=payload.model,
@@ -213,8 +214,6 @@ async def collect_responses(
         request_usage_budget=None if api_key is None else estimate_api_key_request_usage(payload),
         provider="openai",
     )
-
-    rate_limit_headers = await context.service.rate_limit_headers()
     bridge_active = prefer_http_bridge and proxy_service_module.get_settings().http_responses_session_bridge_enabled
     downstream_turn_state = (
         proxy_affinity_module.ensure_http_downstream_turn_state(request.headers) if bridge_active else None
