@@ -3,6 +3,19 @@
 	persist_config off
 	default_bind 127.0.0.1
 	grace_period 10m
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp [?].* ""
+				request>headers>Cookie delete
+				request>headers>Referer regexp [?].* ""
+				request>headers>X-Api-Key delete
+				request>headers>X-Goog-Api-Key delete
+				resp_headers>Location regexp [?].* ""
+			}
+		}
+	}
 }
 
 http://127.0.0.1:{$AGENT_LB_HOP_PORT:2457} {

@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from websockets.asyncio.client import connect
+from websockets.exceptions import WebSocketException
 
 from tests.e2e.test_http_bridge_receipts import _MODEL, _bridge_fixture
 
@@ -15,6 +17,7 @@ _REAL_MODELS = ("claude-opus-5-6", "claude-sonnet-5[1m]", "gpt-6.2-sol", "k3.1-p
 _CRASH = """
 import asyncio, gc, logging, socket, sqlite3, ssl, sys, threading
 from sqlalchemy.exc import OperationalError
+import httpx
 from pydantic import BaseModel
 from app.core.runtime_logging import configure_runtime_logging
 configure_runtime_logging()
@@ -63,6 +66,8 @@ def crash():
 thread = threading.Thread(target=crash)
 thread.start()
 thread.join()
+logging.getLogger("uvicorn.access").info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:5", "GET", "/v1/a?note=" + words, "1.1", 200)
+logging.getLogger("httpx").info('HTTP Request: %s %s "%s %d %s"', "GET", httpx.URL("http://x/b?note=c d"), "HTTP/1.1", 200, "OK")
 class Garbage:
     def __init__(self):
         self.itself = self
@@ -109,6 +114,7 @@ def test_a_crash_leaves_its_type_and_place_but_no_words(log_format: str) -> None
         "ConnectionRefusedError: [Errno 111] Connection refused",
         "socket.gaierror: EAI_NONAME",
         "sqlalchemy.exc.OperationalError: OperationalError: SQLITE_ERROR",
+        "HTTP Request: GET http://x/b ",
         "A background thread crashed",
         "An error could not be raised",
         "A log line could not be written: app:",
@@ -119,7 +125,8 @@ def test_a_crash_leaves_its_type_and_place_but_no_words(log_format: str) -> None
     ):
         assert part in done.stderr, part
     assert done.stderr.count("requested_model=unknown status=200") == 5
-    assert _PRIVATE not in done.stderr
+    assert log_format == "json" or "GET /v1/a HTTP/1.1" in done.stdout
+    assert _PRIVATE not in done.stderr + done.stdout
 
 
 @pytest.mark.asyncio
@@ -164,3 +171,17 @@ async def test_a_refused_request_leaves_only_known_values(tmp_path: Path) -> Non
         "roles=unknown,user tools=function,unknown input=list/2 useragent=unknown",
     ):
         assert part in log, part
+
+
+@pytest.mark.asyncio
+async def test_an_address_is_logged_without_what_follows_its_question_mark(tmp_path: Path) -> None:
+    async with _bridge_fixture(tmp_path) as (client, _):
+        await client.get("/health?note=private-7f3a91")
+        await client.post("/v1/models/none:generateContent?alt=sse&note=private-7f3a91", json={})
+        address = str(client.base_url.join("/no-such-socket?note=private-7f3a91")).replace("http", "ws", 1)
+        with pytest.raises((OSError, WebSocketException)):
+            async with connect(address, proxy=None, open_timeout=5):
+                pass
+    log = (tmp_path / "server.log").read_text()
+    assert '"WebSocket /no-such-socket" 403' in log
+    assert "private-7f3a91" not in log

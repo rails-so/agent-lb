@@ -144,6 +144,7 @@ _PLACEHOLDER = re.compile(r"(?:(?<!\w)(\w+)(?:=|:? )['\"]?)?%[-+ #0-9.]*[a-zA-Z]
 _MODEL_VENDORS = frozenset({"anthropic", "deepseek", "google", "models", "moonshotai", "openai", "z-ai"})
 _MODEL_FAMILY = re.compile(r"abliterated|claude|codex|deepseek|gemini|glm|gpt|kimi|[ko]\d")
 _WHOLE_MODELS = frozenset({"deepseek-flash-floor", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "kimi-for-coding"})
+_ADDRESS_LOGGERS = ("httpx", "uvicorn")
 _MAX_LISTED = 12
 _MAX_MODEL_CHARS = 80
 _MODEL_BREAK = re.compile(r"[-._/:\[\]]")
@@ -235,6 +236,14 @@ def _model_places(template: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
     return models, texts
 
 
+def _without_query(arg: object) -> object:
+    if isinstance(arg, (int, float, type(None))):
+        return arg
+    text = str(arg)
+    path, mark, _ = text.partition("?")
+    return path if mark else arg
+
+
 class KnownWordsFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool | logging.LogRecord:
         try:
@@ -249,6 +258,10 @@ class KnownWordsFilter(logging.Filter):
             first_line = copy.copy(record)
             first_line.msg, first_line.args = record.getMessage().partition("\n")[0], None
             return first_line
+        if record.name.startswith(_ADDRESS_LOGGERS) and isinstance(record.args, tuple):
+            shortened = copy.copy(record)
+            shortened.args = tuple(_without_query(arg) for arg in record.args)
+            return shortened
         if (
             not record.args
             or not isinstance(record.args, tuple)
