@@ -158,7 +158,7 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
         stop_reason: str | None = None,
         stop_details_category: str | None = None,
     ) -> RequestLog:
-        parts = await measured_parts()
+        parts = measured_parts()
         if status == "error":
             upstream_status_code, upstream_error_code = failure_fields(
                 upstream_status_code, upstream_error_code, error_code, request_observation=upstream_observation
