@@ -33,6 +33,7 @@ def _get_dedicated_engine() -> AsyncEngine:
         url = db_session.engine.url.render_as_string(hide_password=False)
         _dedicated_engine = create_async_engine(
             url,
+            hide_parameters=True,
             echo=False,
             poolclass=NullPool,
             connect_args=db_session._postgres_async_connect_args(url) or {},

@@ -97,10 +97,21 @@ async def test_a_stored_failure_keeps_its_text_only_for_limits_sign_in_and_outag
     kept = [
         ("rate_limit_exceeded", None),
         ("upstream_unavailable", 200),
-        ("upstream_401", 401),
+        ("stream_error_overloaded_error", None),
+        ("upstream_401", None),
+        ("upstream_529", None),
+        ("permission_error", None),
+        ("token_expired", None),
         ("upstream_error", 503),
     ]
-    dropped = [("validation_error", 400), ("upstream_error", None), ("server_error", 520), ("never_seen_before", None)]
+    dropped = [
+        ("validation_error", 400),
+        ("upstream_400", None),
+        ("upstream_404", 404),
+        ("upstream_error", None),
+        ("server_error", 520),
+        ("never_seen_before", None),
+    ]
     async with SessionLocal() as session:
         assert (await session.execute(select(RequestLog))).first() is None
         logs = RequestLogsRepository(session)
