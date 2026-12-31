@@ -107,6 +107,8 @@ export const AccountSummarySchema = z.object({
   warmupUntil: z.string().datetime({ offset: true }).nullable().optional(),
   warmupStatus: z.string().nullable().optional(),
   securityWorkAuthorized: z.boolean().optional(),
+  dataSharingState: z.enum(["off", "on", "unknown"]).nullable().optional(),
+  dataSharingCheckedAt: z.string().datetime({ offset: true }).nullable().optional(),
   usage: AccountUsageSchema.nullable().optional(),
   resetAtPrimary: z.string().datetime({ offset: true }).nullable().optional(),
   resetAtSecondary: z.string().datetime({ offset: true }).nullable().optional(),

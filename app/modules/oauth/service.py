@@ -27,6 +27,7 @@ from app.core.providers import (
 )
 from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError, resolve_upstream_route
 from app.db.session import get_background_session
+from app.modules.accounts.gemini_data_sharing import schedule_gemini_data_sharing_on_connect
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.gemini_pool_scope import attach_gemini_pool_to_scoped_keys
 from app.modules.oauth.account_bind import load_expected_account, requires_bound_probe, save_signed_in_account
@@ -372,10 +373,12 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         account = account_from_tokens(tokens, flow.provider, self._encryptor, flow=flow)
         if self._repo_factory:
             async with self._repo_factory() as repo:
-                await save_signed_in_account(repo, account, flow.expected_account, flow_id=flow.flow_id)
+                saved_account_id, saved_workspace_id = await save_signed_in_account(
+                    repo, account, flow.expected_account, flow_id=flow.flow_id
+                )
         else:
             async with get_background_session() as session:
-                await save_signed_in_account(
+                saved_account_id, saved_workspace_id = await save_signed_in_account(
                     AccountsRepository(session), account, flow.expected_account, flow_id=flow.flow_id
                 )
 
@@ -389,6 +392,12 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
                 await self._invalidate_account_routing_caches()
         except Exception as exc:
             logger.error("OAuth post-save cache update failed exception_type=%s", type(exc).__name__)
+        if flow.provider == GEMINI_PROVIDER_NAME:
+            schedule_gemini_data_sharing_on_connect(
+                saved_account_id,
+                tokens.access_token,
+                workspace_id=saved_workspace_id,
+            )
         return probe_status_code
 
     async def _invalidate_account_routing_caches(self) -> None:

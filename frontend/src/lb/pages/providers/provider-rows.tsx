@@ -313,6 +313,9 @@ export function ProxyAccountRow({
         <>
           <span className={hideEmails ? "privacy-blur" : undefined}>{a.email}</span>
           <span className="mono id"> · {a.accountId.slice(0, 6)}</span>
+          {a.provider === "gemini" && (
+            <span> · Data sharing: {a.dataSharingState ?? "unknown"}</span>
+          )}
         </>
       }
       state={

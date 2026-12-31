@@ -22,7 +22,7 @@ from app.core.providers import (
 )
 from app.core.utils.time import naive_utc_to_epoch, to_utc_naive, utcnow
 from app.db.models import Account, AccountStatus
-from app.modules.accounts import probes
+from app.modules.accounts import gemini_data_sharing, probes
 from app.modules.accounts.auth_manager import is_locally_owned
 from app.modules.accounts.gemini_project import GEMINI_TERMS_DISABLED_REASON
 from app.modules.accounts.pulse_backend import (
@@ -190,21 +190,29 @@ class AccountPulseScheduler:
                 candidate_ids = [
                     account.id for account in accounts if self._is_pulse_candidate(account, recovery_only=recovery_only)
                 ]
-            if not candidate_ids:
-                return
-            semaphore = asyncio.Semaphore(max(1, self.concurrency))
+                due_gemini_ids = gemini_data_sharing.due_ids(accounts, now=self.now())
+            if candidate_ids:
+                semaphore = asyncio.Semaphore(max(1, self.concurrency))
 
-            results = await asyncio.gather(
-                *(self._pulse_candidate(account_id, semaphore) for account_id in candidate_ids),
-                return_exceptions=True,
-            )
-            for account_id, result in zip(candidate_ids, results):
-                if isinstance(result, BaseException):
-                    logger.warning(
-                        "Account pulse candidate crashed account_id=%s",
-                        account_id,
-                        exc_info=result,
-                    )
+                results = await asyncio.gather(
+                    *(self._pulse_candidate(account_id, semaphore) for account_id in candidate_ids),
+                    return_exceptions=True,
+                )
+                for account_id, result in zip(candidate_ids, results):
+                    if isinstance(result, BaseException):
+                        logger.warning(
+                            "Account pulse candidate crashed account_id=%s",
+                            account_id,
+                            exc_info=result,
+                        )
+            if due_gemini_ids:
+                await gemini_data_sharing.run_due(
+                    due_gemini_ids,
+                    repo_factory=self.repo_factory,
+                    auth_manager_factory=self.auth_manager_factory,
+                    encryptor=self._encryptor,
+                    now=self.now,
+                )
 
     def _is_pulse_candidate(self, account: Account, *, recovery_only: bool) -> bool:
         if account.status == AccountStatus.PAUSED:

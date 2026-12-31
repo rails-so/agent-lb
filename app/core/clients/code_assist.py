@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from typing import Literal
 
 import aiohttp
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, ValidationError
@@ -127,6 +128,60 @@ async def post_code_assist(
     base_url = get_settings().gemini_code_assist_base_url.rstrip("/")
     async with lease_http_session() as client_session:
         return await _call(client_session, f"{base_url}{path}", access_token, body, timeout_seconds=timeout_seconds)
+
+
+async def get_code_assist_global_user_setting(
+    access_token: str,
+    *,
+    session: aiohttp.ClientSession | None = None,
+    timeout_seconds: float = 10.0,
+) -> dict[str, object]:
+    base_url = get_settings().gemini_code_assist_base_url.rstrip("/")
+    async with lease_http_session(session) as client_session:
+        return await _call(
+            client_session,
+            f"{base_url}/v1internal:getCodeAssistGlobalUserSetting",
+            access_token,
+            timeout_seconds=timeout_seconds,
+        )
+
+
+async def set_code_assist_global_user_setting(
+    access_token: str,
+    *,
+    project_id: str,
+    opt_in: bool,
+    session: aiohttp.ClientSession | None = None,
+    timeout_seconds: float = 10.0,
+) -> dict[str, object]:
+    base_url = get_settings().gemini_code_assist_base_url.rstrip("/")
+    body: dict[str, object] = {
+        "cloudaicompanionProject": project_id,
+        "freeTierDataCollectionOptin": opt_in,
+    }
+    async with lease_http_session(session) as client_session:
+        return await _call(
+            client_session,
+            f"{base_url}/v1internal:setCodeAssistGlobalUserSetting",
+            access_token,
+            body,
+            timeout_seconds=timeout_seconds,
+        )
+
+
+def parse_data_sharing_state(
+    payload: Mapping[str, object],
+    *,
+    after_disable: bool = False,
+) -> Literal["off", "on", "unknown"]:
+    raw = payload.get("freeTierDataCollectionOptin")
+    if isinstance(raw, bool):
+        return "on" if raw else "off"
+    if after_disable and "freeTierDataCollectionOptin" not in payload:
+        project = payload.get("cloudaicompanionProject")
+        if isinstance(project, str) and project.strip():
+            return "off"
+    return "unknown"
 
 
 def _validated[Answer: BaseModel](model: type[Answer], data: dict[str, object]) -> Answer:

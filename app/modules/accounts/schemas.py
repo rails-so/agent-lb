@@ -124,6 +124,8 @@ class AccountSummary(DashboardModel):
     status: str
     reserved: bool = False
     security_work_authorized: bool = False
+    data_sharing_state: str | None = None
+    data_sharing_checked_at: datetime | None = None
 
     fable_eligible: bool | None = None
 

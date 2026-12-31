@@ -76,6 +76,8 @@ class Account(Base):
     security_work_authorized: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    data_sharing_state: Mapped[str | None] = mapped_column(String, nullable=True)
+    data_sharing_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     owner_instance: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     warmup_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

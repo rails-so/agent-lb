@@ -20,6 +20,7 @@ from app.db.request_models import AccountLimitWarmup
 from app.modules.accounts import reset_credit_cache
 from app.modules.accounts.auth_manager import is_locally_owned
 from app.modules.accounts.credits import OPENROUTER_PROVIDER_NAME, credits_exhausted, window_from_usage
+from app.modules.accounts.gemini_data_sharing import normalize_data_sharing_state
 from app.modules.accounts.health import OWNER_STALE_PROBLEM_CODES, account_problems
 from app.modules.accounts.schemas import (  # noqa: I001  # fmt: skip
     AccountAdditionalQuota,
@@ -278,6 +279,12 @@ def _account_to_summary(
         reserved=account.id in reserve_account_ids(),
         routing_policy=_normalize_account_routing_policy(account.routing_policy),
         security_work_authorized=bool(account.security_work_authorized),
+        data_sharing_state=normalize_data_sharing_state(account.provider, account.data_sharing_state),
+        data_sharing_checked_at=(
+            account.data_sharing_checked_at
+            if normalize_provider_name(account.provider) == GEMINI_PROVIDER_NAME
+            else None
+        ),
         fable_eligible=_fable_eligible(account, secondary_used_percent, fable_scoped_weekly),
         fable_scoped_weekly=_fable_scoped_weekly_summary(account, fable_scoped_weekly),
         usage=AccountUsage(

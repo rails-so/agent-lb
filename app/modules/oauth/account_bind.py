@@ -134,11 +134,13 @@ async def save_signed_in_account(
     expected: ExpectedAccount | None,
     *,
     flow_id: str,
-) -> None:
+) -> tuple[str, str | None]:
+    incoming_workspace_id = account.workspace_id
     if expected is not None:
         await _replace_expected_account(repo, expected, account, flow_id)
-        return
+        return expected.account_id, incoming_workspace_id or expected.workspace_id
     if account.chatgpt_account_id and account.workspace_id is None:
-        await repo.upsert(account, merge_by_email=False, merge_by_chatgpt_identity=True)
-    else:
-        await repo.upsert_account_slot(account, preserve_unknown_workspace_duplicates=False)
+        saved = await repo.upsert(account, merge_by_email=False, merge_by_chatgpt_identity=True)
+        return saved.id, saved.workspace_id
+    saved = await repo.upsert_account_slot(account, preserve_unknown_workspace_duplicates=False)
+    return saved.id, saved.workspace_id

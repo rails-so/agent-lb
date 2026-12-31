@@ -388,6 +388,12 @@ export function AccountPage() {
                 <span>{relative(lastRefreshAt)}</span>
               </div>
             )}
+            {account.provider === "gemini" && (
+              <div className="account-setting">
+                <span>Data sharing</span>
+                <span>{account.dataSharingState ?? "unknown"}</span>
+              </div>
+            )}
             <div className="toolbar">
               <button
                 className={`btn sm ${account.status === "reauth_required" ? "primary" : ""}`}
