@@ -1,0 +1,1 @@
+Agent LB now removes session records left by a restart or a crash, old session aliases, and account affinity records, when nobody has used them for 30 days. An affinity that stays in use on any connected router is kept.
