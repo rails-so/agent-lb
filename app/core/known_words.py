@@ -140,14 +140,14 @@ INCLUDES = frozenset(
 )
 _MODEL_NAMES = frozenset({"model", "normalized_model", "requested_alias", "requested_model", "response_model"})
 _TEXT_NAMES = frozenset({"error", "message", "selection_error_message"})
-_PLACEHOLDER = re.compile(r"(?:(\w+)(?:=|:? )['\"]?)?%[-+ #0-9.]*[a-zA-Z]")
+_PLACEHOLDER = re.compile(r"(?:(?<!\w)(\w+)(?:=|:? )['\"]?)?%[-+ #0-9.]*[a-zA-Z]")
 _MODEL_VENDORS = frozenset({"anthropic", "deepseek", "google", "models", "moonshotai", "openai", "z-ai"})
 _MODEL_FAMILY = re.compile(r"abliterated|claude|codex|deepseek|gemini|glm|gpt|kimi|[ko]\d")
 _WHOLE_MODELS = frozenset({"deepseek-flash-floor", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "kimi-for-coding"})
 _MAX_LISTED = 12
 _MAX_MODEL_CHARS = 80
 _MODEL_BREAK = re.compile(r"[-._/:\[\]]")
-_MODEL_NUMBER = re.compile(r"[a-z]?\d{1,4}[a-z]?|\d{8}")
+_MODEL_NUMBER = re.compile(r"[a-z]?\d{1,2}[a-z]?|\d{3}b|0\d{3}|1\d{3}|20\d\d|20\d{6}")
 _MODEL_WORDS = frozenset(
     {
         "abliteration",
@@ -249,7 +249,12 @@ class KnownWordsFilter(logging.Filter):
             first_line = copy.copy(record)
             first_line.msg, first_line.args = record.getMessage().partition("\n")[0], None
             return first_line
-        if not isinstance(record.args, tuple) or not isinstance(record.msg, str) or "model" not in record.msg:
+        if (
+            not record.args
+            or not isinstance(record.args, tuple)
+            or not isinstance(record.msg, str)
+            or "model" not in record.msg
+        ):
             return True
         models, texts = _model_places(record.msg)
         args = list(record.args)

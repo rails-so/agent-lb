@@ -133,9 +133,16 @@ def _log_thread_crash(args: threading.ExceptHookArgs) -> None:
         logging.getLogger("app.crash").error("A background thread crashed", exc_info=cast(ExcInfo, crash))
 
 
-def _log_unraisable(args: sys.UnraisableHookArgs) -> None:
-    crash = (args.exc_type, args.exc_value, args.exc_traceback)
-    logging.getLogger("app.crash").error("An error could not be raised", exc_info=cast(ExcInfo, crash))
+def _write_unraisable(args: sys.UnraisableHookArgs) -> None:
+    crash = cast(ExcInfo, (args.exc_type, args.exc_value, args.exc_traceback))
+    with contextlib.suppress(Exception):
+        os.write(2, f"An error could not be raised\n{exception_without_words(crash)}\n".encode())
+
+
+def install_crash_hooks() -> None:
+    logging.raiseExceptions = False
+    threading.excepthook = _log_thread_crash
+    sys.unraisablehook = _write_unraisable
 
 
 class WordlessExceptionFormatter(logging.Formatter):
@@ -320,6 +327,7 @@ def _queue_stream_handlers(handlers: dict[str, object]) -> None:
         )
         handlers[name] = {
             "class": handler_class,
+            "queue": "queue.SimpleQueue",
             "formatter": "queued",
             "filters": ["known_words"],
             "handlers": [stream_name],
@@ -355,9 +363,7 @@ def configure_runtime_logging() -> LogConfig:
     config = build_log_config()
     logging.config.dictConfig(cast(dict[str, object], config))
     start_log_listeners()
-    logging.raiseExceptions = False
-    threading.excepthook = _log_thread_crash
-    sys.unraisablehook = _log_unraisable
+    install_crash_hooks()
     return config
 
 

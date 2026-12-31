@@ -63,9 +63,22 @@ def crash():
 thread = threading.Thread(target=crash)
 thread.start()
 thread.join()
-for number in range(5000):
-    log.debug("model=%s", number)
-for model in (*models, "claude-no-such-model", "gpt-" + words, "gpt-" + "1-" * 60, "555-867-5309", "pro-max-high"):
+class Garbage:
+    def __init__(self):
+        self.itself = self
+    def __del__(self):
+        raise RuntimeError(words)
+def litter():
+    for _ in range(4000):
+        Garbage()
+gc.set_threshold(5)
+litterer = threading.Thread(target=litter)
+litterer.start()
+while litterer.is_alive():
+    log.info("model=%s", models[0])
+litterer.join()
+gc.set_threshold(700)
+for model in (*models, "claude-no-such-model", "gpt-" + words, "gpt-" + "1-" * 60, "gpt-555-867-5309", "pro-max-high"):
     log.info("100%% requested_model=%s status=%s", model, 200)
 async def background():
     raise RuntimeError(words)
@@ -97,6 +110,7 @@ def test_a_crash_leaves_its_type_and_place_but_no_words(log_format: str) -> None
         "socket.gaierror: EAI_NONAME",
         "sqlalchemy.exc.OperationalError: OperationalError: SQLITE_ERROR",
         "A background thread crashed",
+        "An error could not be raised",
         "A log line could not be written: app:",
         "A log line was withheld",
         "Task exception was never retrieved",
