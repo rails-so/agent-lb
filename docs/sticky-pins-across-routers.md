@@ -11,7 +11,7 @@ Each edge already talks to the primary over federation (mirror pull, usage repor
 
 Rules (`app/modules/federation/sticky_pin_store.py`):
 
-- A pin's `updated_at` is its bind time; Anthropic pins are not touched on reuse, so the newest bind is the newest routing decision. The newer bind wins; a received pin keeps its original bind time, so the two sides never ping-pong.
+- A pin's `updated_at` is the time of its last bind, or of its last use to within a day. The newer time wins, also when both sides name the same account, so a pin that one router uses does not expire on the other. A received pin keeps its original time, so the two sides never ping-pong.
 - Times cross the wire in UTC. The primary's Postgres session runs in Europe/Berlin, so the store converts on read and write.
 - A pin to an account the receiver does not have is skipped.
 - On an edge's first exchange (no `federation-sticky-pin-seed.json` in its data dir) it sends every pin with `seed`, and the primary takes the edge's account for each key. Edge pins describe where box threads live now; older primary pins come from earlier hops.
