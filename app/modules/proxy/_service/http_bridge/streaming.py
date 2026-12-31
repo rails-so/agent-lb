@@ -66,6 +66,12 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_reattach,
     _trim_http_bridge_previous_response_input_items,
 )
+from app.modules.proxy._service.http_bridge.lane_claim import (
+    can_leave_lane,
+    is_lane_busy,
+    submit_in_turn,
+    text_off_lane,
+)
 from app.modules.proxy._service.http_bridge.lane_order import is_notice_event, lane_is_busy
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _build_rewritten_stream_response_failed_event,
@@ -826,7 +832,8 @@ class _HTTPBridgeStreamingMixin:
                     default_message="Upstream error",
                 )
                 return
-            if (
+            lane_busy = is_lane_busy(exc)
+            if (lane_busy and can_leave_lane(request_state)) or (
                 _http_bridge_should_attempt_soft_affinity_reroute(
                     exc,
                     key=bridge_session_key,
@@ -839,7 +846,7 @@ class _HTTPBridgeStreamingMixin:
                     bridge_session_key,
                     account_id=session.account.id,
                     model=effective_payload.model,
-                    detail="reason=bridge_local_pressure",
+                    detail="reason=lane_busy" if lane_busy else "reason=bridge_local_pressure",
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
                     owner_check_applied=False,
@@ -870,9 +877,10 @@ class _HTTPBridgeStreamingMixin:
                     forwarded_request=forwarded_request,
                     durable_lookup=None,
                     request_stage=request_state.request_stage,
-                    preferred_account_id=None,
+                    preferred_account_id=session.account.id if lane_busy else None,
                     request_usage_budget=request_state.request_usage_budget,
                 )
+                text_data = text_off_lane(request_state, text_data) if lane_busy else text_data
                 retry_events: AsyncGenerator[str, None] = self._stream_http_bridge_session_events(
                     reroute_session,
                     request_state=request_state,
@@ -1105,11 +1113,8 @@ class _HTTPBridgeStreamingMixin:
         downstream_turn_state: str | None,
     ) -> AsyncGenerator[str, None]:
         try:
-            await self._submit_http_bridge_request(
-                session,
-                request_state=request_state,
-                text_data=text_data,
-                queue_limit=queue_limit,
+            await submit_in_turn(
+                self, session, request_state=request_state, text_data=text_data, queue_limit=queue_limit
             )
         except ProxyResponseError as exc:
             if exc.payload["error"].get("code") == BRIDGE_SOCKET_RETIRED:
