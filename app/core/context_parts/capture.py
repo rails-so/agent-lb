@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from typing import Any
 
 import anyio
 from starlette.types import Receive, Scope
@@ -16,11 +17,8 @@ MEASURED_PATHS = frozenset(
 @dataclass
 class ContextPartsState:
     path: str
-    chunks: list[bytes]
-    complete: bool = False
     size: int = 0
     measured: PartsMeasure | None = None
-    done: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,31 +34,25 @@ def wrap_receive(scope: Scope, receive: Receive) -> tuple[Receive, Token | None]
     path = scope["path"].rstrip("/")
     if scope["type"] != "http" or scope["method"] != "POST" or path not in MEASURED_PATHS:
         return receive, None
-    state = ContextPartsState(path, [])
+    state = ContextPartsState(path)
     token = context_parts_state.set(state)
 
     async def captured_receive():
         message = await receive()
-        if message["type"] == "http.request" and not state.complete:
-            chunk = message.get("body", b"")
-            state.size += len(chunk)
-            if state.size <= MAX_BODY_BYTES:
-                state.chunks.append(chunk)
-            else:
-                state.chunks.clear()
-            state.complete = not message.get("more_body", False)
+        if message["type"] == "http.request":
+            state.size += len(message.get("body", b""))
         return message
 
     return captured_receive, token
 
 
-async def measured_parts() -> Captured | None:
+async def measure_body(value: Any) -> None:
+    """Measure the parsed body while the request handles it, so that nothing has to keep the raw body."""
     state = context_parts_state.get()
-    if state is None:
-        return None
-    if not state.done and state.complete:
-        if state.size <= MAX_BODY_BYTES:
-            state.measured = await anyio.to_thread.run_sync(measure, state.path, b"".join(state.chunks))
-        state.chunks.clear()
-        state.done = True
-    return Captured(state.measured, state.size)
+    if state is not None and state.size <= MAX_BODY_BYTES:
+        state.measured = await anyio.to_thread.run_sync(measure, state.path, value)
+
+
+def measured_parts() -> Captured | None:
+    state = context_parts_state.get()
+    return None if state is None else Captured(state.measured, state.size)
