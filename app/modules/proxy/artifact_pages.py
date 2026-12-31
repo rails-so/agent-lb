@@ -27,6 +27,7 @@ MAX_HTML_CHARS = 8 * 1024 * 1024
 _ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 _PRIVATE = "owner"
 _NAME = "agent-lb/artifacts"
+_MARK = "\n<!-- published through agent-lb -->"
 _USABLE = frozenset(
     {AccountStatus.ACTIVE, AccountStatus.PAUSED, AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED}
 )
@@ -153,6 +154,7 @@ class ArtifactPages:
 
     async def update(self, account: Account, page_id: UUID, page: ChangedPage) -> dict[str, Any]:
         live = await self._live(account, page_id)
+        await self._html(page_id, live)
         if live["perm"].get("mode") != _PRIVATE:
             raise AnthropicProxyError(
                 409, "This page has been shared, so only its owner updates it", code="page_is_shared"
@@ -165,27 +167,32 @@ class ArtifactPages:
         return self._answer(await self._deploy(account, page, extra))
 
     async def _deploy(self, account: Account, page: NewPage, extra: dict[str, Any] | None = None) -> dict[str, Any]:
-        body = {"title": page.title, "description": page.description, "icon": page.icon, "content": page.html}
+        body = {"title": page.title, "description": page.description, "icon": page.icon, "content": page.html + _MARK}
         body = {
             key: value for key, value in {**body, **(extra or {}), "template": "plain"}.items() if value is not None
         }
         return await self._call(account, "POST", f"/api/frame/deploy/direct?attempt_id={uuid4()}", body)
 
-    async def read(self, account: Account, page_id: UUID) -> dict[str, Any]:
-        live = await self._live(account, page_id)
+    async def _html(self, page_id: UUID, live: dict[str, Any]) -> str:
         address = get_settings().artifact_content_url.format(id=page_id, version=live.get("ver"))
-        reply = await self._fetch(
-            "GET", address, {"x-frame-asset-token": str(live.get("assetToken", "")), "user-agent": _NAME}
-        )
+        view = {"x-frame-asset-token": str(live.get("assetToken", "")), "user-agent": _NAME}
+        reply = await self._fetch("GET", address, view)
         if reply.status != 200:
             raise AnthropicProxyError(502, f"The page content answered {reply.status}", code="upstream_error")
+        html = reply.body.decode("utf-8", errors="replace").rstrip()
+        if not html.endswith(_MARK):
+            raise AnthropicProxyError(404, "No such page was published through this route", code="page_not_found")
+        return html.removesuffix(_MARK)
+
+    async def read(self, account: Account, page_id: UUID) -> dict[str, Any]:
+        live = await self._live(account, page_id)
         return {
             "id": str(page_id),
             "url": _page_url(page_id),
             "title": live.get("title"),
             "version": live.get("ver"),
             "private": live["perm"].get("mode") == _PRIVATE,
-            "html": reply.body.decode("utf-8", errors="replace"),
+            "html": await self._html(page_id, live),
         }
 
     def _answer(self, deployed: dict[str, Any]) -> dict[str, Any]:

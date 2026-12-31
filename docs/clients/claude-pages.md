@@ -12,4 +12,6 @@ Agent LB publishes finished HTML as a private Claude page (an artifact) on one d
 
 `{id}` is the page's id or the last part of its link. `version` is the one you last received. If the page has changed since, the update is refused with 409, so read it first and merge. A page its owner has shared is not updated either, because the change would reach other people.
 
+The route only reads and changes pages it published itself. It marks them with a comment at the end of the page, so the account's other pages stay out of reach, even with their link.
+
 Pages are created private. Only the owner shares or deletes them, on claude.ai. Calls use the same API key and allowed addresses as the other `/v1` routes. The request log lists them as model `artifact`, kind `frame`.

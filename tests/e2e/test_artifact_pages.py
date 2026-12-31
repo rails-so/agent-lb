@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+from http.server import ThreadingHTTPServer
 
 import pytest
 
@@ -9,6 +11,7 @@ from tests.e2e.reserve_support import AGENT, REGULAR, RESERVE, Upstream, balance
 
 __all__ = ["balancer_service"]
 
+MARK = "\n<!-- published through agent-lb -->"
 PAGE = "<!doctype html><title>Plan</title><p>One</p>"
 
 
@@ -56,7 +59,12 @@ class Pages:
 def page_service(monkeypatch):
     Upstream.pages = pages = Pages()
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_FRAME_ACCOUNT_ID", RESERVE)
-    return pages
+    content = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=content.serve_forever, daemon=True).start()
+    address = f"http://127.0.0.1:{content.server_port}/content/{{id}}/{{version}}"
+    monkeypatch.setenv("AGENT_LB_ARTIFACT_CONTENT_URL", address)
+    yield pages
+    content.shutdown()
 
 
 @pytest.fixture(name="service")
@@ -80,18 +88,21 @@ def test_a_paused_owner_publishes_pages_and_never_chats(pages, service):
     changed = client.put(f"/v1/artifacts/{short}", json={"html": PAGE + "Two", "version": "v1"})
     assert changed.status_code == 200, changed.text
     assert changed.json() | {"version": "v1"} == first
-    assert pages.stored[first["id"]]["content"] == PAGE + "Two"
+    assert pages.stored[first["id"]]["content"] == PAGE + "Two" + MARK
 
     late = client.put(f"/v1/artifacts/{first['id']}", json={"html": "old", "version": "v1"})
-    assert late.status_code == 409 and pages.stored[first["id"]]["content"] == PAGE + "Two"
+    assert late.status_code == 409 and pages.stored[first["id"]]["content"] == PAGE + "Two" + MARK
 
     pages.sharing = "public"
     shared = client.put(f"/v1/artifacts/{first['id']}", json={"html": "x", "version": "v2"})
-    assert shared.status_code == 409 and pages.stored[first["id"]]["content"] == PAGE + "Two"
+    assert shared.status_code == 409 and pages.stored[first["id"]]["content"] == PAGE + "Two" + MARK
 
-    for _, _, headers in pages.calls:
-        assert headers["authorization"] == f"Bearer token-{RESERVE}"
+    for _, path, headers in pages.calls:
         assert headers["user-agent"] == "agent-lb/artifacts"
+        if path.startswith("/content/"):
+            assert "authorization" not in headers
+            continue
+        assert headers["authorization"] == f"Bearer token-{RESERVE}"
 
     for _ in range(4):
         response, served = service.ask(AGENT)
@@ -124,19 +135,16 @@ def test_nothing_but_publish_update_and_read_reaches_a_paused_owner(pages, servi
 
 
 @pytest.mark.e2e
-def test_a_page_reads_back_as_written(monkeypatch, pages, request):
-    from http.server import ThreadingHTTPServer
-    from threading import Thread
-
-    content = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
-    Thread(target=content.serve_forever, daemon=True).start()
-    monkeypatch.setenv(
-        "AGENT_LB_ARTIFACT_CONTENT_URL", f"http://127.0.0.1:{content.server_port}/content/{{id}}/{{version}}"
-    )
-    service = request.getfixturevalue("balancer")
-    made = service.client.post("/v1/artifacts", json={"html": PAGE, "title": "Plan"}).json()
-    seen = service.client.get(f"/v1/artifacts/{made['id']}")
-    content.shutdown()
+def test_only_pages_from_this_route_are_read_or_changed(pages, balancer):
+    client = balancer.client
+    made = client.post("/v1/artifacts", json={"html": PAGE, "title": "Plan"}).json()
+    seen = client.get(f"/v1/artifacts/{made['id']}")
     assert seen.status_code == 200, seen.text
     assert seen.json() == {**made, "html": PAGE}
-    assert "authorization" not in pages.calls[-1][2]
+
+    own = "00000000-0000-4000-8000-0000000000aa"
+    pages.stored[own] = {"title": "Diary", "content": "<p>Mine</p>", "n": 1}
+    read = client.get(f"/v1/artifacts/{own}")
+    assert read.status_code == 404 and "Mine" not in read.text and "Diary" not in read.text
+    changed = client.put(f"/v1/artifacts/{own}", json={"html": "x", "version": "v1"})
+    assert changed.status_code == 404 and pages.stored[own]["content"] == "<p>Mine</p>"
