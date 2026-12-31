@@ -112,6 +112,7 @@ def require_hop_admitted(values):
         raise SystemExit(
             f"hop to {values['PRIMARY']} answered {status}: the primary refuses this box, so a local edge restart "
             "fails every request; add this box's tailnet address to the primary's "
+            "allowed clients file with `agent-lb allowed-clients add`, or to "
             "AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS and restart it"
         )
     print(f"hop to {values['PRIMARY']} answered {status}")

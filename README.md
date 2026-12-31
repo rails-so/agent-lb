@@ -241,6 +241,33 @@ proceed without a key; non-local requests are rejected until proxy authenticatio
 **Settings → API Key Auth** on the dashboard when clients connect remotely or through Docker, VM, or container
 networking that appears non-local to the service.
 
+Two settings let chosen remote addresses in without a key while key auth is off. They also open
+the pool reads `/api/pools/headroom`, `/api/pools/neon-pick` and `/api/pools/accounts`.
+
+- `AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS` is a comma-separated list, read once at start.
+- `AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS_FILE` is the absolute path of an optional file that adds to that list.
+  Set it once and restart. Later changes to the file apply within a few seconds, without a restart.
+
+```bash
+agent-lb allowed-clients add 192.0.2.10
+agent-lb allowed-clients remove 192.0.2.10
+agent-lb allowed-clients list
+```
+
+Run the command as the balancer's user. It takes the file from the setting or from `--file`, writes it atomically with
+mode 0600 and prints the difference. The file holds one address or CIDR per line; `#` starts a comment.
+
+The balancer refuses the whole file, logs the reason once and keeps the last good list when:
+
+- a line is not an address or a CIDR that starts at its network address
+- an entry is wider than /8 for IPv4 or /32 for IPv6
+- the file is empty, larger than 64 KiB or does not end with a line break, as after an interrupted write
+- the file cannot be read, is a symbolic link, belongs to another user, or is writable by group or others
+
+**A removal does not take effect while the file is refused**, so check the log after editing by hand. After a restart
+there is no last good list, so a refused file allows nothing. Deleting the file removes all its entries. A removed
+client's open WebSocket or running answer continues until it ends.
+
 When enabled, clients must pass a valid API key as a Bearer token:
 
 ```

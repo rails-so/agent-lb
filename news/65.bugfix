@@ -1,0 +1,1 @@
+Run one GPT answer at a time on each upstream connection. A parallel request opens its own connection, and a follow-up waits for its turn. `AGENT_LB_OPENAI_PROMPT_CACHE_KEY_DERIVATION_ENABLED` is now off by default. Set it to `true` to derive prompt cache keys again.

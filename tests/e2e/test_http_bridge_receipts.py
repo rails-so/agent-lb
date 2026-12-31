@@ -187,21 +187,24 @@ async def _receipts(client: httpx.AsyncClient, *codes: str | None) -> dict:
     return {row["errorCode"]: row for row in rows}
 
 
-async def test_first_event_timeout_keeps_its_receipt_and_retires_sibling(tmp_path: Path) -> None:
+async def test_first_event_timeout_keeps_its_receipt_and_spares_sibling(tmp_path: Path) -> None:
     async with _bridge_fixture(tmp_path) as (client, creates), asyncio.TaskGroup() as tasks:
         sibling = tasks.create_task(_read_post(client))
         upstream, closed = await asyncio.wait_for(creates.get(), timeout=6)
         await _event(upstream, "resp_sibling", "in_progress")
         primary = tasks.create_task(_read_post(client))
-        primary_socket, _ = await asyncio.wait_for(creates.get(), timeout=6)
-        assert primary_socket is upstream
+        primary_socket, primary_closed = await asyncio.wait_for(creates.get(), timeout=6)
+        assert primary_socket is not upstream
         assert "bridge_first_event_timeout" in await primary
-        assert "bridge_socket_retired" in await sibling
-        await asyncio.wait_for(closed.wait(), timeout=6)
-        rows = await _receipts(client, "stream_incomplete", "bridge_socket_retired")
+        await asyncio.wait_for(primary_closed.wait(), timeout=6)
+        assert not closed.is_set()
+        await _event(upstream, "resp_sibling", "completed")
+        assert "response.completed" in await sibling
+        rows = await _receipts(client, "stream_incomplete", None)
         assert "first-event window" in rows["stream_incomplete"]["errorMessage"]
-        assert rows["bridge_socket_retired"]["requestId"] == "resp_sibling"
-        assert all(row["upstreamStatusCode"] == 101 and row["upstreamErrorCode"] is None for row in rows.values())
+        assert rows["stream_incomplete"]["upstreamStatusCode"] == 101
+        assert rows["stream_incomplete"]["upstreamErrorCode"] is None
+        assert rows[None]["requestId"] == "resp_sibling"
 
 
 async def test_precreated_disconnect_retires_socket_before_next_post(tmp_path: Path) -> None:
@@ -233,8 +236,8 @@ async def test_upstream_error_evidence_stays_with_the_matched_post(tmp_path: Pat
         )
         second = tasks.create_task(_read_post(client))
         second_socket, _ = await asyncio.wait_for(creates.get(), timeout=6)
-        assert second_socket is upstream
-        await upstream.send_json(
+        assert second_socket is not upstream
+        await second_socket.send_json(
             {
                 "type": "error",
                 "status": 400,
