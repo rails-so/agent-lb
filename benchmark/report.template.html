@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>Agent LB benchmark</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --paper: #fff; --ink: #152e38; --soft: #52656d; --line: #d6e1e3;
+  --track: #edf4f5; --accent: #007971; --warn: #c75b25;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #142127; --ink: #edf6f7; --soft: #b7c8cc; --line: #3e5158;
+    --track: #25383f; --accent: #58cec4; --warn: #f8a070;
+  }
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--ink); background: var(--paper); font: 14px/1.45 system-ui,sans-serif; font-variant-numeric: tabular-nums }
+main { max-width: 860px; margin: auto; padding: 20px 24px }
+header, .heading, nav, .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px }
+header, .heading { justify-content: space-between }
+header { color: var(--soft); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 1.3px }
+nav { margin: 12px 0 22px; border-bottom: 1px solid var(--line) }
+nav:empty { display: none }
+button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer }
+button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+nav button { color: var(--soft); font-weight: 620; padding: 8px 0; border-bottom: 3px solid transparent }
+nav button[aria-pressed=true] { color: var(--accent); border-color: currentColor }
+h2 { font-size: 21px; line-height: 1.25; letter-spacing: -.5px; margin: 16px 0 5px }
+p, small, .labels, footer { color: var(--soft) }
+p { margin: 4px 0 14px }
+small { display: block; margin-top: 1px; font-size: 12px }
+.row { width: 100%; display: grid; grid-template-columns: 1.5fr .65fr 1.3fr; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 12px 0 }
+.labels { border: 0; font-size: 12px; padding: 6px 0 }
+button.row:hover { background: var(--track) }
+.bar { display: grid; grid-template-columns: 1fr 59px; align-items: center; gap: 6px; text-align: right }
+.bar span { background: var(--track) }
+.bar i { display: block; height: 13px; background: var(--accent); border-radius: 2px }
+.warn i { background: var(--warn) }
+article { padding: 17px 0; border-top: 1px solid var(--line); scroll-margin-top: 8px }
+article:focus { outline: none }
+svg { display: block; width: 100%; margin: 0 auto 10px; max-height: 165px }
+.stats { color: var(--soft); font-size: 12px; gap: 8px 24px }
+.stats b { color: var(--ink) }
+.comparison { background: var(--track); color: var(--ink); margin-top: 14px; padding: 10px; border-radius: 6px }
+summary { cursor: pointer; color: var(--accent); margin-top: 10px; font-size: 13px }
+pre { padding: 12px; font-size: 12px; background: var(--track); overflow: auto; border-radius: 6px }
+footer { font-size: 12px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px }
+@media (max-width: 530px) {
+  main { padding: 12px } body { font-size: 12px } h2 { font-size: 18px } small { font-size: 11px }
+  .row { grid-template-columns: 1.2fr .55fr 1fr; gap: 6px } .bar { grid-template-columns: 1fr 48px }
+  nav { gap: 0 12px } .stats { gap: 4px 12px }
+}
+@media print {
+  nav { display: none } section[hidden] { display: block } article { break-inside: avoid }
+}
+</style>
+</head>
+<body>
+<main>
+<header><span>Agent LB &nbsp; / &nbsp; Local benchmark</span><span>Completed runs &nbsp; $count</span></header>
+<nav aria-label="Benchmark results">$navigation</nav>
+$sections
+<footer>Synthetic traffic · Worker memory excludes the driver and provider. Sampling can miss short peaks.</footer>
+</main>
+<script>
+const tabs = document.querySelectorAll('[data-tab]');
+function select(name) {
+  tabs.forEach(tab => tab.setAttribute('aria-pressed', String(tab.dataset.tab === name)));
+  document.querySelectorAll('section').forEach(panel => panel.hidden = panel.dataset.panel !== name);
+}
+if (tabs.length) {
+  select(tabs[0].dataset.tab);
+  tabs.forEach(tab => tab.onclick = () => select(tab.dataset.tab));
+  document.querySelectorAll('[data-run]').forEach(row => row.onclick = () => {
+    select(row.dataset.group);
+    const target = document.getElementById('run-' + row.dataset.run);
+    target.tabIndex = -1;
+    target.focus({preventScroll: true});
+    target.scrollIntoView({block: 'nearest'});
+  });
+}
+</script>
+</body>
+</html>

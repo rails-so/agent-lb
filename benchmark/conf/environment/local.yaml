@@ -1,0 +1,4 @@
+worker_mib: 1536
+worker_cpu_percent: 150
+driver_mib: 1024
+timeout_s: 1200
