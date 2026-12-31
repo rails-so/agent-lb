@@ -24,9 +24,10 @@ from app.core.config.settings_defaults import (
     _default_upstream_websocket_trust_env,
 )
 from app.core.config.settings_gemini_fields import GeminiSettingsFields
+from app.core.config.settings_openrouter_fields import OpenRouterSettingsFields
 
 
-class SettingsFields(GeminiSettingsFields):
+class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     model_config = SettingsConfigDict(
         env_prefix="AGENT_LB_",
         env_file=ENV_FILES,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shlex
@@ -8,7 +9,10 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def _local_host() -> str:
@@ -118,3 +122,41 @@ def send(target: str, message: str, timeout: int = 30, *, mode: str = "queue") -
     record = _record(target)
     command = _on_agent_host(record, ["t3", "thread", "send", _thread_id(target, record), message])
     return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+
+
+def deliver(
+    target: str,
+    message: str,
+    *,
+    label: str = "Alert",
+    timeout: int = 30,
+    sender: Callable[..., subprocess.CompletedProcess] | None = None,
+) -> bool:
+    from app.core import rails_ask
+
+    note_result = rails_ask.chat_note(target, message, wake=False)
+    if note_result.get("landed"):
+        return True
+    logger.warning(
+        "%s chat_note failed target=%s detail=%s; falling back to thread send",
+        label,
+        target,
+        str(note_result.get("detail") or "")[:200],
+    )
+    send_fn = sender or send
+    try:
+        result = send_fn(target, message, timeout=timeout, mode="queue")
+    except Exception as exc:
+        logger.warning("%s thread delivery failed target=%s detail=%s", label, target, exc)
+        return False
+    if result.returncode != 0:
+        reason = (result.stderr or result.stdout).strip().splitlines()
+        logger.warning(
+            "%s thread delivery failed target=%s rc=%s detail=%s",
+            label,
+            target,
+            result.returncode,
+            (reason[-1] if reason else "")[:200],
+        )
+        return False
+    return True

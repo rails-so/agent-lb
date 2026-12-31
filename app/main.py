@@ -31,6 +31,7 @@ from app.modules.account_schedule.scheduler import build_account_resume_schedule
 from app.modules.accounts import api as accounts_api
 from app.modules.accounts.availability_api import availability_router
 from app.modules.accounts.cache_warmer import build_accounts_cache_warmer
+from app.modules.accounts.openrouter_balance_alert import build_openrouter_balance_alert_scheduler
 from app.modules.accounts.pulse import build_account_pulse_scheduler
 from app.modules.accounts.reset_credit_scheduler import build_reset_credit_auto_redeem_scheduler
 from app.modules.accounts.stale_auth_alert import build_stale_auth_alert_scheduler
@@ -145,6 +146,7 @@ async def lifespan(app: FastAPI):
         account_pulse_scheduler = build_account_pulse_scheduler()
         stale_auth_alert_scheduler = build_stale_auth_alert_scheduler()
         quota_warning_alert_scheduler = build_quota_warning_alert_scheduler()
+        openrouter_balance_alert_scheduler = build_openrouter_balance_alert_scheduler()
         account_resume_scheduler = build_account_resume_scheduler()
         reset_credit_auto_redeem_scheduler = build_reset_credit_auto_redeem_scheduler()
         if settings.federation_token and not settings.federation_transfer_inbound_sha256:
@@ -166,6 +168,7 @@ async def lifespan(app: FastAPI):
         await account_pulse_scheduler.start()
         await stale_auth_alert_scheduler.start()
         await quota_warning_alert_scheduler.start()
+        await openrouter_balance_alert_scheduler.start()
         await account_resume_scheduler.start()
         await reset_credit_auto_redeem_scheduler.start()
         await federation_mirror_scheduler.start()
@@ -306,6 +309,7 @@ async def lifespan(app: FastAPI):
         await event_loop_lag_monitor.stop()
         await federation_push_scheduler.stop()
         await federation_mirror_scheduler.stop()
+        await openrouter_balance_alert_scheduler.stop()
         await quota_warning_alert_scheduler.stop()
         await stale_auth_alert_scheduler.stop()
         await account_pulse_scheduler.stop()

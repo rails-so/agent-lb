@@ -28,6 +28,8 @@ os.environ["AGENT_LB_STALE_AUTH_ALERT_ENABLED"] = "false"
 os.environ["AGENT_LB_STALE_AUTH_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "stale-auth-alert-state.json")
 os.environ["AGENT_LB_QUOTA_WARNING_ALERT_ENABLED"] = "false"
 os.environ["AGENT_LB_QUOTA_WARNING_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "quota-warning-alert-state.json")
+os.environ["AGENT_LB_OPENROUTER_BALANCE_ALERT_ENABLED"] = "false"
+os.environ["AGENT_LB_OPENROUTER_BALANCE_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "openrouter-balance-alert-state.json")
 
 _PIN = subprocess.run(
     ["git", "-C", str(Path(__file__).resolve().parents[1]), "merge-base", "HEAD", "origin/main"],
