@@ -75,11 +75,13 @@ if _is_sqlite_url(_settings.database_url):
     if is_sqlite_memory:
         engine = create_async_engine(
             sqlite_url(_settings.database_url),
+            hide_parameters=True,
             echo=False,
         )
     else:
         engine = create_async_engine(
             sqlite_url(_settings.database_url),
+            hide_parameters=True,
             echo=False,
             poolclass=SQLiteBurstPool,
             pool_use_lifo=True,
@@ -90,6 +92,7 @@ if _is_sqlite_url(_settings.database_url):
 else:
     engine = create_async_engine(
         _settings.database_url,
+        hide_parameters=True,
         echo=False,
         **_postgres_async_engine_kwargs(_settings.database_url, background=False),
     )
@@ -186,6 +189,7 @@ def init_background_db(url: str | None = None) -> None:
             return
         _background_engine = create_async_engine(
             sqlite_url(db_url),
+            hide_parameters=True,
             echo=False,
             poolclass=SQLiteBurstPool,
             pool_use_lifo=True,
@@ -204,6 +208,7 @@ def init_background_db(url: str | None = None) -> None:
     else:
         _background_engine = create_async_engine(
             db_url,
+            hide_parameters=True,
             echo=False,
             **_postgres_async_engine_kwargs(db_url, background=True),
         )

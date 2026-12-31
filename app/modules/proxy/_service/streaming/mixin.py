@@ -145,9 +145,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
-)
-from app.modules.proxy._service.observability import (
     _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
 )
 from app.modules.proxy._service.observability import (
@@ -253,7 +250,6 @@ class _StreamingMixin(_StreamingRetryMixin):
         retry_protocol_only_failures: bool = False,
     ) -> AsyncIterator[str]:
         proxy = cast(_StreamingServiceProtocol, self)
-        _maybe_log_proxy_request_payload("stream", payload, headers)
         filtered = _facade().filter_inbound_headers(headers)
         return proxy._stream_with_retry(
             payload,

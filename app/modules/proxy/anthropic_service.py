@@ -771,11 +771,11 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         stream_error_type = stream_error.error.type or "unknown"
                                         logger.warning(
                                             "anthropic_stream_error_event request_id=%s account_id=%s "
-                                            "error_type=%s message=%s",
+                                            "error_type=%s message_chars=%s",
                                             request_id,
                                             account.id,
                                             stream_error_type,
-                                            stream_error.error.message,
+                                            len(stream_error.error.message or ""),
                                         )
                                         if stream_error_type in (
                                             "rate_limit_error",

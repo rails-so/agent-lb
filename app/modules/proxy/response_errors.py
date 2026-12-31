@@ -43,7 +43,7 @@ def logged_error_json_response(
         )
     else:
         public_content = content
-    code, message = error_details_from_content(public_content)
+    code, _ = error_details_from_content(public_content)
     effective_headers = dict(headers or {})
     terminal = (
         openai_terminal(public_content, provider=_provider_for_path(request.url.path))
@@ -67,7 +67,7 @@ def logged_error_json_response(
         request,
         status_code,
         code,
-        message,
+        None,
         category="proxy_error_response",
     )
 
