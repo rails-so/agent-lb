@@ -135,7 +135,7 @@ class _WebSocketTerminalMixin:
                     downstream_activity=downstream_activity,
                 )
             await proxy._release_websocket_request_state_reservation(request_state)
-            if account_id_value is None:
+            if account_id_value is None and status != "canceled":
                 continue
             await proxy._write_websocket_connect_failure(
                 request_state=request_state,
