@@ -116,6 +116,6 @@ def measure(path: str, body: bytes) -> PartsMeasure | None:
         return None
     try:
         data = json.loads(body)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     return measure_parsed(path, data)

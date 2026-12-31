@@ -1,1 +1,1 @@
-Reuse the already-parsed JSON body off the event loop when measuring context parts, release request buffers before streaming, and cache proxy route lookups.
+Start context-parts measurement in a background worker thread as soon as the request body arrives so request buffers are freed before streaming, avoid an extra copy in model alias middleware, and cache proxy route lookups.

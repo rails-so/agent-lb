@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import json
+import time
 
 import httpx
 import pytest
@@ -135,11 +136,39 @@ async def test_measured_parts_matches_raw_bytes_even_when_handler_mutates_payloa
     assert data["parts"] == dataclasses.asdict(expected)
 
 
+async def test_deeply_nested_body_returns_none_without_raising_recursion_error():
+    depth = 100_000
+    raw = (b"[" * depth) + b"1" + (b"]" * depth)
+    with pytest.raises(RecursionError):
+        json.loads(raw)
+    assert measure("/v1/messages", raw) is None
+
+    router = APIRouter(route_class=ParsedBodyRoute)
+
+    async def handle(request: Request):
+        await request.body()
+        captured = await measured_parts()
+        assert captured is not None
+        return {"body_bytes": captured.body_bytes, "parts": captured.parts}
+
+    handle.__module__ = "app.modules.proxy.test_route"
+    router.add_api_route("/v1/messages", handle, methods=["POST"])
+    app = FastAPI()
+    app.include_router(router)
+    app.add_middleware(_CaptureMiddleware)
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gateway") as client:
+        resp = await client.post("/v1/messages", content=raw, headers={"content-type": "application/json"})
+
+    assert resp.status_code == 200
+    assert resp.json() == {"body_bytes": len(raw), "parts": None}
+
+
 async def test_large_body_measurement_does_not_stall_event_loop():
     router = APIRouter(route_class=ParsedBodyRoute)
 
     async def handle(request: Request):
-        await request.json()
+        await request.body()
         captured = await measured_parts()
         assert captured is not None and captured.parts is not None
         return {"tool_result_chars": captured.parts.tool_result_chars}
@@ -155,33 +184,55 @@ async def test_large_body_measurement_does_not_stall_event_loop():
         "messages": [
             {
                 "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": "x" * 1024} for i in range(3000)],
+                "content": [
+                    {"type": "tool_result", "tool_use_id": f"t{i}", "content": [1, 2, 3, "a", "b", "c", True, None]}
+                    for i in range(42000)
+                ],
             }
         ],
     }
     raw = json.dumps(payload).encode("utf-8")
-    assert len(raw) < MAX_BODY_BYTES
+    assert 3_000_000 < len(raw) < MAX_BODY_BYTES
 
-    ticks = 0
-    done = asyncio.Event()
+    async def measure_max_tick_gap(work):
+        max_gap_ms = 0.0
+        done = asyncio.Event()
 
-    async def ticker():
-        nonlocal ticks
-        while not done.is_set():
-            ticks += 1
-            await asyncio.sleep(0.001)
+        async def ticker():
+            nonlocal max_gap_ms
+            prev = time.perf_counter()
+            while not done.is_set():
+                await asyncio.sleep(0.002)
+                now = time.perf_counter()
+                gap = (now - prev) * 1000
+                if gap > max_gap_ms:
+                    max_gap_ms = gap
+                prev = now
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gateway") as client:
         tick_task = asyncio.create_task(ticker())
+        await asyncio.sleep(0.004)
         try:
-            resp = await client.post("/v1/messages", content=raw, headers={"content-type": "application/json"})
+            result = await work()
         finally:
             done.set()
             await tick_task
+        return result, max_gap_ms
+
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://gateway") as client:
+        resp, off_loop_gap_ms = await measure_max_tick_gap(
+            lambda: client.post("/v1/messages", content=raw, headers={"content-type": "application/json"})
+        )
 
     assert resp.status_code == 200
-    assert resp.json()["tool_result_chars"] == 3000 * 1024
-    assert ticks >= 1
+    assert resp.json()["tool_result_chars"] > 0
+
+    async def run_on_loop():
+        return measure("/v1/messages", raw)
+
+    on_loop_result, on_loop_gap_ms = await measure_max_tick_gap(run_on_loop)
+    assert on_loop_result is not None
+    assert on_loop_gap_ms > 20.0
+    assert off_loop_gap_ms < on_loop_gap_ms * 0.5
 
 
 async def test_open_streams_do_not_retain_request_body_in_scope_or_state():

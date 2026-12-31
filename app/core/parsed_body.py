@@ -7,8 +7,6 @@ from fastapi.routing import APIRoute
 from starlette.requests import Request
 from starlette.types import Scope
 
-from app.core.context_parts.capture import record_parsed_body
-
 _SCOPE_KEY = "agent_lb.parsed_body"
 
 
@@ -32,7 +30,6 @@ class _ParsedBodyRequest(Request):
                 self._json = parsed.value
             else:
                 self._json = await super().json()
-            await record_parsed_body(body, self._json)
         return self._json
 
 
