@@ -9,10 +9,11 @@ import zstandard as zstd
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.config.settings import get_settings
 from app.core.errors import dashboard_error
+from app.core.replayed_body import ReplayedBody
 
 _RESPONSES_DECOMPRESSION_PATHS = frozenset(
     {
@@ -133,12 +134,20 @@ class RequestDecompressionMiddleware:
             await self.app(scope, receive, send)
             return
 
+        decompressed = await self._decompress(encodings, scope, receive, send)
+        if decompressed is not None:
+            updated_scope, replayed = decompressed
+            await self.app(updated_scope, replayed, send)
+
+    async def _decompress(
+        self, encodings: list[str], scope: Scope, receive: Receive, send: Send
+    ) -> tuple[Scope, ReplayedBody] | None:
         chunks: list[bytes] = []
         while True:
             message = await receive()
             msg_type = message["type"]
             if msg_type == "http.disconnect":
-                return
+                return None
             if msg_type == "http.request":
                 body_part = message.get("body", b"")
                 if body_part:
@@ -158,7 +167,7 @@ class RequestDecompressionMiddleware:
                 ),
             )
             await response(scope, receive, send)
-            return
+            return None
         except ValueError:
             response = JSONResponse(
                 status_code=400,
@@ -168,7 +177,7 @@ class RequestDecompressionMiddleware:
                 ),
             )
             await response(scope, receive, send)
-            return
+            return None
         except Exception:
             response = JSONResponse(
                 status_code=400,
@@ -178,7 +187,7 @@ class RequestDecompressionMiddleware:
                 ),
             )
             await response(scope, receive, send)
-            return
+            return None
 
         headers: list[tuple[bytes, bytes]] = [
             (key, value)
@@ -186,17 +195,7 @@ class RequestDecompressionMiddleware:
             if key.lower() not in (b"content-encoding", b"content-length")
         ]
         headers.append((b"content-length", str(len(decompressed)).encode("ascii")))
-        updated_scope = {**scope, "headers": headers}
-        delivered = False
-
-        async def replay_receive() -> Message:
-            nonlocal delivered
-            if not delivered:
-                delivered = True
-                return {"type": "http.request", "body": decompressed, "more_body": False}
-            return await receive()
-
-        await self.app(updated_scope, replay_receive, send)
+        return {**scope, "headers": headers}, ReplayedBody(decompressed, receive)
 
 
 def add_request_decompression_middleware(app: FastAPI) -> None:
