@@ -15,6 +15,11 @@ from app.core.types import JsonValue
 from app.modules.proxy._service.support import (
     _WebSocketRequestState,
 )
+from app.modules.proxy.response_create_dump_retention import (
+    META_SUFFIX,
+    PAYLOAD_SUFFIX,
+    prune_response_create_dumps,
+)
 
 logger = logging.getLogger("app.modules.proxy.service")
 T = TypeVar("T")
@@ -102,8 +107,8 @@ def _write_response_create_dump(
         )
     )
     dump_dir = _oversized_response_create_dump_dir()
-    dump_path = dump_dir / f"{dump_id}.response-create.json.gz"
-    meta_path = dump_dir / f"{dump_id}.meta.json"
+    dump_path = dump_dir / f"{dump_id}{PAYLOAD_SUFFIX}"
+    meta_path = dump_dir / f"{dump_id}{META_SUFFIX}"
 
     meta: dict[str, JsonValue] = {
         "dump_id": dump_id,
@@ -172,6 +177,7 @@ def _write_response_create_dump(
         meta_path,
         len(payload_bytes),
     )
+    prune_response_create_dumps(dump_dir)
     return True
 
 
