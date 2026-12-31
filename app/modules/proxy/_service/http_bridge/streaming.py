@@ -658,6 +658,7 @@ class _HTTPBridgeStreamingMixin:
                         api_key_reservation=retry_api_key_reservation,
                         request_id=request_id,
                     )
+                    session.open_streams += 1
                     if downstream_turn_state is not None:
                         retry_request_state.session_id = _normalize_session_id(downstream_turn_state)
                     retry_request_state.client_session_id = _normalize_session_id(client_session_id)
@@ -693,9 +694,10 @@ class _HTTPBridgeStreamingMixin:
                     raise
                 finally:
                     if retry_request_state is not None:
+                        session.open_streams -= 1
+                        session.last_used_at = _service_time().monotonic()
                         with anyio.CancelScope(shield=True):
                             await self._detach_http_bridge_request(session, request_state=retry_request_state)
-                            session.last_used_at = _service_time().monotonic()
                 return
         session = session_or_forward
         incoming_input_preview = effective_payload.input
@@ -1129,6 +1131,7 @@ class _HTTPBridgeStreamingMixin:
             raise
         event_queue = request_state.event_queue
         assert event_queue is not None
+        session.open_streams += 1
         try:
             if downstream_turn_state is not None:
                 await self._register_http_bridge_turn_state(session, downstream_turn_state)
@@ -1424,6 +1427,7 @@ class _HTTPBridgeStreamingMixin:
                 upstream_yielded = True
                 answer_started = answer_started or not is_notice_event(block_event_type)
         finally:
+            session.open_streams -= 1
+            session.last_used_at = _service_time().monotonic()
             with anyio.CancelScope(shield=True):
                 await self._detach_http_bridge_request(session, request_state=request_state)
-                session.last_used_at = _service_time().monotonic()

@@ -83,6 +83,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_first_turn_timeout,
     _record_bridge_reattach,
 )
+from app.modules.proxy._service.http_bridge.idle_expiry import _HTTPBridgeIdleExpiryMixin
 from app.modules.proxy._service.http_bridge.owner_forwarding import _HTTPBridgeOwnerForwardingMixin
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
 from app.modules.proxy._service.http_bridge.reconnect import _HTTPBridgeReconnectMixin
@@ -137,7 +138,6 @@ logger = logging.getLogger("app.modules.proxy.service")
 _REQUEST_TRANSPORT_HTTP = "http"
 _HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS = 5.0
 _HTTP_BRIDGE_BACKGROUND_CLEANUP_WARN_THRESHOLD = 100
-_HTTP_BRIDGE_IDLE_PRUNE_MIN_INTERVAL_SECONDS = 5.0
 
 
 class _HTTPBridgeMixin(
@@ -147,6 +147,7 @@ class _HTTPBridgeMixin(
     _HTTPBridgeRequestSubmitMixin,
     _HTTPBridgeUpstreamEventsMixin,
     _HTTPBridgeReconnectMixin,
+    _HTTPBridgeIdleExpiryMixin,
     _HTTPBridgeServiceProtocol,
 ):
     async def _http_bridge_pending_count(self, session: "_HTTPBridgeSession") -> int:
@@ -1328,6 +1329,7 @@ class _HTTPBridgeMixin(
                     if current_future is inflight_future:
                         self._http_bridge_inflight_sessions.pop(key, None)
                         self._http_bridge_sessions[key] = created_session
+                        self._start_http_bridge_idle_expiry()
                         session_registered = True
                         if inflight_future is not None and not inflight_future.done():
                             inflight_future.set_result(created_session)
@@ -1387,6 +1389,7 @@ class _HTTPBridgeMixin(
             self._http_bridge_sessions.clear()
             self._http_bridge_inflight_sessions.clear()
             self._http_bridge_previous_response_index.clear()
+            self._stop_http_bridge_idle_expiry()
 
         shutdown_error = ProxyResponseError(
             503,
@@ -1412,38 +1415,6 @@ class _HTTPBridgeMixin(
             )
         except Exception:
             logger.warning("Failed to mark durable HTTP bridge sessions draining", exc_info=True)
-
-    def _prune_http_bridge_sessions_locked(self) -> list["_HTTPBridgeSession"]:
-        now = _service_time().monotonic()
-
-        if now - self._http_bridge_last_idle_prune_monotonic < _HTTP_BRIDGE_IDLE_PRUNE_MIN_INTERVAL_SECONDS:
-            return []
-        self._http_bridge_last_idle_prune_monotonic = now
-        stale_keys: list[_HTTPBridgeSessionKey] = []
-        for key, session in self._http_bridge_sessions.items():
-            if session.closed:
-                stale_keys.append(key)
-                continue
-            pending_count = self._http_bridge_pending_count_nowait(session)
-            if pending_count:
-                continue
-            if now - session.last_used_at < session.idle_ttl_seconds:
-                continue
-            stale_keys.append(key)
-        sessions_to_close: list[_HTTPBridgeSession] = []
-        for key in stale_keys:
-            session = self._detach_http_bridge_session_locked(key)
-            if session is not None:
-                _log_http_bridge_event(
-                    "evict_idle",
-                    key,
-                    account_id=session.account.id,
-                    model=session.request_model,
-                    cache_key_family=key.affinity_kind,
-                    model_class=_extract_model_class(session.request_model) if session.request_model else None,
-                )
-                sessions_to_close.append(session)
-        return sessions_to_close
 
     async def _close_http_bridge_session(
         self,

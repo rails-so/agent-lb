@@ -31,6 +31,7 @@ class _HTTPBridgeServiceProtocol(Protocol):
     _http_bridge_draining: bool
     _http_bridge_lock: Any
     _http_bridge_last_idle_prune_monotonic: float
+    _http_bridge_idle_expiry_task: asyncio.Task[None] | None
     _work_admission: Any
 
     async def _ensure_fresh_with_budget(
