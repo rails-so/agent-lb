@@ -186,7 +186,7 @@ class SettingsFields(GeminiSettingsFields):
     public_usage_enabled: bool = True
     openai_cache_affinity_max_age_seconds: int = Field(default=1800, gt=0)
     warmup_model: str = "gpt-5.4-mini"
-    openai_prompt_cache_key_derivation_enabled: bool = True
+    openai_prompt_cache_key_derivation_enabled: bool = False
     http_responses_session_bridge_enabled: bool = True
     http_responses_session_bridge_request_budget_seconds: float = Field(default=7200.0, gt=0)
 
@@ -265,6 +265,7 @@ class SettingsFields(GeminiSettingsFields):
     model_registry_client_version: str = "0.101.0"
     model_context_window_overrides: Annotated[dict[str, int], NoDecode] = Field(default_factory=dict)
     proxy_unauthenticated_client_cidrs: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    proxy_unauthenticated_client_cidrs_file: Path | None = None
     proxy_unauthenticated_exclude_personal: bool = False
     proxy_unauthenticated_default_traffic_class: Literal["foreground", "opportunistic"] = "foreground"
     proxy_unauthenticated_headroom_floor_percent: float = Field(default=30.0, ge=0.0, le=95.0)

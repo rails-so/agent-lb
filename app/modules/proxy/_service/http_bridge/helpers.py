@@ -809,25 +809,6 @@ def _http_bridge_should_attempt_local_previous_response_recovery(exc: ProxyRespo
     return _is_previous_response_not_found_error(code=code, param=param, message=message)
 
 
-def _http_bridge_is_previous_response_owner_unavailable(exc: ProxyResponseError) -> bool:
-    if exc.status_code != 502:
-        return False
-    payload = exc.payload
-    if not isinstance(payload, dict):
-        return False
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return False
-    return (
-        error.get("code")
-        in {
-            "previous_response_owner_unavailable",
-            "upstream_unavailable",
-        }
-        and error.get("message") == "Previous response owner account is unavailable; retry later."
-    )
-
-
 def _http_bridge_should_attempt_soft_affinity_reroute(
     exc: ProxyResponseError,
     *,
@@ -1094,7 +1075,6 @@ for _helper_name in (
     "_http_bridge_continuity_lost_error_envelope",
     "_http_bridge_owner_lookup_unavailable_error_envelope",
     "_http_bridge_should_attempt_local_previous_response_recovery",
-    "_http_bridge_is_previous_response_owner_unavailable",
     "_http_bridge_should_attempt_soft_affinity_reroute",
     "_http_bridge_is_context_overflow_error",
     "_http_bridge_should_rollover_after_context_overflow",

@@ -5,6 +5,7 @@ from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 
 from starlette.requests import HTTPConnection
 
+from app.core.allowed_clients import allowed_clients_file
 from app.core.config.settings import get_settings
 
 _LOCAL_HOSTS = {
@@ -255,8 +256,11 @@ def is_unauthenticated_client_allowed(request: HTTPConnection) -> bool:
     except ValueError:
         return False
 
-    configured_cidrs = get_settings().proxy_unauthenticated_client_cidrs
-    return any(client_ip in ip_network(cidr, strict=False) for cidr in configured_cidrs)
+    settings = get_settings()
+    if any(client_ip in ip_network(cidr, strict=False) for cidr in settings.proxy_unauthenticated_client_cidrs):
+        return True
+    extra = allowed_clients_file(settings.proxy_unauthenticated_client_cidrs_file)
+    return extra is not None and extra.contains(client_ip)
 
 
 def is_dashboard_keyless_client(request: HTTPConnection) -> bool:

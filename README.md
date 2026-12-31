@@ -179,7 +179,8 @@ A native macOS 26 menu bar companion (`clients/macos-menubar/`) puts the
 dashboard's vitals one click away: a status-bar ring gauge that drains with
 the pool's 5-hour window, a compact pool strip with 5-hour / weekly gauges and
 burn pace, a provider scope control that filters every stat like the
-dashboard, a one-line-per-account list with status/sort/search filtering and
+dashboard, a one-line-per-account list that folds accounts that are not
+connected into a single row, with status/sort/search filtering and
 pause/reactivate, a collapsible recent-request ticker, and
 service start/restart/stop via launchd.
 
@@ -240,6 +241,33 @@ proceed without a key; non-local requests are rejected until proxy authenticatio
 **Settings → API Key Auth** on the dashboard when clients connect remotely or through Docker, VM, or container
 networking that appears non-local to the service.
 
+Two settings let chosen remote addresses in without a key while key auth is off. They also open
+the pool reads `/api/pools/headroom`, `/api/pools/neon-pick` and `/api/pools/accounts`.
+
+- `AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS` is a comma-separated list, read once at start.
+- `AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS_FILE` is the absolute path of an optional file that adds to that list.
+  Set it once and restart. Later changes to the file apply within a few seconds, without a restart.
+
+```bash
+agent-lb allowed-clients add 192.0.2.10
+agent-lb allowed-clients remove 192.0.2.10
+agent-lb allowed-clients list
+```
+
+Run the command as the balancer's user. It takes the file from the setting or from `--file`, writes it atomically with
+mode 0600 and prints the difference. The file holds one address or CIDR per line; `#` starts a comment.
+
+The balancer refuses the whole file, logs the reason once and keeps the last good list when:
+
+- a line is not an address or a CIDR that starts at its network address
+- an entry is wider than /8 for IPv4 or /32 for IPv6
+- the file is empty, larger than 64 KiB or does not end with a line break, as after an interrupted write
+- the file cannot be read, is a symbolic link, belongs to another user, or is writable by group or others
+
+**A removal does not take effect while the file is refused**, so check the log after editing by hand. After a restart
+there is no last good list, so a refused file allows nothing. Deleting the file removes all its entries. A removed
+client's open WebSocket or running answer continues until it ends.
+
 When enabled, clients must pass a valid API key as a Bearer token:
 
 ```
@@ -291,9 +319,11 @@ returns from reserve. When all other eligible accounts are unavailable or draini
 is healthy, normal fallback rules apply. Caller restrictions and explicit single-account scopes still apply.
 
 To keep part of a Claude account for its owner's own apps, set `AGENT_LB_POOL_RESERVE_FLOORS` to
-`local-account-id=20`. Agents then use that account only when no other account can serve them, and stop when 20%
-of either the short or the weekly window is left. They also stop when the last usage reading is older than 30
-minutes. Sticky sessions and thread continuations follow the same rule. Refusals carry the reset time. Requests
+`local-account-id=20`. Agents then use that account only when every other account of the same provider has 0% of
+its week left, by its own reading. A cooldown, a rate limit, a spent short window, or a reading that is missing or
+older than 30 minutes does not count as empty: the request waits or is refused. Paused accounts are left out, and
+so are accounts that have been signed out or unpaid for more than 24 hours. Agents stop when 20% of either the
+short or the weekly window is left. They also stop when the last usage reading is older than 30 minutes. Sticky sessions and thread continuations follow the same rule. Refusals carry the reset time. Requests
 whose Claude Code entrypoint is listed in `AGENT_LB_POOL_RESERVE_OWNER_ENTRYPOINTS` (default `local_projects`,
 Claude Projects) may use the remainder. Traffic that goes straight to Anthropic never passes the floor. Set the
 same value on every proxy that can use the account. The headroom guard for callers without an API key still

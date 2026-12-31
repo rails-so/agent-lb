@@ -5,8 +5,9 @@ import logging
 from typing import Any
 
 from app.core.clients.failure_observation import observation, observe_error
-from app.core.openai.parsing import parse_sse_event
+from app.core.openai.parsing import parse_sse_event_payload
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
+from app.modules.proxy._service.http_bridge.delta_relay import relay_delta
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_request_counts_against_queue,
     _log_http_bridge_event,
@@ -30,7 +31,6 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _pop_terminal_websocket_request_state,
     _previous_response_id_from_not_found_message,
     _release_websocket_response_create_gate,
-    _response_output_item_done_function_call_id,
     _rewrite_websocket_continuity_corruption_event,
     _rewrite_websocket_downstream_response_id,
     _rewrite_websocket_previous_response_owner_unavailable_event,
@@ -54,19 +54,14 @@ from app.modules.proxy._service.support import (
     _record_response_event,
     _WebSocketRequestState,
 )
-from app.modules.proxy.affinity import (
-    _extract_model_class,
-)
-from app.modules.proxy.helpers import (
-    _normalize_error_code,
-)
+from app.modules.proxy.affinity import _extract_model_class
+from app.modules.proxy.helpers import _normalize_error_code
+from app.modules.proxy.kept_answer import note_issued_call
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
 )
-from app.modules.proxy.tool_call_dedupe import (
-    response_id_from_payload as tool_call_response_id_from_payload,
-)
+from app.modules.proxy.tool_call_dedupe import response_id_from_payload as tool_call_response_id_from_payload
 
 logger = logging.getLogger("app.modules.proxy.service")
 _TEXT_DELTA_EVENT_TYPES = frozenset({"response.output_text.delta", "response.refusal.delta"})
@@ -140,6 +135,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                 if message.kind == "text" and message.text is not None:
                     session.last_upstream_close_code = None
                     await self._process_http_bridge_upstream_text(session, message.text)
+                    session.lane_settling = False
                     if await self._retire_http_bridge_after_drain_if_ready(session):
                         break
                     continue
@@ -215,10 +211,12 @@ class _HTTPBridgeUpstreamEventsMixin:
         session: "_HTTPBridgeSession",
         text: str,
     ) -> None:
+        if await relay_delta(self, session, text):
+            return
         event_block = f"data: {text}\n\n"
         payload = parse_sse_data_json(event_block)
         upstream_payload = payload
-        event = parse_sse_event(event_block)
+        event = parse_sse_event_payload(payload)
         event_type = _event_type_from_payload(event, payload)
         response_id = _websocket_response_id(event, payload)
         error_message = _websocket_event_error_message(event_type, payload)
@@ -227,20 +225,19 @@ class _HTTPBridgeUpstreamEventsMixin:
             and not isinstance(payload.get("type"), str)
             and isinstance(payload.get("error"), dict)
         )
+        event_error_code = _normalize_error_code(
+            _websocket_event_error_code(event_type, payload),
+            _websocket_event_error_type(event_type, payload),
+        )
+        event_error_param = _websocket_event_error_param(event_type, payload)
         is_previous_response_not_found_event = _is_previous_response_not_found_error(
-            code=_normalize_error_code(
-                _websocket_event_error_code(event_type, payload),
-                _websocket_event_error_type(event_type, payload),
-            ),
-            param=_websocket_event_error_param(event_type, payload),
+            code=event_error_code,
+            param=event_error_param,
             message=error_message,
         )
         is_missing_tool_output_event = _is_missing_tool_output_error(
-            code=_normalize_error_code(
-                _websocket_event_error_code(event_type, payload),
-                _websocket_event_error_type(event_type, payload),
-            ),
-            param=_websocket_event_error_param(event_type, payload),
+            code=event_error_code,
+            param=event_error_param,
             message=error_message,
         )
         previous_response_id_hint = _previous_response_id_from_not_found_message(error_message)
@@ -286,12 +283,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                 if actual_service_tier is not None:
                     matched_request_state.actual_service_tier = actual_service_tier
                     matched_request_state.service_tier = actual_service_tier
-                completed_function_call_id = _response_output_item_done_function_call_id(payload)
-                if (
-                    completed_function_call_id is not None
-                    and completed_function_call_id not in matched_request_state.pending_function_call_ids
-                ):
-                    matched_request_state.pending_function_call_ids.append(completed_function_call_id)
+                note_issued_call(payload, matched_request_state)
                 if mark_duplicate_tool_call_downstream_event(
                     payload,
                     seen_tool_call_keys=matched_request_state.seen_tool_call_keys,
@@ -413,6 +405,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                             session.queued_request_count - grouped_counted_requests,
                         )
                 has_other_pending_requests = bool(session.pending_requests)
+                session.lane_settling = True
 
         if len(grouped_previous_response_request_states) > 1:
             session.upstream_control.reconnect_requested = True
@@ -626,6 +619,7 @@ class _HTTPBridgeUpstreamEventsMixin:
         if event_type == "response.completed" and terminal_request_state is not None:
             if response_id is not None:
                 session.last_completed_response_id = response_id
+                session.last_completed_call_ids = set(terminal_request_state.issued_call_ids)
 
             if terminal_request_state.input_item_count > 0:
                 session.last_completed_input_count = terminal_request_state.input_item_count
@@ -718,6 +712,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                     if retried:
                         return
 
+        session.lane_settling = False
         event_block = retryable_overload_event(event_block)
         if (
             matched_request_state is not None

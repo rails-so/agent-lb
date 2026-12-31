@@ -35,6 +35,7 @@ _EXTERNAL_COMMAND_MODULES = {
     "reauth-auto": "app.reauth_auto_cli",
     "recard": "app.recard_cli",
     "solo": "app.solo_cli",
+    "allowed-clients": "app.allowed_clients_cli",
 }
 
 
@@ -298,6 +299,11 @@ def main(argv: Sequence[str] | None = None) -> None:
 
         run_solo(args)
         return
+    if args.command == "allowed-clients":
+        from app.allowed_clients_cli import run as run_allowed
+
+        run_allowed(args)
+        return
     if args.command == "retention":
         from app.retention_cli import run as run_retention
 
@@ -338,6 +344,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     if bool(args.ssl_certfile) ^ bool(args.ssl_keyfile):
         raise SystemExit("Both --ssl-certfile and --ssl-keyfile must be provided together.")
 
+    from app.core.server import serve
     from app.core.startup import WEBSOCKET_BACKEND
 
     port = _parse_server_port(args.port)
@@ -346,7 +353,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     os.environ["PORT"] = str(port)
 
     _configure_logging()
-    _load_uvicorn().run(
+    serve(
         "app.main:app",
         host=args.host,
         port=port,
@@ -361,12 +368,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         log_config=None,
         proxy_headers=False,
     )
-
-
-def _load_uvicorn():
-    import uvicorn
-
-    return uvicorn
 
 
 def _configure_logging() -> "LogConfig":

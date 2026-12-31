@@ -41,6 +41,7 @@ from app.modules.proxy.fleet_guards import (
     load_team_headroom_floors,
     unauthenticated_lease_allowed,
 )
+from app.modules.proxy.last_resort import held_reserves
 from app.modules.proxy.load_balancer_leases import LoadBalancerLeaseMixin
 from app.modules.proxy.load_balancer_policy import (
     _ADDITIONAL_QUOTA_EXEMPT_PLAN_TYPES,
@@ -91,6 +92,7 @@ from app.modules.proxy.request_policy import resolve_model_alias
 from app.modules.proxy.reserve_floor import is_hard_sticky
 from app.modules.proxy.runtime_state import AccountLease, AccountLeaseKind, RuntimeState
 from app.modules.proxy.selection_state_persistence import optional_repo_context
+from app.modules.proxy.selection_states import states_from_inputs
 from app.modules.quota_planner.logic import PlannerSettings, build_routing_costs
 
 logger = logging.getLogger(__name__)
@@ -218,14 +220,9 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 async with self._runtime_lock:
                     self._reclaim_stale_account_leases_locked()
                     self._prune_runtime(selection_inputs.runtime_accounts or selection_inputs.accounts)
-                    states, account_map = _build_states(
-                        accounts=selection_inputs.accounts,
-                        latest_primary=selection_inputs.latest_primary,
-                        latest_secondary=selection_inputs.latest_secondary,
-                        latest_monthly=selection_inputs.latest_monthly,
-                        runtime=self._runtime,
-                        routing_policy_override=selection_inputs.routing_policy_override,
-                        ignore_standard_quota_account_ids=selection_inputs.ignore_standard_quota_account_ids,
+                    states, account_map = states_from_inputs(
+                        selection_inputs,
+                        self._runtime,
                         ignore_primary_quota_account_ids=request_ignore_primary_quota_ids,
                         burn_first_account_ids=request_burn_first_ids,
                         sticky_key=sticky_key,
@@ -394,14 +391,9 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 async with self._runtime_lock:
                     self._reclaim_stale_account_leases_locked()
                     self._prune_runtime(selection_inputs.runtime_accounts or selection_inputs.accounts)
-                    states, account_map = _build_states(
-                        accounts=selection_inputs.accounts,
-                        latest_primary=selection_inputs.latest_primary,
-                        latest_secondary=selection_inputs.latest_secondary,
-                        latest_monthly=selection_inputs.latest_monthly,
-                        runtime=self._runtime,
-                        routing_policy_override=selection_inputs.routing_policy_override,
-                        ignore_standard_quota_account_ids=selection_inputs.ignore_standard_quota_account_ids,
+                    states, account_map = states_from_inputs(
+                        selection_inputs,
+                        self._runtime,
                         ignore_primary_quota_account_ids=request_ignore_primary_quota_ids,
                         burn_first_account_ids=request_burn_first_ids,
                         sticky_key=sticky_key,
@@ -648,6 +640,7 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
             all_accounts = [
                 account for account in all_accounts if normalize_provider_name(account.provider) == provider_name
             ]
+            provider_accounts = all_accounts
             selection_settings = get_settings()
             encryptor = self._encryptor
             excluded_mirror_count = 0
@@ -827,6 +820,7 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 quota_planner_settings=quota_planner_settings,
                 runtime_accounts=[clone_account(account) for account in all_accounts],
                 ignore_standard_quota_account_ids=ignore_standard_quota_account_ids,
+                held_reserve_account_ids=frozenset(held_reserves(provider_accounts, standard_latest_secondary)),
                 ignore_standard_quota_status=ignore_standard_quota_status,
                 persist_standard_quota_status=True,
                 routing_policy_override=routing_policy_override,
@@ -862,15 +856,7 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
         async with self._runtime_lock:
             self._reclaim_stale_account_leases_locked()
             self._prune_runtime(selection_inputs.runtime_accounts or selection_inputs.accounts)
-            states, account_map = _build_states(
-                accounts=selection_inputs.accounts,
-                latest_primary=selection_inputs.latest_primary,
-                latest_secondary=selection_inputs.latest_secondary,
-                latest_monthly=selection_inputs.latest_monthly,
-                runtime=self._runtime,
-                routing_policy_override=selection_inputs.routing_policy_override,
-                ignore_standard_quota_account_ids=selection_inputs.ignore_standard_quota_account_ids,
-            )
+            states, account_map = states_from_inputs(selection_inputs, self._runtime)
             selection_states = filter_states_for_account_caps(states, lease_kind=lease_kind)
             if not selection_states and states:
                 logger.warning(

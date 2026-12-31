@@ -33,7 +33,7 @@ class DownstreamClose:
 
 
 def draining() -> bool:
-    return shutdown_state.is_draining()
+    return shutdown_state.is_stopping()
 
 
 async def due(
@@ -47,7 +47,7 @@ async def due(
         streaming = bool(pending_requests) or activity.relaying
     if streaming:
         return None
-    if shutdown_state.is_draining():
+    if shutdown_state.is_stopping():
         return DownstreamClose(RESTART_CLOSE_CODE, RESTART_CLOSE_REASON)
     if idle_timeout_seconds is not None and time.monotonic() - activity.last_activity_at >= idle_timeout_seconds:
         return DownstreamClose(IDLE_CLOSE_CODE, IDLE_CLOSE_REASON)

@@ -4,18 +4,20 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import InvalidToken
-from sqlalchemy import func, select
+from sqlalchemy import func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, UsageHistory
+from app.modules.accounts.credits import CREDITS_USAGE_WINDOW
 from app.modules.federation.schemas import (
     FederationMirrorAdditionalUsageWindow,
     FederationMirrorUsageWindow,
 )
 
 _ADDITIONAL_WINDOW_LOOKBACK = timedelta(days=14)
+_MIRRORED_WINDOWS = ("primary", "secondary", "monthly", CREDITS_USAGE_WINDOW)
 
 
 def coerce_account_status(value: str) -> AccountStatus:
@@ -55,10 +57,18 @@ async def load_mirror_quota_snapshots(
     if not account_ids:
         return usage_by_account, additional_by_account
 
-    latest_usage_ids = (
-        select(func.max(UsageHistory.id))
-        .where(UsageHistory.account_id.in_(account_ids), UsageHistory.window.is_not(None))
-        .group_by(UsageHistory.account_id, UsageHistory.window)
+    latest_usage_ids = union_all(
+        *(
+            select(
+                select(UsageHistory.id)
+                .where(UsageHistory.account_id == Account.id, UsageHistory.window == window)
+                .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
+                .limit(1)
+                .correlate(Account)
+                .scalar_subquery()
+            ).where(Account.id.in_(account_ids))
+            for window in _MIRRORED_WINDOWS
+        )
     )
     usage_rows = (await session.scalars(select(UsageHistory).where(UsageHistory.id.in_(latest_usage_ids)))).all()
     for row in usage_rows:

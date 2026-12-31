@@ -43,6 +43,7 @@ from app.modules.accounts.pulse_backend import (
     default_probe_sender,
 )
 from app.modules.accounts.pulse_verdicts import apply_verdict, mark_disconnected
+from app.modules.accounts.reserve_guard import kept_for_owner
 from app.modules.accounts.subscription_status import (
     CANCELED_SUBSCRIPTION_STATUS,
     is_subscription_usable,
@@ -269,6 +270,8 @@ class AccountPulseScheduler:
                         exc.__class__.__name__,
                         exc_info=True,
                     )
+                    return
+                if await kept_for_owner(fresh_account):
                     return
                 access_token = self._encryptor.decrypt(fresh_account.access_token_encrypted)
                 if needs_validation(fresh_account.deactivation_reason) and not await validation_cleared(

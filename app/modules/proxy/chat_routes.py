@@ -16,6 +16,7 @@ from app.core.openai.chat_responses import (
 )
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.models import OpenAIErrorEnvelope as OpenAIErrorEnvelopeModel
+from app.core.parsed_body import ParsedBodyRoute
 from app.core.providers.anthropic_compat import routes_openai_chat
 from app.core.utils.sse import inject_sse_keepalives
 from app.dependencies import ProxyContext, get_proxy_context
@@ -52,7 +53,7 @@ from app.modules.proxy.stream_transport import (
     stream_startup_error_response,
 )
 
-chat_routes_v1_router = APIRouter(prefix="/v1")
+chat_routes_v1_router = APIRouter(prefix="/v1", route_class=ParsedBodyRoute)
 
 
 @chat_routes_v1_router.post(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import inspect
 import json
+import os
 from collections.abc import Mapping, Sequence
 
 import pytest
@@ -11,9 +12,21 @@ from httpx import ASGITransport, AsyncClient
 
 from app.core.openai.model_registry import ReasoningLevel, UpstreamModel, get_model_registry
 from app.main import create_app
+from tests.e2e import shards
 
 DEFAULT_DASHBOARD_PASSWORD = "password123"
 DEFAULT_MODEL = "gpt-5.2"
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    shard = os.environ.get("AGENT_LB_E2E_SHARD")
+    if not shard:
+        return
+    ours = [item for item in items if item.nodeid.startswith("tests/e2e/")]
+    keep = shards.chosen([item.nodeid for item in ours], shard)
+    dropped = [item for item in ours if item.nodeid not in keep]
+    config.hook.pytest_deselected(items=dropped)
+    items[:] = [item for item in items if item not in dropped]
 
 
 def _encode_jwt(payload: Mapping[str, object]) -> str:

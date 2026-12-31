@@ -1,0 +1,4 @@
+concurrency: 16
+input_mib: 1
+bursts: 3
+idle_s: 5

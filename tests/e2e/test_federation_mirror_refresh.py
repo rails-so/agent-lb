@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import socket
 import sqlite3
@@ -39,6 +40,7 @@ def _instance(home: Path, listener: socket.socket, *, peer: str = "", nudge_url:
         "AGENT_LB_FEDERATION_MIRROR_NUDGE_URL": nudge_url,
         "AGENT_LB_FEDERATION_MIRROR_INTERVAL_SECONDS": "300",
         "AGENT_LB_FEDERATION_MIRROR_INCLUDE_PUSHED": "true",
+        "AGENT_LB_POOL_RESERVE_FLOORS": "reserve-elsewhere=20",
     }
     with (
         (home / "server.log").open("w") as log,
@@ -178,6 +180,7 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                     excludes={"deleted"},
                     deadline=nudge_started + 1,
                 )
+                assert json.loads((tmp_path / "edge" / "withheld-providers.json").read_text()) == ["anthropic"]
                 assert accounts["warm"]["alias"] == "Pinned Mirror Alias"
                 assert accounts["stale"]["ownerStale"] is True
                 assert accounts["local"]["ownerStale"] is False

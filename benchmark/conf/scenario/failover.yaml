@@ -1,0 +1,2 @@
+name: failover
+close_delay_s: 1.5

@@ -7,6 +7,7 @@ QUIET_S = 5
 CEILING_S = 10
 LIVE_PREFIXES = (
     "docs/",
+    "news/",
     "openspec/",
     "scripts/",
     "bin/",
@@ -104,7 +105,7 @@ def status_suffix(state: dict, now: float) -> str:
         next_at = time.strftime("%H:%M:%SZ", time.gmtime(when))
         text = f"; restart pending for {state.get('restart_count', 0)} path(s) ({paths}) since {since}"
         hold = state.get("restart_wait_reason")
-        if hold in {"manual edit", "lock", "standby draining", "failed attempt"}:
+        if hold in {"manual edit", "lock", "standby draining", "answers running", "failed attempt"}:
             text += f"; held ({hold})"
         else:
             text += f"; next eligible {next_at} ({'due now' if due else reason})"

@@ -139,11 +139,7 @@ async def refresh_account_locked(
             ):
                 await repo.abort_exchange(account.id, token_hash)
                 if replay:
-                    await repo.update_status(
-                        account.id,
-                        AccountStatus.ACTIVE,
-                        expected_refresh_token_encrypted=expected_refresh_token_encrypted,
-                    )
+                    await repo.end_replay(account.id, expected_refresh_token_encrypted)
                 if isinstance(exc, RefreshError):
                     raise
                 raise

@@ -11,6 +11,7 @@ from app.core.auth.dependencies import validate_proxy_api_key
 from app.core.config.settings import get_settings
 from app.core.exceptions import ProxyAuthError, ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.metrics import prometheus as prom
+from app.core.parsed_body import ParsedBodyRoute
 from app.core.providers import get_anthropic_compat_profile
 from app.core.types import JsonValue
 from app.core.upload_admission import is_headless_claude_user_agent
@@ -49,7 +50,7 @@ from app.modules.proxy.reservations import release_reservation
 from app.modules.proxy.response_requests import stream_responses
 from app.modules.proxy.server_tool_route import carries_server_tools, server_tool_claude_model
 
-anthropic_routes_v1_router = APIRouter(prefix="/v1")
+anthropic_routes_v1_router = APIRouter(prefix="/v1", route_class=ParsedBodyRoute)
 
 
 anthropic_routes_frame_db_router = APIRouter(prefix="")

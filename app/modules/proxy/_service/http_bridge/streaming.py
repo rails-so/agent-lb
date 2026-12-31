@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 import logging
 import math
 from collections.abc import AsyncGenerator, Callable
@@ -50,10 +49,10 @@ from app.db.models import (
     StickySessionKind,
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
+from app.modules.proxy._service.http_bridge.delta_relay import next_event_block, read_event_block
 from app.modules.proxy._service.http_bridge.helpers import (
     _effective_http_bridge_idle_ttl_seconds,
     _http_bridge_is_context_overflow_error,
-    _http_bridge_is_previous_response_owner_unavailable,
     _http_bridge_payload_looks_like_full_resend,
     _http_bridge_payload_without_previous_response_id,
     _http_bridge_request_stage,
@@ -67,14 +66,18 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_reattach,
     _trim_http_bridge_previous_response_input_items,
 )
+from app.modules.proxy._service.http_bridge.lane_claim import (
+    can_leave_lane,
+    is_lane_busy,
+    submit_in_turn,
+    text_off_lane,
+)
 from app.modules.proxy._service.http_bridge.lane_order import is_notice_event, lane_is_busy
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _build_rewritten_stream_response_failed_event,
     _codex_keepalive_frame,
-    _fingerprint_input_items,
     _header_value_case_insensitive,
     _http_bridge_startup_keepalive_grace_seconds,
-    _input_prefix_matches_stored_context,
     _is_previous_response_not_found_error,
     _maybe_log_proxy_request_payload,
     _maybe_log_proxy_request_shape,
@@ -119,6 +122,8 @@ from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
 from app.modules.proxy.helpers import (
     _normalize_error_code,
 )
+from app.modules.proxy.input_fingerprints import InputFingerprints
+from app.modules.proxy.kept_answer import client_kept_answer
 
 logger = logging.getLogger("app.modules.proxy.service")
 T = TypeVar("T")
@@ -236,9 +241,7 @@ class _HTTPBridgeStreamingMixin:
         self._raise_for_unsupported_input_image_references(payload)
         rewritten_file_account_id = await self._resolve_file_account_for_responses(payload, headers)
         if runtime_config.enabled:
-            payload_bytes = len(
-                json.dumps(payload.to_payload(), ensure_ascii=True, separators=(",", ":")).encode("utf-8")
-            )
+            payload_bytes = len(payload.encode_payload(payload.to_payload()))
             ws_budget = _ws_transport_payload_budget_bytes(_service_get_settings())
             if payload_bytes > ws_budget:
                 logger.info(
@@ -391,8 +394,7 @@ class _HTTPBridgeStreamingMixin:
         fresh_upstream_request_text: str | None = None
         previous_response_trimmed_input_count: int | None = None
         previous_response_trimmed_input_fingerprint: str | None = None
-        durable_full_resend_anchor_count: int | None = None
-        durable_full_resend_anchor_fingerprint: str | None = None
+        fingerprints = InputFingerprints()
         if durable_lookup is not None:
             bridge_session_key = _HTTPBridgeSessionKey(
                 durable_lookup.canonical_kind,
@@ -405,18 +407,13 @@ class _HTTPBridgeStreamingMixin:
                 api_key=api_key,
             )
             forwards_to_active_owner = await self._http_bridge_can_forward_to_active_owner(durable_lookup)
-            durable_anchor_trimmable = _input_prefix_matches_stored_context(
-                payload.input,
-                stored_count=durable_lookup.latest_input_item_count or 0,
-                stored_fingerprint=durable_lookup.latest_input_full_fingerprint,
-            )
             if (
                 not live_local_session_exists
                 and not forwards_to_active_owner
                 and payload.previous_response_id is None
                 and bridge_session_key.strength == "hard"
                 and durable_lookup.latest_response_id is not None
-                and (not _http_bridge_payload_looks_like_full_resend(payload) or durable_anchor_trimmable)
+                and not _http_bridge_payload_looks_like_full_resend(payload)
             ):
                 effective_payload = payload.model_copy(
                     update={"previous_response_id": durable_lookup.latest_response_id}
@@ -439,27 +436,12 @@ class _HTTPBridgeStreamingMixin:
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(payload.model) if payload.model else None,
                 )
-                if _http_bridge_payload_looks_like_full_resend(payload):
-                    durable_full_resend_anchor_count = durable_lookup.latest_input_item_count
-                    durable_full_resend_anchor_fingerprint = durable_lookup.latest_input_full_fingerprint
-                    _log_http_bridge_event(
-                        "durable_full_resend_anchor_injected",
-                        bridge_session_key,
-                        account_id=None,
-                        model=payload.model,
-                        detail=(
-                            f"response_id={durable_lookup.latest_response_id} "
-                            f"stored_items={durable_full_resend_anchor_count}"
-                        ),
-                        cache_key_family=bridge_session_key.affinity_kind,
-                        model_class=_extract_model_class(payload.model) if payload.model else None,
-                    )
         if effective_payload.previous_response_id is not None and isinstance(effective_payload.input, list):
             previous_response_input_items = cast(list[JsonValue], effective_payload.input)
             trimmed_input_items = _trim_http_bridge_previous_response_input_items(previous_response_input_items)
             if len(trimmed_input_items) != len(previous_response_input_items):
                 previous_response_trimmed_input_count = len(previous_response_input_items)
-                previous_response_trimmed_input_fingerprint = _fingerprint_input_items(previous_response_input_items)
+                previous_response_trimmed_input_fingerprint = fingerprints.of(previous_response_input_items)
                 effective_payload = effective_payload.model_copy(update={"input": trimmed_input_items})
         request_state, text_data = self._prepare_http_bridge_request(
             effective_payload,
@@ -467,6 +449,7 @@ class _HTTPBridgeStreamingMixin:
             api_key=api_key,
             api_key_reservation=api_key_reservation,
             request_id=request_id,
+            fingerprints=fingerprints,
         )
         if downstream_turn_state is not None:
             request_state.session_id = _normalize_session_id(downstream_turn_state)
@@ -535,109 +518,32 @@ class _HTTPBridgeStreamingMixin:
             request_state.fresh_upstream_request_text = fresh_upstream_request_text or text_data
 
             request_state.fresh_upstream_request_is_retry_safe = False
-        try:
-            session_or_forward = await self._get_or_create_http_bridge_session(
-                bridge_session_key,
-                headers=dict(headers),
+        session_or_forward = await self._get_or_create_http_bridge_session(
+            bridge_session_key,
+            headers=dict(headers),
+            affinity=affinity,
+            api_key=api_key,
+            request_model=effective_payload.model,
+            idle_ttl_seconds=_effective_http_bridge_idle_ttl_seconds(
                 affinity=affinity,
-                api_key=api_key,
-                request_model=effective_payload.model,
-                idle_ttl_seconds=_effective_http_bridge_idle_ttl_seconds(
-                    affinity=affinity,
-                    idle_ttl_seconds=idle_ttl_seconds,
-                    codex_idle_ttl_seconds=codex_idle_ttl_seconds,
-                    prompt_cache_idle_ttl_seconds=prompt_cache_idle_ttl_seconds,
-                ),
-                max_sessions=max_sessions,
-                response_create_concurrency=response_create_concurrency,
-                previous_response_id=request_state.previous_response_id,
-                gateway_safe_mode=runtime_config.gateway_safe_mode,
-                allow_forward_to_owner=True,
-                forwarded_request=forwarded_request,
-                forwarded_affinity_kind=forwarded_affinity_kind,
-                forwarded_affinity_key=forwarded_affinity_key,
-                durable_lookup=durable_lookup,
-                request_stage=request_state.request_stage,
-                preferred_account_id=request_state.preferred_account_id,
-                fallback_on_preferred_account_unavailable=not file_required_preferred_account,
-                request_usage_budget=request_state.request_usage_budget,
-            )
-        except ProxyResponseError as exc:
-            if not (
-                _http_bridge_is_previous_response_owner_unavailable(exc)
-                and proxy_injected_previous_response_id
-                and fresh_upstream_request_text is not None
-                and durable_full_resend_anchor_count is not None
-                and durable_full_resend_anchor_fingerprint is not None
-            ):
-                raise
-            _log_http_bridge_event(
-                "owner_unavailable_fresh_resend",
-                bridge_session_key,
-                account_id=request_state.preferred_account_id,
-                model=payload.model,
-                detail="outcome=fresh_full_resend_without_anchor",
-                cache_key_family=bridge_session_key.affinity_kind,
-                model_class=_extract_model_class(payload.model) if payload.model else None,
-            )
-            request_state, text_data = self._prepare_http_bridge_request(
-                payload,
-                headers,
-                api_key=api_key,
-                api_key_reservation=api_key_reservation,
-                request_id=request_id,
-            )
-            if downstream_turn_state is not None:
-                request_state.session_id = _normalize_session_id(downstream_turn_state)
-            request_state.client_session_id = _normalize_session_id(client_session_id)
-            request_state.transport = _REQUEST_TRANSPORT_HTTP
-            request_state.request_stage = _http_bridge_request_stage(
-                headers=headers,
-                payload=payload,
-                durable_lookup=None,
-            )
-            file_required_preferred_account = False
-            if rewritten_file_account_id is not None:
-                request_state.preferred_account_id = rewritten_file_account_id
-                file_required_preferred_account = True
-            if request_state.preferred_account_id is None:
-                resolved_file_account_id = await self._resolve_file_account_for_responses(payload, headers)
-                if resolved_file_account_id is not None:
-                    request_state.preferred_account_id = resolved_file_account_id
-                    file_required_preferred_account = True
-            effective_payload = payload
-            untrimmed_effective_payload = payload
-            proxy_injected_previous_response_id = False
-            previous_response_trimmed_input_count = None
-            previous_response_trimmed_input_fingerprint = None
-            durable_full_resend_anchor_count = None
-            durable_full_resend_anchor_fingerprint = None
-            session_or_forward = await self._get_or_create_http_bridge_session(
-                bridge_session_key,
-                headers=dict(headers),
-                affinity=affinity,
-                api_key=api_key,
-                request_model=payload.model,
-                idle_ttl_seconds=_effective_http_bridge_idle_ttl_seconds(
-                    affinity=affinity,
-                    idle_ttl_seconds=idle_ttl_seconds,
-                    codex_idle_ttl_seconds=codex_idle_ttl_seconds,
-                    prompt_cache_idle_ttl_seconds=prompt_cache_idle_ttl_seconds,
-                ),
-                max_sessions=max_sessions,
-                response_create_concurrency=response_create_concurrency,
-                previous_response_id=None,
-                gateway_safe_mode=runtime_config.gateway_safe_mode,
-                allow_forward_to_owner=True,
-                forwarded_request=forwarded_request,
-                forwarded_affinity_kind=forwarded_affinity_kind,
-                forwarded_affinity_key=forwarded_affinity_key,
-                durable_lookup=None,
-                request_stage=request_state.request_stage,
-                preferred_account_id=request_state.preferred_account_id,
-                fallback_on_preferred_account_unavailable=not file_required_preferred_account,
-                request_usage_budget=request_state.request_usage_budget,
-            )
+                idle_ttl_seconds=idle_ttl_seconds,
+                codex_idle_ttl_seconds=codex_idle_ttl_seconds,
+                prompt_cache_idle_ttl_seconds=prompt_cache_idle_ttl_seconds,
+            ),
+            max_sessions=max_sessions,
+            response_create_concurrency=response_create_concurrency,
+            previous_response_id=request_state.previous_response_id,
+            gateway_safe_mode=runtime_config.gateway_safe_mode,
+            allow_forward_to_owner=True,
+            forwarded_request=forwarded_request,
+            forwarded_affinity_kind=forwarded_affinity_kind,
+            forwarded_affinity_key=forwarded_affinity_key,
+            durable_lookup=durable_lookup,
+            request_stage=request_state.request_stage,
+            preferred_account_id=request_state.preferred_account_id,
+            fallback_on_preferred_account_unavailable=not file_required_preferred_account,
+            request_usage_budget=request_state.request_usage_budget,
+        )
         if isinstance(session_or_forward, _HTTPBridgeOwnerForward):
             forwarded_any = False
             try:
@@ -792,23 +698,17 @@ class _HTTPBridgeStreamingMixin:
                             session.last_used_at = _service_time().monotonic()
                 return
         session = session_or_forward
-        if (
-            durable_full_resend_anchor_count is not None
-            and durable_full_resend_anchor_fingerprint is not None
-            and durable_lookup is not None
-            and durable_lookup.latest_response_id is not None
-        ):
-            session.last_completed_response_id = durable_lookup.latest_response_id
-            session.last_completed_input_count = durable_full_resend_anchor_count
-            session.last_completed_input_prefix_fingerprint = durable_full_resend_anchor_fingerprint
-
         incoming_input_preview = effective_payload.input
         stored_count_preview = session.last_completed_input_count
         stored_fingerprint_preview = session.last_completed_input_prefix_fingerprint
-        session_anchor_trimmable = _input_prefix_matches_stored_context(
+        session_anchor_trimmable = fingerprints.prefix_matches(
             incoming_input_preview,
             stored_count=stored_count_preview,
             stored_fingerprint=stored_fingerprint_preview,
+        ) and client_kept_answer(
+            incoming_input_preview,
+            stored_count=stored_count_preview,
+            call_ids=session.last_completed_call_ids,
         )
         if (
             session.codex_session
@@ -828,6 +728,7 @@ class _HTTPBridgeStreamingMixin:
                 api_key=api_key,
                 api_key_reservation=api_key_reservation,
                 request_id=request_id,
+                fingerprints=fingerprints,
             )
             request_state.transport = _REQUEST_TRANSPORT_HTTP
             request_state.request_stage = _http_bridge_request_stage(
@@ -860,7 +761,7 @@ class _HTTPBridgeStreamingMixin:
             and len(incoming_input) > stored_count
         ):
             incoming_input_list = cast(list[JsonValue], incoming_input)
-            incoming_prefix_fingerprint = _fingerprint_input_items(incoming_input_list[:stored_count])
+            incoming_prefix_fingerprint = fingerprints.of(incoming_input_list, stored_count)
             if incoming_prefix_fingerprint == stored_fingerprint:
                 original_count = len(incoming_input_list)
                 trimmed_input = incoming_input_list[stored_count:]
@@ -884,7 +785,7 @@ class _HTTPBridgeStreamingMixin:
                 )
                 request_state.preferred_account_id = previous_preferred_account_id
                 request_state.input_item_count = original_count
-                request_state.input_full_fingerprint = _fingerprint_input_items(incoming_input_list)
+                request_state.input_full_fingerprint = fingerprints.of(incoming_input_list)
                 if proxy_injected_previous_response_id:
                     request_state.proxy_injected_previous_response_id = True
                     request_state.fresh_upstream_request_text = fresh_upstream_request_text
@@ -906,6 +807,7 @@ class _HTTPBridgeStreamingMixin:
                     stored_count,
                     effective_payload.previous_response_id,
                 )
+        fingerprints.clear()
         session_events: AsyncGenerator[str, None] = self._stream_http_bridge_session_events(
             session,
             request_state=request_state,
@@ -930,7 +832,8 @@ class _HTTPBridgeStreamingMixin:
                     default_message="Upstream error",
                 )
                 return
-            if (
+            lane_busy = is_lane_busy(exc)
+            if (lane_busy and can_leave_lane(request_state)) or (
                 _http_bridge_should_attempt_soft_affinity_reroute(
                     exc,
                     key=bridge_session_key,
@@ -943,7 +846,7 @@ class _HTTPBridgeStreamingMixin:
                     bridge_session_key,
                     account_id=session.account.id,
                     model=effective_payload.model,
-                    detail="reason=bridge_local_pressure",
+                    detail="reason=lane_busy" if lane_busy else "reason=bridge_local_pressure",
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
                     owner_check_applied=False,
@@ -974,9 +877,10 @@ class _HTTPBridgeStreamingMixin:
                     forwarded_request=forwarded_request,
                     durable_lookup=None,
                     request_stage=request_state.request_stage,
-                    preferred_account_id=None,
+                    preferred_account_id=session.account.id if lane_busy else None,
                     request_usage_budget=request_state.request_usage_budget,
                 )
+                text_data = text_off_lane(request_state, text_data) if lane_busy else text_data
                 retry_events: AsyncGenerator[str, None] = self._stream_http_bridge_session_events(
                     reroute_session,
                     request_state=request_state,
@@ -1209,11 +1113,8 @@ class _HTTPBridgeStreamingMixin:
         downstream_turn_state: str | None,
     ) -> AsyncGenerator[str, None]:
         try:
-            await self._submit_http_bridge_request(
-                session,
-                request_state=request_state,
-                text_data=text_data,
-                queue_limit=queue_limit,
+            await submit_in_turn(
+                self, session, request_state=request_state, text_data=text_data, queue_limit=queue_limit
             )
         except ProxyResponseError as exc:
             if exc.payload["error"].get("code") == BRIDGE_SOCKET_RETIRED:
@@ -1267,7 +1168,7 @@ class _HTTPBridgeStreamingMixin:
                     if not yielded_any and not keepalive_sent:
                         wait_timeout = max(wait_timeout, _http_bridge_startup_keepalive_grace_seconds())
                     try:
-                        event_block = await asyncio.wait_for(event_queue.get(), timeout=wait_timeout)
+                        event_block = await next_event_block(event_queue, wait_timeout)
                     except asyncio.TimeoutError:
                         keepalive_count += 1
                         downstream_response_id = _websocket_downstream_response_id(request_state)
@@ -1474,8 +1375,7 @@ class _HTTPBridgeStreamingMixin:
                 if event_block is None:
                     break
                 keepalive_count = 0
-                block_payload = parse_sse_data_json(event_block)
-                block_event_type = _event_type_from_payload(None, block_payload)
+                block_payload, block_event_type = read_event_block(event_block)
                 if request_state.latency_first_token_ms is None and is_first_output_event(block_event_type):
                     request_state.latency_first_token_ms = int(
                         (_service_time().monotonic() - request_state.started_at) * 1000

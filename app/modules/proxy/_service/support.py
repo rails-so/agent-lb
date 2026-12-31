@@ -7,10 +7,12 @@ import time
 from collections import deque
 from collections.abc import Callable, Coroutine, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Literal, cast
 
 import anyio
 
+from app.core import shutdown as shutdown_state
 from app.core.balancer.types import UpstreamError
 from app.core.clients.failure_observation import UpstreamObservation
 from app.core.clients.proxy_websocket import UpstreamResponsesWebSocket
@@ -236,6 +238,7 @@ class _WebSocketRequestState:
     suppressed_downstream_tool_call: bool = False
     suppressed_duplicate_tool_call: bool = False
     pending_function_call_ids: list[str] = field(default_factory=list)
+    issued_call_ids: set[str] = field(default_factory=set)
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
     input_item_count: int = 0
     input_full_fingerprint: str | None = None
@@ -301,8 +304,8 @@ class _HTTPBridgeSession:
     queued_request_count: int
     last_used_at: float
     idle_ttl_seconds: float
-    lifecycle_lock: anyio.Lock = field(default_factory=anyio.Lock)
-    reconnect_lock: anyio.Lock = field(default_factory=anyio.Lock)
+    lifecycle_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
+    reconnect_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
     api_key: ApiKeyData | None = None
     codex_session: bool = False
     prewarmed: bool = False
@@ -314,6 +317,7 @@ class _HTTPBridgeSession:
     last_completed_input_count: int = 0
     last_completed_response_id: str | None = None
     last_completed_input_prefix_fingerprint: str | None = None
+    last_completed_call_ids: set[str] = field(default_factory=set)
     durable_session_id: str | None = None
     durable_owner_epoch: int | None = None
     upstream_reader: asyncio.Task[None] | None = None
@@ -321,6 +325,7 @@ class _HTTPBridgeSession:
     closed: bool = False
     account_lease: AccountLease | None = None
     upstream_close_attempted: bool = False
+    lane_settling: bool = False
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
     upstream_proxy_route_mode: str | None = None
     upstream_proxy_pool_id: str | None = None
@@ -335,6 +340,7 @@ class _WebSocketContinuityState:
     last_completed_response_id: str | None = None
     last_completed_input_prefix_fingerprint: str | None = None
     last_pending_function_call_ids: list[str] = field(default_factory=list)
+    last_completed_call_ids: set[str] = field(default_factory=set)
 
 
 @dataclass(frozen=True, slots=True)
@@ -353,11 +359,19 @@ class _WebSocketUpstreamControl:
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
 
 
-@dataclass(slots=True)
+@dataclass(slots=True, eq=False, weakref_slot=True)
 class _DownstreamWebSocketActivity:
+    pending_requests: deque[_WebSocketRequestState] = field(default_factory=deque)
     last_activity_at: float = field(default_factory=time.monotonic)
     disconnected: bool = False
     relaying: bool = False
+
+    def __post_init__(self) -> None:
+        shutdown_state.track_websocket(self)
+
+    @property
+    def answering(self) -> bool:
+        return not self.disconnected and (bool(self.pending_requests) or self.relaying)
 
     def mark(self) -> None:
         self.last_activity_at = time.monotonic()

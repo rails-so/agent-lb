@@ -60,6 +60,7 @@ Individual targets:
 | `make migration-check` | Clean-room SQLite Alembic `upgrade head` and drift check |
 | `make test-floor` | Floor test suite (`tests/floor`) |
 | `make test-e2e` | Frontend build + end-to-end tests (`tests/e2e`) |
+| `uvx nox -s benchmark` | [Run a local resource benchmark](benchmark/README.md) on Linux with systemd |
 | `make package` | Build the dashboard, sdist and wheel, then test a clean wheel installation |
 | `make ci-doctor` | Verify local CI prerequisites (Linux- and macOS-aware) |
 

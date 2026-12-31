@@ -55,7 +55,8 @@ def _finish(base: str, profile: BrowserProfile, account_id: str, flow: dict) -> 
     account = retrying(lambda: account_for(base, profile.email, "anthropic"), "account lookup")
     if not account or account.get("accountId") != account_id:
         return Outcome("error", "sign-in finished but the account did not match")
-    return Outcome("active" if account.get("status") == "active" else "error", f"status {account.get('status')}")
+    signed_in = account.get("status") in ("active", "paused")
+    return Outcome("active" if signed_in else "error", f"status {account.get('status')}")
 
 
 def _consent(page: CdpPage, profile: BrowserProfile) -> Outcome | None:

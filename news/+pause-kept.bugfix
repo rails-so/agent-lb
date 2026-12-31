@@ -1,0 +1,1 @@
+Keep an account paused when its sign-in is renewed, retried or replaced. Only resuming the account, by hand or on schedule, ends the pause.

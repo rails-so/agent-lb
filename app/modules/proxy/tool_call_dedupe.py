@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from typing import cast
 
 from app.core.openai.models import OpenAIEvent
-from app.core.openai.parsing import parse_sse_event
+from app.core.openai.parsing import parse_sse_event, parse_sse_event_payload
 from app.core.types import JsonValue
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.modules.proxy.tool_call_keys import (
@@ -428,7 +428,7 @@ def rewrite_parallel_tool_call_text(
 ) -> tuple[str, dict[str, JsonValue] | None, OpenAIEvent | None, str | None, str]:
     rewritten_payload, changed, _removed_count = rewrite_parallel_tool_call_payload(payload)
     if not changed:
-        event = parse_sse_event(event_block)
+        event = parse_sse_event_payload(payload)
         return text, payload, event, event_type_from_payload(event, payload), event_block
     assert rewritten_payload is not None
     rewritten_text = json.dumps(rewritten_payload, ensure_ascii=True, separators=(",", ":"))

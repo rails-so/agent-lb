@@ -9,6 +9,24 @@ enum RowPresentation: Equatable, Sendable {
   case onHold
   case unsubscribed
 
+  static func forAccount(_ account: Account) -> RowPresentation {
+    if account.isSubscriptionCanceled { return .unsubscribed }
+    if account.status == "paused" { return .paused }
+    if account.status == "exchange_uncertain" { return .reconnecting }
+    if account.status == "deactivated" && (account.deactivationReason ?? "").hasPrefix("Account on hold") {
+      return .onHold
+    }
+    if account.isDisconnected {
+      let reauth = account.status == "reauth_required"
+        || (account.deactivationReason ?? "").localizedCaseInsensitiveContains("auth")
+      return .deactivated(reauth: reauth)
+    }
+    if account.status == "rate_limited" || account.status == "quota_exceeded" {
+      return .rateLimited(account.displayRateLimitResetAt)
+    }
+    return .active
+  }
+
   static func forSeat(_ seat: SeatAccount) -> RowPresentation {
     switch seat.displayStatus {
     case "rate_limited": .rateLimited(seat.displayStatusResetAt)

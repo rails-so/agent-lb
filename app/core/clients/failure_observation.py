@@ -41,6 +41,8 @@ def observe_error(payload: Any, *, target: UpstreamObservation | None = None) ->
 
 
 def observe_text(text: str) -> None:
+    if "error" not in text and "\\u" not in text:
+        return
     try:
         observe_error(json.loads(text))
     except (ValueError, TypeError):

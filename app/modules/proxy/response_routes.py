@@ -12,6 +12,7 @@ from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.models import OpenAIResponseResult
 from app.core.openai.requests import ResponsesRequest
 from app.core.openai.v1_requests import V1ResponsesRequest
+from app.core.parsed_body import ParsedBodyRoute
 from app.core.types import JsonValue
 from app.core.utils.client_session import FACTORY_ATTRIBUTION
 from app.dependencies import ProxyContext, get_proxy_context, get_proxy_websocket_context
@@ -39,13 +40,13 @@ from app.modules.proxy.response_requests import collect_responses, stream_respon
 from app.modules.proxy.responses_tool_output import cap_responses_tool_outputs
 from app.modules.team.gate import check_member_gate
 
-response_routes_router = APIRouter(prefix="/backend-api/codex")
+response_routes_router = APIRouter(prefix="/backend-api/codex", route_class=ParsedBodyRoute)
 
 
 response_routes_ws_router = APIRouter(prefix="/backend-api/codex")
 
 
-response_routes_v1_router = APIRouter(prefix="/v1")
+response_routes_v1_router = APIRouter(prefix="/v1", route_class=ParsedBodyRoute)
 
 
 response_routes_internal_router = APIRouter(prefix="/internal/bridge")

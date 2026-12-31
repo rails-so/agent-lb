@@ -40,8 +40,14 @@ def _stale(account: dict[str, Any], now: datetime) -> bool:
     return age is None or age > STALE_MINUTES
 
 
+def left_out(account: dict[str, Any]) -> str | None:
+    if account.get("reserved"):
+        return "kept for its owner"
+    return "status paused" if str(account["status"]).lower() == "paused" else None
+
+
 def _ours(headroom: dict[str, Any], owned: set[str]) -> list[dict[str, Any]]:
-    return [a for a in headroom["accounts_now"] if a["account"] in owned]
+    return [a for a in headroom["accounts_now"] if a["account"] in owned and left_out(a) is None]
 
 
 def pace(headroom: dict[str, Any], owned: set[str]) -> float | None:
@@ -60,7 +66,7 @@ def points_left(headroom: dict[str, Any], owned: set[str]) -> float:
 
 
 def banked_total(headroom: dict[str, Any]) -> int:
-    return sum(int(a["resets_held"] or 0) for a in headroom["accounts_now"])
+    return sum(int(a["resets_held"] or 0) for a in headroom["accounts_now"] if left_out(a) is None)
 
 
 def minutes_left(points: float, per_hour: float | None) -> float | None:
@@ -95,6 +101,9 @@ def candidates(
         name = account["account"]
         fable = account.get("fable_weekly_used_pct")
         held = account.get("resets_held")
+        if (why := left_out(account)) is not None:
+            skipped.append(f"{name}: {why}")
+            continue
         if str(account["status"]).lower() not in SERVING_STATUSES:
             skipped.append(f"{name}: status {account['status']}")
             continue

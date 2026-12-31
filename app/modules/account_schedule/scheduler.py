@@ -12,6 +12,7 @@ from app.db.session import get_background_session
 from app.dependencies import get_accounts_context
 from app.modules.account_schedule.repository import AccountScheduleRepository
 from app.modules.accounts.errors import AccountStateTransitionError
+from app.modules.proxy.out_of_use import record_out_of_use
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +26,9 @@ async def resume_due_accounts_once() -> None:
             try:
                 context = get_accounts_context(session)
                 account = await context.repository.reload_by_id(schedule.account_id)
+                if account is not None and account.pause_held:
+                    await context.repository.forget_pause(schedule.account_id)
+                    account = await context.repository.reload_by_id(schedule.account_id)
                 if account is not None and account.status == AccountStatus.PAUSED:
                     await context.service.reactivate_account(schedule.account_id)
                 await schedules.clear(schedule.account_id, resume_at=schedule.resume_at)
@@ -62,6 +66,10 @@ class AccountResumeScheduler:
                 await resume_due_accounts_once()
             except Exception:
                 logger.exception("Account resume scheduler tick failed")
+            try:
+                await record_out_of_use()
+            except Exception:
+                logger.exception("Recording accounts out of use failed")
             try:
                 await asyncio.wait_for(self._stop.wait(), timeout=self.interval_seconds)
             except asyncio.TimeoutError:

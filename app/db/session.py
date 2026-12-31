@@ -237,7 +237,7 @@ async def sqlite_writer_section(session: AsyncSession) -> AsyncIterator[None]:
 
     await session.connection()
     if _sqlite_writer_lock is None:
-        _sqlite_writer_lock = anyio.Lock()
+        _sqlite_writer_lock = anyio.Lock(fast_acquire=True)
     async with _sqlite_writer_lock:
         yield
 

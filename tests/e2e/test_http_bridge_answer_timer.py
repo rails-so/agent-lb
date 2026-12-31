@@ -53,19 +53,18 @@ async def test_long_thinking_after_a_notice_is_not_cut_off(tmp_path: Path) -> No
         await _receipts(client, None)
 
 
-async def test_turn_queued_behind_a_long_thinking_turn_is_not_cut_off(tmp_path: Path) -> None:
+async def test_turn_beside_a_long_thinking_turn_runs_on_its_own_connection(tmp_path: Path) -> None:
     async with _bridge_fixture(tmp_path) as (client, creates), asyncio.TaskGroup() as tasks:
         first, upstream, _ = await _start(client, creates, tasks)
         await _event(upstream, "resp_first", "in_progress")
         second, second_socket, _ = await _start(client, creates, tasks, _NOTICES[0])
-        assert second_socket is upstream
+        assert second_socket is not upstream
+        await _event(second_socket, "resp_second", "in_progress")
+        await _event(second_socket, "resp_second", "completed")
+        assert "response.completed" in await second
         await asyncio.sleep(_TIMER_SECONDS + 2)
         await _event(upstream, "resp_first", "completed")
         assert "response.completed" in await first
-        await asyncio.sleep(_TIMER_SECONDS - 2)
-        await _event(upstream, "resp_second", "in_progress")
-        await _event(upstream, "resp_second", "completed")
-        assert "response.completed" in await second
         await _receipts(client, None, None)
 
 

@@ -1,0 +1,1 @@
+Use less CPU for each Responses request, so chats wait less when the gateway is busy. The conversation is prepared once instead of several times, streamed text skips repeated parsing, and each SQLite statement needs one trip to its thread instead of four.

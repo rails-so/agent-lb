@@ -31,12 +31,12 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_precreated_retry_failure_error,
     _log_http_bridge_event,
 )
+from app.modules.proxy._service.http_bridge.lane_claim import claim_lane
 from app.modules.proxy._service.http_bridge.lane_order import abandon_closes_socket
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _classify_upstream_close,
     _count_external_image_urls,
     _enforce_response_create_size_limit,
-    _fingerprint_input_items,
     _inline_top_level_input_image_urls,
     _normalize_service_tier_value,
     _normalize_session_id,
@@ -77,6 +77,7 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     _parse_openai_error,
 )
+from app.modules.proxy.input_fingerprints import InputFingerprints
 from app.modules.proxy.tool_call_dedupe import (
     dedupe_replayed_side_effect_input_items,
 )
@@ -101,6 +102,7 @@ class _HTTPBridgeRequestSubmitMixin:
         api_key: ApiKeyData | None,
         api_key_reservation: ApiKeyUsageReservationData | None,
         request_id: str | None = None,
+        fingerprints: InputFingerprints | None = None,
     ) -> tuple[_WebSocketRequestState, str]:
         request_state, text_data = self._prepare_response_bridge_request_state(
             payload,
@@ -112,6 +114,7 @@ class _HTTPBridgeRequestSubmitMixin:
             client_metadata=_response_create_client_metadata(payload.to_payload(), headers=headers),
             session_id=_owner_lookup_session_id_from_headers(headers),
             request_log_id=request_id or get_request_id() or ensure_request_id(None),
+            fingerprints=fingerprints,
         )
         request_state.useragent, request_state.useragent_group = _request_log_useragent_fields(headers)
         request_state.bridge_observation = UpstreamObservation()
@@ -130,9 +133,11 @@ class _HTTPBridgeRequestSubmitMixin:
         session_id: str | None = None,
         request_id: str | None = None,
         request_log_id: str | None = None,
+        fingerprints: InputFingerprints | None = None,
     ) -> tuple[_WebSocketRequestState, str]:
         stripped_reasoning_count = 0
         dropped_reasoning_count = 0
+        client_input = payload.input
         if (
             payload.previous_response_id is None
             and isinstance(payload.input, list)
@@ -144,8 +149,6 @@ class _HTTPBridgeRequestSubmitMixin:
             )
             if stripped_reasoning_count or dropped_reasoning_count:
                 payload = payload.model_copy(update={"input": sanitized_input_items})
-        deduped_replayed_input_count: int | None = None
-        deduped_replayed_input_fingerprint: str | None = None
         deduped_replayed_tool_call_count = 0
         if payload.previous_response_id is not None and isinstance(payload.input, list):
             replayed_input_items = cast(list[JsonValue], payload.input)
@@ -154,8 +157,6 @@ class _HTTPBridgeRequestSubmitMixin:
                 sanitize_missing_outputs=False,
             )
             if deduped_replayed_tool_call_count > 0:
-                deduped_replayed_input_count = len(replayed_input_items)
-                deduped_replayed_input_fingerprint = _fingerprint_input_items(replayed_input_items)
                 payload = payload.model_copy(update={"input": deduped_input_items})
         upstream_payload = dict(payload.to_payload())
         upstream_payload.pop("stream", None)
@@ -167,12 +168,11 @@ class _HTTPBridgeRequestSubmitMixin:
         forwarded_service_tier = _normalize_service_tier_value(upstream_payload.get("service_tier"))
         input_item_count = 0
         input_full_fingerprint: str | None = None
-        payload_input = payload.input
-        if isinstance(payload_input, list):
-            payload_input_list = cast(list[JsonValue], payload_input)
-            input_item_count = len(payload_input_list)
+        if isinstance(client_input, list):
+            client_items = cast(list[JsonValue], client_input)
+            input_item_count = len(client_items)
             if input_item_count > 0:
-                input_full_fingerprint = _fingerprint_input_items(payload_input_list)
+                input_full_fingerprint = (fingerprints or InputFingerprints()).of(client_items)
 
         request_state = _WebSocketRequestState(
             request_id=request_id or f"ws_{uuid4().hex}",
@@ -195,16 +195,15 @@ class _HTTPBridgeRequestSubmitMixin:
             is_compaction_request=request_input_contains_compaction_trigger(payload.input),
             identity=get_request_identity(),
         )
-        if deduped_replayed_input_count is not None:
-            request_state.input_item_count = deduped_replayed_input_count
-            request_state.input_full_fingerprint = deduped_replayed_input_fingerprint
+        sent_item_count = len(payload.input) if isinstance(payload.input, list) else 0
+        if deduped_replayed_tool_call_count > 0:
             logger.warning(
                 "%s_replayed_tool_call_input_deduped request_id=%s original_items=%s deduped_to=%s "
                 "removed_tool_calls=%s previous_response_id=%s",
                 transport,
                 request_state.request_id,
-                deduped_replayed_input_count,
                 input_item_count,
+                sent_item_count,
                 deduped_replayed_tool_call_count,
                 payload.previous_response_id,
             )
@@ -217,10 +216,10 @@ class _HTTPBridgeRequestSubmitMixin:
                 request_state.request_log_id,
                 stripped_reasoning_count,
                 dropped_reasoning_count,
-                input_item_count,
+                sent_item_count,
             )
-        text_data = json.dumps(upstream_payload, ensure_ascii=True, separators=(",", ":"))
-        payload_size = len(text_data.encode("utf-8"))
+        text_data = payload.encode_payload(upstream_payload, last=True)
+        payload_size = len(text_data)
         max_bytes = _upstream_response_create_max_bytes()
         if payload_size > max_bytes:
             slimmed_payload, slim_summary = _slim_response_create_payload_for_upstream(
@@ -472,7 +471,7 @@ class _HTTPBridgeRequestSubmitMixin:
                 async with session.pending_lock:
                     if session.upstream_control.retire_after_drain or session.upstream_close_attempted:
                         raise socket_retired_error()
-                    session.pending_requests.append(request_state)
+                    claim_lane(session, request_state)
                 request_enqueued = True
                 request_state.bridge_observation = UpstreamObservation(status=101)
                 await session.upstream.send_text(text_data)
@@ -528,7 +527,7 @@ class _HTTPBridgeRequestSubmitMixin:
                 account=session.account,
                 account_id_value=session.account.id,
                 pending_requests=deque([request_state]),
-                pending_lock=anyio.Lock(),
+                pending_lock=anyio.Lock(fast_acquire=True),
                 error_code="stream_incomplete",
                 error_message="Upstream websocket closed before response.completed",
                 api_key=None,
@@ -632,7 +631,7 @@ class _HTTPBridgeRequestSubmitMixin:
                     async with session.pending_lock:
                         if session.upstream_control.retire_after_drain or session.upstream_close_attempted:
                             raise socket_retired_error()
-                        session.pending_requests.append(warmup_state)
+                        claim_lane(session, warmup_state)
                     request_enqueued = True
                     await session.upstream.send_text(warmup_text)
                 while True:
