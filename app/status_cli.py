@@ -310,7 +310,9 @@ def _emit(payload: dict[str, Any], *, json_output: bool) -> None:
             else ""
         )
         status_label = "no balance" if "no balance" in account["usability_reasons"] else account["status"]
-        data_sharing = f"; Data sharing: {account['data_sharing']}" if account.get("data_sharing") else ""
+        data_sharing = (
+            f"; Free-tier data sharing setting: {account['data_sharing']}" if account.get("data_sharing") else ""
+        )
         warmup = f"; {account['warmup_status']}" if account.get("warmup_status") else ""
         print(
             f"  {account['account_id']} [{status_label}/{account['usable']}]: "

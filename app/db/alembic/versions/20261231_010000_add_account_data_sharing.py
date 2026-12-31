@@ -10,6 +10,7 @@ depends_on = None
 
 _STATE = "data_sharing_state"
 _CHECKED_AT = "data_sharing_checked_at"
+_LAST_SET_AT = "data_sharing_last_set_at"
 
 
 def _columns() -> set[str] | None:
@@ -30,10 +31,12 @@ def upgrade() -> None:
         op.add_column("accounts", sa.Column(_STATE, sa.String(), nullable=True))
     if _CHECKED_AT not in existing:
         op.add_column("accounts", sa.Column(_CHECKED_AT, sa.DateTime(), nullable=True))
+    if _LAST_SET_AT not in existing:
+        op.add_column("accounts", sa.Column(_LAST_SET_AT, sa.DateTime(), nullable=True))
 
 
 def downgrade() -> None:
     existing = _columns() or set()
-    for name in (_CHECKED_AT, _STATE):
+    for name in (_LAST_SET_AT, _CHECKED_AT, _STATE):
         if name in existing:
             op.drop_column("accounts", name)

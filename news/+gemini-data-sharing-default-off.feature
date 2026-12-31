@@ -1,1 +1,1 @@
-Default Gemini accounts to Google Code Assist data sharing off on connect, recheck daily in the account pulse, and show Data sharing state (`off`, `on`, or `unknown`) in the dashboard, API, and status CLI.
+Default the Google Code Assist internal (`v1internal`) free-tier data sharing setting (`freeTierDataCollectionOptin`) off on Gemini connect with daily rechecks, and show Free-tier data sharing setting state (`off`, `on`, or `unknown`) in the dashboard, API, and status CLI.

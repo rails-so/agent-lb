@@ -78,6 +78,7 @@ class Account(Base):
     )
     data_sharing_state: Mapped[str | None] = mapped_column(String, nullable=True)
     data_sharing_checked_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    data_sharing_last_set_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     owner_instance: Mapped[str | None] = mapped_column(String, nullable=True, default=None)
     warmup_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

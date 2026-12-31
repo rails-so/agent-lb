@@ -390,7 +390,7 @@ export function AccountPage() {
             )}
             {account.provider === "gemini" && (
               <div className="account-setting">
-                <span>Data sharing</span>
+                <span>Free-tier data sharing setting</span>
                 <span>{account.dataSharingState ?? "unknown"}</span>
               </div>
             )}

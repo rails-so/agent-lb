@@ -169,18 +169,10 @@ async def set_code_assist_global_user_setting(
         )
 
 
-def parse_data_sharing_state(
-    payload: Mapping[str, object],
-    *,
-    after_disable: bool = False,
-) -> Literal["off", "on", "unknown"]:
+def parse_data_sharing_state(payload: Mapping[str, object]) -> Literal["off", "on", "unknown"]:
     raw = payload.get("freeTierDataCollectionOptin")
     if isinstance(raw, bool):
         return "on" if raw else "off"
-    if after_disable and "freeTierDataCollectionOptin" not in payload:
-        project = payload.get("cloudaicompanionProject")
-        if isinstance(project, str) and project.strip():
-            return "off"
     return "unknown"
 
 

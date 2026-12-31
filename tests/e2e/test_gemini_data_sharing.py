@@ -126,6 +126,7 @@ async def _add_gemini_account(
     status: AccountStatus = AccountStatus.ACTIVE,
     data_sharing_state: str | None = None,
     data_sharing_checked_at=None,
+    data_sharing_last_set_at=None,
     reset_at: int | None = None,
 ) -> None:
     encryptor = TokenEncryptor()
@@ -145,6 +146,7 @@ async def _add_gemini_account(
                 reset_at=reset_at,
                 data_sharing_state=data_sharing_state,
                 data_sharing_checked_at=data_sharing_checked_at,
+                data_sharing_last_set_at=data_sharing_last_set_at,
             )
         )
         await session.commit()
@@ -171,7 +173,10 @@ async def test_connect_disables_in_background_without_blocking_sign_in(async_cli
         200,
         {"cloudaicompanionProject": "proj-connect", "freeTierDataCollectionOptin": True},
     )
-    code_assist.readback_after_set["tok-connect"] = (200, {"cloudaicompanionProject": "proj-connect"})
+    code_assist.readback_after_set["tok-connect"] = (
+        200,
+        {"cloudaicompanionProject": "proj-connect", "freeTierDataCollectionOptin": False},
+    )
     try:
         async with get_background_session() as session:
             service = OauthService(AccountsRepository(session))
@@ -202,29 +207,94 @@ async def test_connect_disables_in_background_without_blocking_sign_in(async_cli
     assert items[0]["dataSharingState"] == "off"
     account = await _get_account(items[0]["accountId"])
     assert account.workspace_id is None
+    assert account.data_sharing_last_set_at is not None
     set_calls = [call for call in code_assist.calls if call[1].endswith(":setCodeAssistGlobalUserSetting")]
     assert len(set_calls) == 1
     assert set_calls[0][3] == {"cloudaicompanionProject": "proj-connect", "freeTierDataCollectionOptin": False}
 
 
-async def test_cold_get_omitted_field_and_404_enforce_off_without_reset_audit(db_setup, code_assist):
+async def test_omitted_readback_stays_unknown_and_backs_off_to_daily(db_setup, code_assist):
+    t0 = utcnow()
     await _add_gemini_account("acc-omitted", token="tok-omitted", workspace_id=None)
     await _add_gemini_account("acc-404", token="tok-404", workspace_id="proj-404")
     code_assist.get_by_token["tok-omitted"] = (200, {"cloudaicompanionProject": "proj-omitted"})
     code_assist.readback_after_set["tok-omitted"] = (200, {"cloudaicompanionProject": "proj-omitted"})
     code_assist.get_by_token["tok-404"] = (404, {"error": "not found"})
-    code_assist.readback_after_set["tok-404"] = (200, {"cloudaicompanionProject": "proj-404"})
+    code_assist.readback_after_set["tok-404"] = (
+        200,
+        {"cloudaicompanionProject": "proj-404", "freeTierDataCollectionOptin": False},
+    )
 
-    out_omitted = await recheck_gemini_data_sharing(await _get_account("acc-omitted"), "tok-omitted", force=True)
-    out_404 = await recheck_gemini_data_sharing(await _get_account("acc-404"), "tok-404", force=True)
+    out_omitted = await recheck_gemini_data_sharing(
+        await _get_account("acc-omitted"), "tok-omitted", now=t0, force=True
+    )
+    out_404 = await recheck_gemini_data_sharing(await _get_account("acc-404"), "tok-404", now=t0, force=True)
 
-    assert out_omitted is not None and out_omitted.before == "unknown" and out_omitted.after == "off"
+    assert out_omitted is not None and out_omitted.before == "unknown" and out_omitted.after == "unknown"
     assert out_404 is not None and out_404.before == "unknown" and out_404.after == "off"
-    assert (await _get_account("acc-omitted")).data_sharing_state == "off"
-    assert (await _get_account("acc-omitted")).workspace_id is None
+    acc_omitted = await _get_account("acc-omitted")
+    assert acc_omitted.data_sharing_state == "unknown"
+    assert acc_omitted.data_sharing_last_set_at is not None
+    assert acc_omitted.workspace_id is None
     assert (await _get_account("acc-404")).data_sharing_state == "off"
     actions = [action for action, _ in await _audit_actions()]
     assert "gemini_data_sharing_reset_off" not in actions
+
+    async def noop_probe(_account: Account, _token: str) -> tuple[int, str | None]:
+        return 200, None
+
+    code_assist.calls.clear()
+    scheduler_2h = AccountPulseScheduler(
+        interval_seconds=21600,
+        enabled=True,
+        concurrency=1,
+        jitter_seconds=0.0,
+        probe_sender=noop_probe,
+        now=lambda: t0 + timedelta(hours=2),
+    )
+    await scheduler_2h.recovery_pulse_once()
+    assert code_assist.calls == []
+
+    scheduler_25h = AccountPulseScheduler(
+        interval_seconds=21600,
+        enabled=True,
+        concurrency=1,
+        jitter_seconds=0.0,
+        probe_sender=noop_probe,
+        now=lambda: t0 + timedelta(hours=25),
+    )
+    await scheduler_25h.recovery_pulse_once()
+    omitted_calls = [call for call in code_assist.calls if call[2] == "tok-omitted"]
+    assert len(omitted_calls) == 1
+    assert omitted_calls[0][0] == "GET"
+    assert (await _get_account("acc-omitted")).data_sharing_state == "unknown"
+    assert (await _get_account("acc-omitted")).data_sharing_last_set_at is not None
+
+    code_assist.calls.clear()
+    code_assist.get_by_token["tok-omitted"] = (
+        200,
+        {"cloudaicompanionProject": "proj-omitted", "freeTierDataCollectionOptin": True},
+    )
+    code_assist.readback_after_set["tok-omitted"] = (
+        200,
+        {"cloudaicompanionProject": "proj-omitted", "freeTierDataCollectionOptin": False},
+    )
+    scheduler_50h = AccountPulseScheduler(
+        interval_seconds=21600,
+        enabled=True,
+        concurrency=1,
+        jitter_seconds=0.0,
+        probe_sender=noop_probe,
+        now=lambda: t0 + timedelta(hours=50),
+    )
+    await scheduler_50h.recovery_pulse_once()
+    assert (await _get_account("acc-omitted")).data_sharing_state == "off"
+    set_calls = [
+        call
+        for call in code_assist.calls
+        if call[2] == "tok-omitted" and call[1].endswith(":setCodeAssistGlobalUserSetting")
+    ]
+    assert len(set_calls) == 1
 
 
 async def test_pulse_schedule_respects_intervals_and_covers_rate_limited_accounts(db_setup, code_assist):
@@ -258,7 +328,10 @@ async def test_pulse_schedule_respects_intervals_and_covers_rate_limited_account
         200,
         {"cloudaicompanionProject": "proj-secret-id", "freeTierDataCollectionOptin": True},
     )
-    code_assist.readback_after_set["tok-limited-on"] = (200, {"cloudaicompanionProject": "proj-secret-id"})
+    code_assist.readback_after_set["tok-limited-on"] = (
+        200,
+        {"cloudaicompanionProject": "proj-secret-id", "freeTierDataCollectionOptin": False},
+    )
 
     async def noop_probe(_account: Account, _token: str) -> tuple[int, str | None]:
         return 200, None
@@ -309,7 +382,10 @@ async def test_recovery_pulse_rechecks_due_on_account_and_skips_fresh_off(db_set
         200,
         {"cloudaicompanionProject": "proj-rec", "freeTierDataCollectionOptin": True},
     )
-    code_assist.readback_after_set["tok-rec-on"] = (200, {"cloudaicompanionProject": "proj-rec"})
+    code_assist.readback_after_set["tok-rec-on"] = (
+        200,
+        {"cloudaicompanionProject": "proj-rec", "freeTierDataCollectionOptin": False},
+    )
 
     async def noop_probe(_account: Account, _token: str) -> tuple[int, str | None]:
         return 200, None
@@ -331,9 +407,10 @@ async def test_recovery_pulse_rechecks_due_on_account_and_skips_fresh_off(db_set
 
 
 async def test_failures_never_degrade_account_and_record_failed_resets(db_setup, code_assist):
+    earlier = utcnow() - timedelta(days=2)
     await _add_gemini_account("acc-403", token="tok-403")
     await _add_gemini_account("acc-stuck", token="tok-stuck")
-    await _add_gemini_account("acc-500", token="tok-500")
+    await _add_gemini_account("acc-500", token="tok-500", data_sharing_last_set_at=earlier)
     code_assist.get_by_token["tok-403"] = (
         200,
         {"cloudaicompanionProject": "proj-1", "freeTierDataCollectionOptin": True},
@@ -359,6 +436,7 @@ async def test_failures_never_degrade_account_and_record_failed_resets(db_setup,
     assert acc_403.data_sharing_state == "on" and acc_403.status == AccountStatus.ACTIVE
     assert acc_stuck.data_sharing_state == "on" and acc_stuck.status == AccountStatus.ACTIVE
     assert acc_500.data_sharing_state == "unknown" and acc_500.status == AccountStatus.ACTIVE
+    assert acc_500.data_sharing_last_set_at is None
     assert acc_500.deactivation_reason is None
 
     failed_audits = [
@@ -382,8 +460,8 @@ async def test_cli_check_and_enforce_exit_codes_and_privacy(db_setup, code_assis
     check_rc = await _run_cli(enforce=False)
     check_out = capsys.readouterr().out
     assert check_rc == 0
-    assert "Account 1: Data sharing: unknown" in check_out
-    assert "Account 2: Data sharing: on" in check_out
+    assert "Account 1: Free-tier data sharing setting: unknown" in check_out
+    assert "Account 2: Free-tier data sharing setting: on" in check_out
     assert "hidden1@example.invalid" not in check_out
     assert "hidden2@example.invalid" not in check_out
     assert "tok-cli-1" not in check_out
@@ -393,7 +471,19 @@ async def test_cli_check_and_enforce_exit_codes_and_privacy(db_setup, code_assis
     assert fail_rc == 1
 
     code_assist.set_by_token["tok-cli-2"] = (200, {"cloudaicompanionProject": "proj-2"})
-    code_assist.readback_after_set["tok-cli-2"] = (200, {"cloudaicompanionProject": "proj-2"})
+    code_assist.readback_after_set["tok-cli-2"] = (
+        200,
+        {"cloudaicompanionProject": "proj-2", "freeTierDataCollectionOptin": False},
+    )
+    still_unknown_rc = await _run_cli(enforce=True)
+    still_unknown_out = capsys.readouterr().out
+    assert still_unknown_rc == 1
+    assert "off=1 on=0 unknown=1" in still_unknown_out
+
+    code_assist.readback_after_set["tok-cli-1"] = (
+        200,
+        {"cloudaicompanionProject": "proj-1", "freeTierDataCollectionOptin": False},
+    )
     ok_rc = await _run_cli(enforce=True)
     ok_out = capsys.readouterr().out
     assert ok_rc == 0

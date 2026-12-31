@@ -67,9 +67,12 @@ def data_sharing_check_due(account: Account, *, now: datetime | None = None) -> 
         return True
     current = to_utc_naive(now) if now is not None else utcnow()
     last_checked = to_utc_naive(account.data_sharing_checked_at)
+    unclear_after_write = (
+        account.data_sharing_state == DATA_SHARING_UNKNOWN and account.data_sharing_last_set_at is not None
+    )
     interval = (
         DATA_SHARING_CHECK_INTERVAL_SECONDS
-        if account.data_sharing_state == DATA_SHARING_OFF
+        if account.data_sharing_state == DATA_SHARING_OFF or unclear_after_write
         else DATA_SHARING_RETRY_INTERVAL_SECONDS
     )
     return (current - last_checked).total_seconds() >= interval
@@ -82,14 +85,22 @@ def _extract_project_id(payload: Mapping[str, object]) -> str | None:
     return None
 
 
-async def _persist_data_sharing(account_id: str, state: str, checked_at: datetime) -> None:
+async def _persist_data_sharing(
+    account_id: str,
+    state: str,
+    checked_at: datetime,
+    *,
+    last_set_at: datetime | None = None,
+    clear_last_set: bool = False,
+) -> None:
+    values: dict[str, object] = {"data_sharing_state": state, "data_sharing_checked_at": checked_at}
+    if last_set_at is not None:
+        values["data_sharing_last_set_at"] = last_set_at
+    elif clear_last_set:
+        values["data_sharing_last_set_at"] = None
     try:
         async with get_background_session() as session:
-            await session.execute(
-                update(Account)
-                .where(Account.id == account_id)
-                .values(data_sharing_state=state, data_sharing_checked_at=checked_at)
-            )
+            await session.execute(update(Account).where(Account.id == account_id).values(**values))
             await session.commit()
     except Exception as exc:
         logger.warning(
@@ -169,17 +180,23 @@ async def disable_gemini_data_sharing_on_connect(
                 session=http_session,
                 timeout_seconds=DATA_SHARING_CALL_TIMEOUT_SECONDS,
             )
-            state = parse_data_sharing_state(readback, after_disable=True)
+            state = parse_data_sharing_state(readback)
     except Exception as exc:
         logger.warning(
             "Gemini data sharing setup on connect failed account_id=%s error_type=%s",
             account_id,
             exc.__class__.__name__,
         )
-        await _persist_data_sharing(account_id, DATA_SHARING_UNKNOWN, checked_at)
+        await _persist_data_sharing(account_id, DATA_SHARING_UNKNOWN, checked_at, clear_last_set=True)
         return DATA_SHARING_UNKNOWN
 
-    await _persist_data_sharing(account_id, state, checked_at)
+    await _persist_data_sharing(
+        account_id,
+        state,
+        checked_at,
+        last_set_at=checked_at if state != DATA_SHARING_ON else None,
+        clear_last_set=state == DATA_SHARING_ON,
+    )
     await AuditService.log(
         "gemini_data_sharing_connect_set",
         details={"account_id": account_id, "state": state},
@@ -207,6 +224,8 @@ async def recheck_gemini_data_sharing(
     needs_disable = False
     confirmed_on = False
     attempted_disable = False
+    wrote_disable = False
+    had_error = False
     reset_error_type: str | None = None
     reset_status_code: int | None = None
 
@@ -222,16 +241,18 @@ async def recheck_gemini_data_sharing(
                 if exc.status_code != 404:
                     raise
                 before = DATA_SHARING_UNKNOWN
-                needs_disable = True
+                needs_disable = force or account.data_sharing_last_set_at is None
             else:
-                before = parse_data_sharing_state(current, after_disable=False)
+                before = parse_data_sharing_state(current)
                 discovered_project = _extract_project_id(current)
                 if before == DATA_SHARING_OFF:
                     after = DATA_SHARING_OFF
                 elif before == DATA_SHARING_ON:
                     confirmed_on = True
                     needs_disable = True
-                elif "freeTierDataCollectionOptin" not in current and discovered_project is not None:
+                elif "freeTierDataCollectionOptin" not in current and (
+                    force or account.data_sharing_last_set_at is None
+                ):
                     needs_disable = True
 
             if needs_disable:
@@ -250,6 +271,7 @@ async def recheck_gemini_data_sharing(
                         timeout_seconds=DATA_SHARING_CALL_TIMEOUT_SECONDS,
                     )
                 except CodeAssistError as exc:
+                    had_error = True
                     reset_error_type = exc.__class__.__name__
                     reset_status_code = exc.status_code
                     if confirmed_on and exc.status_code not in (502, 504):
@@ -257,13 +279,15 @@ async def recheck_gemini_data_sharing(
                     else:
                         after = DATA_SHARING_UNKNOWN
                 else:
+                    wrote_disable = True
                     readback = await get_code_assist_global_user_setting(
                         access_token,
                         session=http_session,
                         timeout_seconds=DATA_SHARING_CALL_TIMEOUT_SECONDS,
                     )
-                    after = parse_data_sharing_state(readback, after_disable=True)
+                    after = parse_data_sharing_state(readback)
     except Exception as exc:
+        had_error = True
         reset_error_type = exc.__class__.__name__
         logger.warning(
             "Gemini data sharing recheck failed account_id=%s error_type=%s",
@@ -272,7 +296,13 @@ async def recheck_gemini_data_sharing(
         )
         after = DATA_SHARING_UNKNOWN
 
-    await _persist_data_sharing(account.id, after, checked_at)
+    await _persist_data_sharing(
+        account.id,
+        after,
+        checked_at,
+        last_set_at=checked_at if wrote_disable and not had_error else None,
+        clear_last_set=had_error or after == DATA_SHARING_ON,
+    )
     if confirmed_on and attempted_disable:
         if after == DATA_SHARING_OFF:
             await AuditService.log(
@@ -337,6 +367,7 @@ async def run_due(
                     workspace_id=fresh.workspace_id,
                     data_sharing_state=fresh.data_sharing_state,
                     data_sharing_checked_at=fresh.data_sharing_checked_at,
+                    data_sharing_last_set_at=fresh.data_sharing_last_set_at,
                 )
             await recheck_gemini_data_sharing(snapshot, access_token, now=now(), force=False)
         except Exception as exc:
@@ -345,7 +376,7 @@ async def run_due(
                 account_id,
                 exc.__class__.__name__,
             )
-            await _persist_data_sharing(account_id, DATA_SHARING_UNKNOWN, to_utc_naive(now()))
+            await _persist_data_sharing(account_id, DATA_SHARING_UNKNOWN, to_utc_naive(now()), clear_last_set=True)
 
 
 async def _run_cli(*, enforce: bool) -> int:
@@ -378,28 +409,32 @@ async def _run_cli(*, enforce: bool) -> int:
                         workspace_id=fresh.workspace_id,
                         data_sharing_state=fresh.data_sharing_state,
                         data_sharing_checked_at=fresh.data_sharing_checked_at,
+                        data_sharing_last_set_at=fresh.data_sharing_last_set_at,
                     )
             except Exception as exc:
                 counts[DATA_SHARING_UNKNOWN] += 1
-                print(f"Account {index}: Data sharing: unknown (auth refresh failed: {exc.__class__.__name__})")
+                print(
+                    f"Account {index}: Free-tier data sharing setting: unknown "
+                    f"(auth refresh failed: {exc.__class__.__name__})"
+                )
                 continue
             if enforce:
                 outcome = await recheck_gemini_data_sharing(snapshot, access_token, force=True)
                 after = outcome.after if outcome is not None else DATA_SHARING_UNKNOWN
                 before = outcome.before if outcome is not None else DATA_SHARING_UNKNOWN
                 counts[after] = counts.get(after, 0) + 1
-                print(f"Account {index}: Data sharing: {after} (before: {before})")
+                print(f"Account {index}: Free-tier data sharing setting: {after} (before: {before})")
             else:
                 try:
                     payload = await get_code_assist_global_user_setting(
                         access_token,
                         timeout_seconds=DATA_SHARING_CALL_TIMEOUT_SECONDS,
                     )
-                    state = parse_data_sharing_state(payload, after_disable=False)
+                    state = parse_data_sharing_state(payload)
                 except Exception:
                     state = DATA_SHARING_UNKNOWN
                 counts[state] = counts.get(state, 0) + 1
-                print(f"Account {index}: Data sharing: {state}")
+                print(f"Account {index}: Free-tier data sharing setting: {state}")
         print(
             f"Summary ({len(account_ids)} Gemini accounts): "
             f"off={counts[DATA_SHARING_OFF]} on={counts[DATA_SHARING_ON]} unknown={counts[DATA_SHARING_UNKNOWN]}"
@@ -412,14 +447,20 @@ async def _run_cli(*, enforce: bool) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Check or enforce Gemini data sharing default-off state.")
+    parser = argparse.ArgumentParser(
+        description="Check or enforce the Gemini v1internal free-tier data sharing setting (freeTierDataCollectionOptin)."
+    )
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(
         "--check",
         action="store_true",
-        help="Read current Google data sharing state without changing it (omitted fields report as unknown).",
+        help="Read the current freeTierDataCollectionOptin state without changing it (omitted fields report as unknown).",
     )
-    mode.add_argument("--enforce", action="store_true", help="Turn off data sharing for accounts where it is on.")
+    mode.add_argument(
+        "--enforce",
+        action="store_true",
+        help="Write freeTierDataCollectionOptin=false for accounts where it is on or omitted.",
+    )
     args = parser.parse_args(argv)
     return asyncio.run(_run_cli(enforce=bool(args.enforce)))
 
