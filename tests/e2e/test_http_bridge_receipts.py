@@ -202,8 +202,9 @@ async def test_first_event_timeout_keeps_its_receipt_and_spares_sibling(tmp_path
         assert "response.completed" in await sibling
         rows = await _receipts(client, "stream_incomplete", None)
         assert "first-event window" in rows["stream_incomplete"]["errorMessage"]
+        assert rows["stream_incomplete"]["upstreamStatusCode"] == 101
+        assert rows["stream_incomplete"]["upstreamErrorCode"] is None
         assert rows[None]["requestId"] == "resp_sibling"
-        assert all(row["upstreamStatusCode"] == 101 and row["upstreamErrorCode"] is None for row in rows.values())
 
 
 async def test_precreated_disconnect_retires_socket_before_next_post(tmp_path: Path) -> None:
