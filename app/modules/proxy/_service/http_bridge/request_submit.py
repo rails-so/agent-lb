@@ -73,6 +73,7 @@ from app.modules.proxy.affinity import (
     _owner_lookup_session_id_from_headers,
 )
 from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
+from app.modules.proxy.event_queue import EventQueue
 from app.modules.proxy.helpers import (
     _normalize_error_code,
     _parse_openai_error,
@@ -184,7 +185,7 @@ class _HTTPBridgeRequestSubmitMixin:
             started_at=_service_time().monotonic(),
             requested_service_tier=forwarded_service_tier,
             awaiting_response_created=True,
-            event_queue=asyncio.Queue() if attach_event_queue else None,
+            event_queue=EventQueue() if attach_event_queue else None,
             transport=transport,
             api_key=api_key,
             request_usage_budget=estimate_api_key_request_usage(payload),
@@ -575,7 +576,7 @@ class _HTTPBridgeRequestSubmitMixin:
                 requested_service_tier=request_state.requested_service_tier,
                 actual_service_tier=request_state.actual_service_tier,
                 awaiting_response_created=True,
-                event_queue=asyncio.Queue(),
+                event_queue=EventQueue(),
                 transport=_REQUEST_TRANSPORT_HTTP,
                 request_text=warmup_text,
                 skip_request_log=True,
@@ -741,6 +742,8 @@ class _HTTPBridgeRequestSubmitMixin:
             if require_unacknowledged and (not unacknowledged or request_state.response_event_count):
                 return False
             close_socket = abandon_closes_socket(session.pending_requests, request_state, error_code=error_code)
+            if request_state.event_queue is not None:
+                request_state.event_queue.discard()
             request_state.event_queue = None
             request_state.draining_until_terminal = True
             request_state.downstream_visible = False
