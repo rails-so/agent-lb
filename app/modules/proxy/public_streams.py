@@ -7,6 +7,7 @@ from app.core.utils.json_guards import is_json_mapping
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.modules.proxy.constants import PUBLIC_RESPONSE_STREAM_TERMINAL_TYPES, PUBLIC_RESPONSES_PRE_CREATED_BUFFER_LIMIT
 from app.modules.proxy.output_items import collect_output_item_event, merge_collected_output_items
+from app.modules.proxy.plain_delta import TEXT_DELTA_TYPE, PlainDelta
 from app.modules.proxy.public_payloads import (
     normalize_public_stream_payload,
     synthetic_response_created_envelope,
@@ -89,6 +90,11 @@ async def normalize_public_responses_stream(
             pre_created_buffer.clear()
 
     async for event_block in stream:
+        if isinstance(event_block, PlainDelta) and (created_emitted or not enforce_openai_sdk_contract):
+            if event_block.event_type == TEXT_DELTA_TYPE:
+                seen_text_delta_keys.add(event_block.stream_key)
+            yield event_block
+            continue
         if (
             created_emitted
             and has_last_delta_key

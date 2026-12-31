@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import cast
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 from app.core.eval_guard import is_eval_request, strip_eval_web_tools
 from app.core.openai.request_input import (
@@ -11,6 +11,7 @@ from app.core.openai.request_input import (
     _normalize_input_text,
     _sanitize_input_items,
 )
+from app.core.openai.upstream_input import PreparedItems
 from app.core.providers.tool_call_sanitizer import sanitize_openai_responses_payload
 from app.core.types import JsonObject, JsonValue
 from app.core.utils.json_guards import is_json_list, is_json_mapping
@@ -112,6 +113,7 @@ class ResponsesRequest(BaseModel):
     truncation: JsonValue | None = None
     prompt_cache_key: str | None = None
     text: ResponsesTextControls | None = None
+    _prepared: PreparedItems = PrivateAttr(default_factory=PreparedItems)
 
     @field_validator("input")
     @classmethod
@@ -162,9 +164,27 @@ class ResponsesRequest(BaseModel):
         return self
 
     def to_payload(self) -> JsonObject:
-        payload: MutableJsonObject = self.model_dump(mode="json", exclude_none=True)
-        cleaned = strip_eval_web_tools(_strip_unsupported_fields(payload), "openai")[0]
-        return cast(JsonObject, sanitize_openai_responses_payload(dict(cleaned))[0])
+        if not isinstance(self.input, list) or not isinstance(self.tools, list):
+            payload = _strip_unsupported_fields(self.model_dump(mode="json", exclude_none=True))
+        else:
+            payload = self._payload_from_prepared_items(self.input)
+        cleaned = strip_eval_web_tools(payload, "openai")[0]
+        return cast(JsonObject, sanitize_openai_responses_payload(cleaned)[0])
+
+    def encode_payload(self, payload: JsonObject, *, last: bool = False) -> str:
+        return self._prepared.encode(payload, last=last)
+
+    def _payload_from_prepared_items(self, items: list[JsonValue]) -> MutableJsonObject:
+        small: MutableJsonObject = self.model_dump(mode="json", exclude_none=True, exclude={"input", "tools"})
+        payload: MutableJsonObject = {}
+        for name in type(self).model_fields:
+            if name == "input":
+                payload[name] = self._prepared.prepare(items, _sanitize_input_items)
+            elif name == "tools":
+                payload[name] = sorted(self._prepared.prepare(self.tools, _sort_each), key=_tool_sort_key)
+            elif name in small:
+                payload[name] = small[name]
+        return _strip_unsupported_scalars({**payload, **small})
 
 
 class ResponsesCompactRequest(BaseModel):
@@ -224,10 +244,15 @@ _UNSUPPORTED_UPSTREAM_FIELDS = {
 
 
 def _strip_unsupported_fields(payload: MutableJsonObject) -> MutableJsonObject:
-    _normalize_openai_compatible_aliases(payload)
-    _normalize_service_tier_aliases(payload)
+    payload = _strip_unsupported_scalars(payload)
     _sanitize_interleaved_reasoning_input(payload)
     _canonicalize_tools(payload)
+    return payload
+
+
+def _strip_unsupported_scalars(payload: MutableJsonObject) -> MutableJsonObject:
+    _normalize_openai_compatible_aliases(payload)
+    _normalize_service_tier_aliases(payload)
     for key in _UNSUPPORTED_UPSTREAM_FIELDS:
         payload.pop(key, None)
     return payload
@@ -266,6 +291,10 @@ def _sort_keys_recursive(value: JsonValue) -> JsonValue:
     if is_json_list(value):
         return [_sort_keys_recursive(item) for item in value]
     return value
+
+
+def _sort_each(tools: list[JsonValue]) -> list[JsonValue]:
+    return [_sort_keys_recursive(tool) for tool in tools]
 
 
 def _strip_compact_unsupported_fields(payload: MutableJsonObject) -> MutableJsonObject:

@@ -44,9 +44,7 @@ from app.core.clients.proxy import compact_responses as core_compact_responses  
 from app.core.clients.proxy import stream_responses as core_stream_responses  # noqa: F401
 from app.core.clients.proxy import thread_goal_request as core_thread_goal_request
 from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
-from app.core.clients.proxy_websocket import (
-    connect_responses_websocket as connect_responses_websocket,
-)
+from app.core.clients.proxy_websocket import connect_responses_websocket as connect_responses_websocket
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.crypto import TokenEncryptor
@@ -70,9 +68,7 @@ from app.core.openai.requests import (
 )
 from app.core.types import JsonValue
 from app.core.upstream_proxy import UpstreamProxyRouteError
-from app.core.upstream_proxy.resolver import (
-    resolve_upstream_route as resolve_upstream_route,
-)
+from app.core.upstream_proxy.resolver import resolve_upstream_route as resolve_upstream_route
 from app.core.utils.request_id import ensure_request_id, get_request_id
 from app.core.utils.sse import CODEX_KEEPALIVE_FRAME as CODEX_KEEPALIVE_FRAME  # noqa: F401
 from app.core.utils.sse import format_sse_event, parse_sse_data_json  # noqa: F401
@@ -96,24 +92,12 @@ from app.modules.api_keys.service_data import (
     ApiKeyData,
     ApiKeyRequestUsageBudget,
 )
-from app.modules.proxy._service.api_key_usage import (
-    _ApiKeyUsageMixin,
-)
-from app.modules.proxy._service.codex_control import (
-    _CodexControlMixin,
-)
-from app.modules.proxy._service.compact import (
-    _CompactMixin,
-)
-from app.modules.proxy._service.compact import (
-    _service_tier_from_compact_payload as _service_tier_from_compact_payload,
-)
-from app.modules.proxy._service.file_ops import (
-    _FileOpsMixin,
-)
-from app.modules.proxy._service.http_bridge import (
-    _HTTPBridgeMixin,
-)
+from app.modules.proxy._service.api_key_usage import _ApiKeyUsageMixin
+from app.modules.proxy._service.codex_control import _CodexControlMixin
+from app.modules.proxy._service.compact import _CompactMixin
+from app.modules.proxy._service.compact import _service_tier_from_compact_payload as _service_tier_from_compact_payload
+from app.modules.proxy._service.file_ops import _FileOpsMixin
+from app.modules.proxy._service.http_bridge import _HTTPBridgeMixin
 from app.modules.proxy._service.http_bridge.helpers import (
     _active_http_bridge_instance_ring as _active_http_bridge_instance_ring,
 )
@@ -159,21 +143,15 @@ from app.modules.proxy._service.http_bridge.helpers import (
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_has_durable_recovery_anchor as _http_bridge_has_durable_recovery_anchor,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_input_item_type as _http_bridge_input_item_type,
-)
+from app.modules.proxy._service.http_bridge.helpers import _http_bridge_input_item_type as _http_bridge_input_item_type
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_is_context_overflow_error as _http_bridge_is_context_overflow_error,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_key_strength as _http_bridge_key_strength,
-)
+from app.modules.proxy._service.http_bridge.helpers import _http_bridge_key_strength as _http_bridge_key_strength
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_owner_check_required as _http_bridge_owner_check_required,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_owner_instance as _http_bridge_owner_instance,
-)
+from app.modules.proxy._service.http_bridge.helpers import _http_bridge_owner_instance as _http_bridge_owner_instance
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_owner_lookup_unavailable_error_envelope as _http_bridge_owner_lookup_unavailable_error_envelope,
 )
@@ -195,15 +173,11 @@ from app.modules.proxy._service.http_bridge.helpers import (
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_request_counts_against_queue as _http_bridge_request_counts_against_queue,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_stage as _http_bridge_request_stage,
-)
+from app.modules.proxy._service.http_bridge.helpers import _http_bridge_request_stage as _http_bridge_request_stage
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_requires_cluster_registration as _http_bridge_requires_cluster_registration,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_runtime_config as _http_bridge_runtime_config,
-)
+from app.modules.proxy._service.http_bridge.helpers import _http_bridge_runtime_config as _http_bridge_runtime_config
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_session_allows_api_key as _http_bridge_session_allows_api_key,
 )
@@ -243,9 +217,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
 from app.modules.proxy._service.http_bridge.helpers import (
     _is_missing_durable_bridge_table_error as _is_missing_durable_bridge_table_error,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _log_http_bridge_event as _log_http_bridge_event,
-)
+from app.modules.proxy._service.http_bridge.helpers import _log_http_bridge_event as _log_http_bridge_event
 from app.modules.proxy._service.http_bridge.helpers import (
     _log_http_bridge_startup_wait_timeout as _log_http_bridge_startup_wait_timeout,
 )
@@ -267,57 +239,39 @@ from app.modules.proxy._service.http_bridge.helpers import (
 from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_first_turn_timeout as _record_bridge_first_turn_timeout,
 )
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_reattach as _record_bridge_reattach,
-)
+from app.modules.proxy._service.http_bridge.helpers import _record_bridge_reattach as _record_bridge_reattach
 from app.modules.proxy._service.http_bridge.helpers import (
     _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.observability import (
     _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
 )
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
-)
+from app.modules.proxy._service.observability import _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape
 from app.modules.proxy._service.observability import (
     _maybe_log_proxy_service_tier_trace as _maybe_log_proxy_service_tier_trace,
 )
-from app.modules.proxy._service.observability import (
-    _record_continuity_fail_closed as _record_continuity_fail_closed,
-)
+from app.modules.proxy._service.observability import _record_continuity_fail_closed as _record_continuity_fail_closed
 from app.modules.proxy._service.observability import (
     _record_continuity_owner_resolution as _record_continuity_owner_resolution,
 )
-from app.modules.proxy._service.observability import (
-    _summarize_input as _summarize_input,
-)
-from app.modules.proxy._service.observability import (
-    continuity_fail_closed_total as continuity_fail_closed_total,
-)
+from app.modules.proxy._service.observability import _summarize_input as _summarize_input
+from app.modules.proxy._service.observability import continuity_fail_closed_total as continuity_fail_closed_total
 from app.modules.proxy._service.observability import (
     continuity_owner_resolution_total as continuity_owner_resolution_total,
 )
-from app.modules.proxy._service.rate_limit import (
-    _RateLimitMixin,
-)
-from app.modules.proxy._service.request_log import (
-    _RequestLogMixin,
-)
+from app.modules.proxy._service.rate_limit import _RateLimitMixin
+from app.modules.proxy._service.request_log import _RequestLogMixin
 from app.modules.proxy._service.response_create import (
     _UPSTREAM_RESPONSE_CREATE_MAX_BYTES as _UPSTREAM_RESPONSE_CREATE_MAX_BYTES,
 )
 from app.modules.proxy._service.response_create import (
     _UPSTREAM_RESPONSE_CREATE_WARN_BYTES as _UPSTREAM_RESPONSE_CREATE_WARN_BYTES,
 )
-from app.modules.proxy._service.response_create import (
-    _count_external_image_urls as _count_external_image_urls,
-)
+from app.modules.proxy._service.response_create import _count_external_image_urls as _count_external_image_urls
 from app.modules.proxy._service.response_create import (
     _enforce_response_create_size_limit as _enforce_response_create_size_limit,
 )
-from app.modules.proxy._service.response_create import (
-    _fingerprint_input_items as _fingerprint_input_items,
-)
+from app.modules.proxy._service.response_create import _fingerprint_input_items as _fingerprint_input_items
 from app.modules.proxy._service.response_create import (
     _inject_missing_interrupted_function_call_outputs as _inject_missing_interrupted_function_call_outputs,
 )
@@ -363,9 +317,7 @@ from app.modules.proxy._service.response_create_diagnostics import (
 from app.modules.proxy._service.response_create_diagnostics import (
     _write_response_create_dump as _write_response_create_dump,
 )
-from app.modules.proxy._service.streaming import (
-    _StreamingMixin,
-)
+from app.modules.proxy._service.streaming import _StreamingMixin
 from app.modules.proxy._service.streaming.helpers import (
     _build_rewritten_stream_response_failed_event as _build_rewritten_stream_response_failed_event,
 )
@@ -375,9 +327,7 @@ from app.modules.proxy._service.streaming.helpers import (
 from app.modules.proxy._service.streaming.helpers import (
     _call_stream_with_supported_optional_kwargs as _call_stream_with_supported_optional_kwargs,
 )
-from app.modules.proxy._service.streaming.helpers import (
-    _classify_upstream_close as _classify_upstream_close,
-)
+from app.modules.proxy._service.streaming.helpers import _classify_upstream_close as _classify_upstream_close
 from app.modules.proxy._service.streaming.helpers import (
     _push_stream_attempt_timeout_overrides as _push_stream_attempt_timeout_overrides,
 )
@@ -393,12 +343,8 @@ from app.modules.proxy._service.streaming.helpers import (
 from app.modules.proxy._service.streaming.helpers import (
     _should_infer_upstream_status_from_proxy_error as _should_infer_upstream_status_from_proxy_error,
 )
-from app.modules.proxy._service.streaming.helpers import (
-    _should_penalize_stream_error as _should_penalize_stream_error,
-)
-from app.modules.proxy._service.streaming.helpers import (
-    _should_retry_stream_error as _should_retry_stream_error,
-)
+from app.modules.proxy._service.streaming.helpers import _should_penalize_stream_error as _should_penalize_stream_error
+from app.modules.proxy._service.streaming.helpers import _should_retry_stream_error as _should_retry_stream_error
 from app.modules.proxy._service.streaming.helpers import (
     _should_retry_transient_stream_error as _should_retry_transient_stream_error,
 )
@@ -418,15 +364,9 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
     _WebSocketUpstreamControl,  # noqa: F401
 )
-from app.modules.proxy._service.transcribe import (
-    _TranscribeMixin,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupMixin,
-)
-from app.modules.proxy._service.websocket import (
-    _WebSocketMixin,
-)
+from app.modules.proxy._service.transcribe import _TranscribeMixin
+from app.modules.proxy._service.warmup import _WarmupMixin
+from app.modules.proxy._service.websocket import _WebSocketMixin
 from app.modules.proxy._service.websocket.helpers import (
     _assign_websocket_response_id,  # noqa: F401
     _find_websocket_request_state_by_response_id,  # noqa: F401
@@ -464,9 +404,7 @@ from app.modules.proxy.affinity import (
 )
 from app.modules.proxy.caller_policy import resolve_caller_selection_policy
 from app.modules.proxy.compat_errors import is_account_neutral_error_code as _is_account_neutral_error_code
-from app.modules.proxy.durable_bridge_coordinator import (
-    DurableBridgeSessionCoordinator,
-)
+from app.modules.proxy.durable_bridge_coordinator import DurableBridgeSessionCoordinator
 from app.modules.proxy.helpers import (
     _apply_error_metadata,
     _header_account_id,
@@ -474,15 +412,11 @@ from app.modules.proxy.helpers import (
     _parse_openai_error,
     _upstream_error_from_openai,
 )
-from app.modules.proxy.http_bridge_forwarding import (
-    HTTPBridgeOwnerClient,
-)
+from app.modules.proxy.http_bridge_forwarding import HTTPBridgeOwnerClient
 from app.modules.proxy.load_balancer import AccountLease, AccountLeaseKind, AccountSelection, LoadBalancer
 from app.modules.proxy.mirror_tokens import pull_mirrored_account
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
-from app.modules.proxy.ring_membership import (
-    RingMembershipService,
-)
+from app.modules.proxy.ring_membership import RingMembershipService
 from app.modules.proxy.selection_diagnostics import enrich_selection_error
 from app.modules.proxy.work_admission import WorkAdmissionController
 
@@ -695,7 +629,7 @@ class ProxyService(
 
         self._file_account_pins: dict[str, _FilePinEntry] = {}
         self._file_account_pin_lock = asyncio.Lock()
-        self._http_bridge_lock = anyio.Lock()
+        self._http_bridge_lock = anyio.Lock(fast_acquire=True)
         self._http_bridge_last_idle_prune_monotonic = 0.0
         self._work_admission: WorkAdmissionController | None = None
         self._request_log_tasks: set[asyncio.Task[None]] = set()

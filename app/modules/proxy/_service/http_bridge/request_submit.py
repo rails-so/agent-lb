@@ -214,8 +214,8 @@ class _HTTPBridgeRequestSubmitMixin:
                 dropped_reasoning_count,
                 sent_item_count,
             )
-        text_data = json.dumps(upstream_payload, ensure_ascii=True, separators=(",", ":"))
-        payload_size = len(text_data.encode("utf-8"))
+        text_data = payload.encode_payload(upstream_payload, last=True)
+        payload_size = len(text_data)
         max_bytes = _upstream_response_create_max_bytes()
         if payload_size > max_bytes:
             slimmed_payload, slim_summary = _slim_response_create_payload_for_upstream(
@@ -523,7 +523,7 @@ class _HTTPBridgeRequestSubmitMixin:
                 account=session.account,
                 account_id_value=session.account.id,
                 pending_requests=deque([request_state]),
-                pending_lock=anyio.Lock(),
+                pending_lock=anyio.Lock(fast_acquire=True),
                 error_code="stream_incomplete",
                 error_message="Upstream websocket closed before response.completed",
                 api_key=None,

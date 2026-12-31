@@ -3,16 +3,22 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
+import aiosqlite
 from sqlalchemy.dialects import registry
 from sqlalchemy.dialects.sqlite.aiosqlite import SQLiteDialect_aiosqlite
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.engine.interfaces import ConnectArgsType
 
 from app.core.config.settings import get_settings
+from app.db.sqlite_cursor import SingleTripDBAPI
 
 
 class AgentSQLiteDialect(SQLiteDialect_aiosqlite):
     supports_statement_cache = True
+
+    @classmethod
+    def import_dbapi(cls) -> SingleTripDBAPI:
+        return SingleTripDBAPI(aiosqlite, sqlite3)
 
     def on_connect_url(self, url: URL) -> None:
         return None

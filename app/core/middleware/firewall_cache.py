@@ -20,7 +20,7 @@ class FirewallIPCache:
             raise ValueError("ttl_seconds must be positive")
         self._ttl_seconds = ttl_seconds
         self._cache: dict[str, _CachedFirewallDecision] = {}
-        self._lock = anyio.Lock()
+        self._lock = anyio.Lock(fast_acquire=True)
         self._version = 0
 
     @property

@@ -5,8 +5,9 @@ import logging
 from typing import Any
 
 from app.core.clients.failure_observation import observation, observe_error
-from app.core.openai.parsing import parse_sse_event
+from app.core.openai.parsing import parse_sse_event_payload
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
+from app.modules.proxy._service.http_bridge.delta_relay import relay_delta
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_request_counts_against_queue,
     _log_http_bridge_event,
@@ -53,20 +54,14 @@ from app.modules.proxy._service.support import (
     _record_response_event,
     _WebSocketRequestState,
 )
-from app.modules.proxy.affinity import (
-    _extract_model_class,
-)
-from app.modules.proxy.helpers import (
-    _normalize_error_code,
-)
+from app.modules.proxy.affinity import _extract_model_class
+from app.modules.proxy.helpers import _normalize_error_code
 from app.modules.proxy.kept_answer import note_issued_call
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
 )
-from app.modules.proxy.tool_call_dedupe import (
-    response_id_from_payload as tool_call_response_id_from_payload,
-)
+from app.modules.proxy.tool_call_dedupe import response_id_from_payload as tool_call_response_id_from_payload
 
 logger = logging.getLogger("app.modules.proxy.service")
 _TEXT_DELTA_EVENT_TYPES = frozenset({"response.output_text.delta", "response.refusal.delta"})
@@ -215,10 +210,12 @@ class _HTTPBridgeUpstreamEventsMixin:
         session: "_HTTPBridgeSession",
         text: str,
     ) -> None:
+        if await relay_delta(self, session, text):
+            return
         event_block = f"data: {text}\n\n"
         payload = parse_sse_data_json(event_block)
         upstream_payload = payload
-        event = parse_sse_event(event_block)
+        event = parse_sse_event_payload(payload)
         event_type = _event_type_from_payload(event, payload)
         response_id = _websocket_response_id(event, payload)
         error_message = _websocket_event_error_message(event_type, payload)
