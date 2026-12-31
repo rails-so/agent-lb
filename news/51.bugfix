@@ -1,0 +1,1 @@
+Close the unused upstream connection and free its account when a client disconnects during HTTP bridge failover. Failover no longer waits for the old connection to close.
