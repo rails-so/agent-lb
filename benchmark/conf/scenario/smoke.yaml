@@ -1,0 +1,6 @@
+defaults:
+  - /schema/scenario/smoke@_here_
+
+name: smoke
+frames: 4
+interval_s: 0.05

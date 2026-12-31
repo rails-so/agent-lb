@@ -109,7 +109,7 @@ jobs:
       - name: Install Python dependencies
         run: uv sync --dev --frozen
       - name: Ruff lint
-        run: uv run ruff check app clients config scripts tests
+        run: uv run ruff check app benchmark clients config scripts tests
       - name: Architecture check
         run: make architecture-check
       - name: Migration check (SQLite)

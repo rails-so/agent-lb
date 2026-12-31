@@ -1,0 +1,5 @@
+defaults:
+  - /schema/scenario/storage@_here_
+
+name: storage
+cutoff_days: 31

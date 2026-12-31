@@ -1,0 +1,19 @@
+defaults:
+  - /schema/environment@_here_
+
+worker_mib: 1536
+worker_cpu_percent: 150
+driver_mib: 1024
+timeout_s: 1200
+service:
+  Delegate: cpu memory pids
+  DelegateSubgroup: driver
+  PrivateNetwork: "yes"
+  NoNewPrivileges: "yes"
+  ProtectSystem: strict
+  ProtectHome: tmpfs
+  MemorySwapMax: "0"
+  TasksMax: "128"
+  RuntimeMaxSec: ${environment.timeout_s}
+  TimeoutStopSec: "12"
+  OOMPolicy: continue
