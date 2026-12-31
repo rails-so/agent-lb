@@ -20,12 +20,12 @@ from hydra.utils import to_absolute_path
 from omegaconf import OmegaConf
 
 from .report import announce_report, outcome, write_report
-from .results import check_baseline, compare, read_summary
+from .results import compare, matching, read_baseline
 from .settings import BenchmarkConfig, Environment, check_ranges, register_schemas
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = logging.getLogger("benchmark")
-SWEEPS: dict[Path, list[Path]] = {}
+SWEEPS: dict[tuple[Path, Path | None], list[Path]] = {}
 
 
 def _acquire_checkout_lock(handle, lock: Path) -> None:
@@ -132,10 +132,12 @@ def main(cfg: BenchmarkConfig) -> None:
     job = HydraConfig.get()
     runtime = job.runtime
     check_ranges(cfg)
-    config = OmegaConf.to_container(cfg, resolve=True, throw_on_missing=True)
+    config = OmegaConf.to_container(cfg, resolve=True, throw_on_missing=True, enum_to_str=True)
     baseline = config.pop("baseline")
+    config.pop("repeat")
     output = Path(runtime.output_dir)
-    previous = read_summary(Path(to_absolute_path(baseline))) if baseline is not None else None
+    earlier = Path(to_absolute_path(baseline)) if baseline is not None else None
+    previous = read_baseline(earlier) if earlier else None
     lock = ROOT / ".local/benchmarks/.lock"
     lock.parent.mkdir(parents=True, exist_ok=True)
     with lock.open("a") as handle, tempfile.TemporaryDirectory(prefix="albbench-", dir="/tmp") as temp:
@@ -146,7 +148,7 @@ def main(cfg: BenchmarkConfig) -> None:
         (root / "job.json").write_text(json.dumps(config))
         source = stage(root)
         if previous:
-            check_baseline(previous, config, source)
+            previous = matching(previous, config, source)
         LOG.info("Starting %s in %s", cfg.scenario.name, os.path.relpath(output))
         launch(root, state, cfg.environment)
         result = json.loads((state / "result.json").read_text())
@@ -154,13 +156,13 @@ def main(cfg: BenchmarkConfig) -> None:
             schema=1, config=config, source=source, python=platform.python_version(), kernel=platform.release()
         )
         if previous:
-            result["baseline"] = compare(result, previous)
+            result["comparison"] = compare([result], previous)
         shutil.copyfile(state / "measurements.jsonl", output / "measurements.jsonl")
         (output / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
         LOG.info("Finished. Completed %s, peak worker RSS %.1f MiB", outcome(result), result["peak_rss_mib"])
-    write_report([output], output / "report.html")
+    write_report([output], output / "report.html", earlier)
     if job.mode == RunMode.MULTIRUN:
-        SWEEPS.setdefault(Path(to_absolute_path(job.sweep.dir)), []).append(output)
+        SWEEPS.setdefault((Path(to_absolute_path(job.sweep.dir)), earlier), []).append(output)
     else:
         announce_report(output / "report.html")
 
@@ -171,6 +173,6 @@ if __name__ == "__main__":
     if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:
         signal.signal(signal.SIGHUP, signal.default_int_handler)
     main()
-    for directory, runs in SWEEPS.items():
-        write_report(runs, directory / "report.html")
+    for (directory, earlier), runs in SWEEPS.items():
+        write_report(runs, directory / "report.html", earlier)
         announce_report(directory / "report.html")

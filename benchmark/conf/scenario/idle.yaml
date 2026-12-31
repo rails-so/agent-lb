@@ -1,0 +1,4 @@
+defaults:
+  - /schema/scenario/idle@_here_
+
+name: idle
