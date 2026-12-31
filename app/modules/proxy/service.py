@@ -631,6 +631,7 @@ class ProxyService(
         self._file_account_pin_lock = asyncio.Lock()
         self._http_bridge_lock = anyio.Lock(fast_acquire=True)
         self._http_bridge_last_idle_prune_monotonic = 0.0
+        self._http_bridge_idle_expiry_task: asyncio.Task[None] | None = None
         self._work_admission: WorkAdmissionController | None = None
         self._request_log_tasks: set[asyncio.Task[None]] = set()
 
