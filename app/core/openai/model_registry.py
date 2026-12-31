@@ -244,7 +244,7 @@ class ModelRegistry:
         self._ttl_seconds = ttl_seconds
         self._snapshot: ModelRegistrySnapshot | None = None
         self._bootstrap_models: dict[str, UpstreamModel] = {m.slug: m for m in _BOOTSTRAP_STATIC_MODELS}
-        self._lock = anyio.Lock()
+        self._lock = anyio.Lock(fast_acquire=True)
 
     def get_snapshot(self) -> ModelRegistrySnapshot | None:
         return self._snapshot

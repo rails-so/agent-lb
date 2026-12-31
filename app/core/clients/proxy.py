@@ -1109,7 +1109,7 @@ async def _stream_responses_with_session(
             _as_image_fetch_session(client_session),
             effective_connect_timeout,
         )
-    payload_json = json.dumps(payload_dict, ensure_ascii=True, separators=(",", ":"))
+    payload_json = payload.encode_payload(payload_dict, last=True)
     payload_bytes = payload_json.encode("utf-8")
     payload_size_estimate_bytes = len(payload_bytes)
     transport_mode = _configured_stream_transport(

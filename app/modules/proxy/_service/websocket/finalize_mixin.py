@@ -196,7 +196,7 @@ class _WebSocketFinalizeMixin:
         await proxy._fail_pending_websocket_requests(
             account_id_value=account_id_value,
             pending_requests=deque(expired_requests),
-            pending_lock=anyio.Lock(),
+            pending_lock=anyio.Lock(fast_acquire=True),
             error_code=error_code,
             error_message=error_message,
             api_key=api_key,

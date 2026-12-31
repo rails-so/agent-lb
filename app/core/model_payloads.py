@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
+from typing import Any
 from urllib.parse import parse_qsl, urlencode
 
 from python_multipart import MultipartParser
@@ -9,7 +10,12 @@ from python_multipart.exceptions import MultipartParseError
 from python_multipart.multipart import parse_options_header
 
 
-def rewrite_models(raw: bytes, content_type: bytes, rewrite: Callable[[str], str]) -> bytes:
+def rewrite_models(
+    raw: bytes,
+    content_type: bytes,
+    rewrite: Callable[[str], str],
+    parsed: Callable[[bytes, Any], None],
+) -> bytes:
     media_type, options = parse_options_header(content_type)
     if media_type == b"multipart/form-data":
         boundary = options.get(b"boundary")
@@ -82,5 +88,6 @@ def rewrite_models(raw: bytes, content_type: bytes, rewrite: Callable[[str], str
         target = rewrite(body["model"])
         if target != body["model"]:
             body["model"] = target
-            return json.dumps(body).encode()
+            raw = json.dumps(body).encode()
+    parsed(raw, body)
     return raw
