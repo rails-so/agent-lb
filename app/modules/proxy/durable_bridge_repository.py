@@ -142,71 +142,63 @@ class DurableBridgeRepository:
         latest_turn_state: str | None,
         latest_response_id: str | None,
         allow_takeover: bool,
-        force_owner_epoch_advance: bool = False,
     ) -> DurableBridgeSessionSnapshot:
         session_key_hash = durable_bridge_hash(session_key_value)
         for attempt in range(2):
-            now = utcnow()
-            lease_expires_at = now + timedelta(seconds=max(1.0, lease_ttl_seconds))
-            row = await self._session.execute(
-                select(HttpBridgeSessionRecord)
-                .where(
-                    HttpBridgeSessionRecord.session_key_kind == session_key_kind,
-                    HttpBridgeSessionRecord.session_key_hash == session_key_hash,
-                    HttpBridgeSessionRecord.api_key_scope == api_key_scope,
-                )
-                .with_for_update()
-            )
-            existing = row.scalar_one_or_none()
-            if existing is None:
-                record = HttpBridgeSessionRecord(
-                    session_key_kind=session_key_kind,
-                    session_key_value=session_key_value,
-                    session_key_hash=session_key_hash,
-                    api_key_scope=api_key_scope,
-                    owner_instance_id=instance_id,
-                    owner_epoch=1,
-                    lease_expires_at=lease_expires_at,
-                    state=HttpBridgeSessionState.ACTIVE,
-                    account_id=account_id,
-                    model=model,
-                    service_tier=service_tier,
-                    latest_turn_state=latest_turn_state,
-                    latest_response_id=latest_response_id,
-                    last_seen_at=now,
-                    closed_at=None,
-                )
-                self._session.add(record)
-                try:
-                    await self._commit_writer_section()
-                except IntegrityError:
-                    await self._session.rollback()
-                    if attempt == 0:
-                        continue
-                    raise
-                await self._session.refresh(record)
-                return _to_snapshot_required(record)
-
-            state_allows_takeover = existing.state in {
-                HttpBridgeSessionState.DRAINING,
-                HttpBridgeSessionState.CLOSED,
-            }
-            previous_state = existing.state
-            account_changed = existing.account_id != account_id
-            owner_changed = existing.owner_instance_id != instance_id
-            if owner_changed:
-                lease_expired = existing.lease_expires_at is None or to_utc_naive(existing.lease_expires_at) <= now
-                if not allow_takeover and not lease_expired and not state_allows_takeover:
-                    return _to_snapshot_required(existing)
-                next_epoch = existing.owner_epoch + 1
-            elif account_changed or force_owner_epoch_advance:
-                next_epoch = existing.owner_epoch + 1
-            else:
-                next_epoch = existing.owner_epoch
-
             async with sqlite_writer_section(self._session):
+                now = utcnow()
+                lease_expires_at = now + timedelta(seconds=max(1.0, lease_ttl_seconds))
+                row = await self._session.execute(
+                    select(HttpBridgeSessionRecord)
+                    .where(
+                        HttpBridgeSessionRecord.session_key_kind == session_key_kind,
+                        HttpBridgeSessionRecord.session_key_hash == session_key_hash,
+                        HttpBridgeSessionRecord.api_key_scope == api_key_scope,
+                    )
+                    .with_for_update()
+                )
+                existing = row.scalar_one_or_none()
+                if existing is None:
+                    record = HttpBridgeSessionRecord(
+                        session_key_kind=session_key_kind,
+                        session_key_value=session_key_value,
+                        session_key_hash=session_key_hash,
+                        api_key_scope=api_key_scope,
+                        owner_instance_id=instance_id,
+                        owner_epoch=1,
+                        lease_expires_at=lease_expires_at,
+                        state=HttpBridgeSessionState.ACTIVE,
+                        account_id=account_id,
+                        model=model,
+                        service_tier=service_tier,
+                        latest_turn_state=latest_turn_state,
+                        latest_response_id=latest_response_id,
+                        last_seen_at=now,
+                        closed_at=None,
+                    )
+                    self._session.add(record)
+                    try:
+                        return await self._commit_claim(record)
+                    except IntegrityError:
+                        await self._session.rollback()
+                        if attempt == 0:
+                            continue
+                        raise
+
+                state_allows_takeover = existing.state in {
+                    HttpBridgeSessionState.DRAINING,
+                    HttpBridgeSessionState.CLOSED,
+                }
+                previous_state = existing.state
+                account_changed = existing.account_id != account_id
+                owner_changed = existing.owner_instance_id != instance_id
+                if owner_changed:
+                    lease_expired = existing.lease_expires_at is None or to_utc_naive(existing.lease_expires_at) <= now
+                    if not allow_takeover and not lease_expired and not state_allows_takeover:
+                        return _to_snapshot_required(existing)
+
                 existing.owner_instance_id = instance_id
-                existing.owner_epoch = next_epoch
+                existing.owner_epoch += 1
                 existing.lease_expires_at = lease_expires_at
                 existing.state = HttpBridgeSessionState.ACTIVE
                 if account_changed:
@@ -235,10 +227,16 @@ class DurableBridgeRepository:
                         existing.latest_input_full_fingerprint = None
                 existing.last_seen_at = now
                 existing.closed_at = None
-                await self._session.commit()
-            await self._session.refresh(existing)
-            return _to_snapshot_required(existing)
+                return await self._commit_claim(existing)
         raise RuntimeError("Failed to claim durable bridge session after retry")
+
+    async def _commit_claim(self, record: HttpBridgeSessionRecord) -> DurableBridgeSessionSnapshot:
+        """Read the row before the commit. A read after it could wait for a connection while holding the writer lock."""
+        await self._session.flush()
+        await self._session.refresh(record)
+        snapshot = _to_snapshot_required(record)
+        await self._session.commit()
+        return snapshot
 
     async def renew_session(
         self,
@@ -281,7 +279,9 @@ class DurableBridgeRepository:
         draining: bool,
     ) -> DurableBridgeSessionSnapshot | None:
         async with sqlite_writer_section(self._session):
-            row = await self._session.get(HttpBridgeSessionRecord, session_id, populate_existing=True)
+            row = await self._session.get(
+                HttpBridgeSessionRecord, session_id, populate_existing=True, with_for_update=True
+            )
             if row is None:
                 return None
             if row.owner_instance_id != instance_id or row.owner_epoch != owner_epoch:
