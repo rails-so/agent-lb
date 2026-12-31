@@ -35,6 +35,7 @@ _EXTERNAL_COMMAND_MODULES = {
     "reauth-auto": "app.reauth_auto_cli",
     "recard": "app.recard_cli",
     "solo": "app.solo_cli",
+    "allowed-clients": "app.allowed_clients_cli",
 }
 
 
@@ -297,6 +298,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         from app.solo_cli import run as run_solo
 
         run_solo(args)
+        return
+    if args.command == "allowed-clients":
+        from app.allowed_clients_cli import run as run_allowed
+
+        run_allowed(args)
         return
     if args.command == "retention":
         from app.retention_cli import run as run_retention
