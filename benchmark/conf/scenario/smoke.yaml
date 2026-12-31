@@ -1,0 +1,3 @@
+name: smoke
+frames: 4
+interval_s: 0.05

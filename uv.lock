@@ -56,6 +56,9 @@ tracing = [
 ]
 
 [package.dev-dependencies]
+benchmark = [
+    { name = "hydra-core" },
+]
 dev = [
     { name = "httpx" },
     { name = "openai" },
@@ -111,6 +114,7 @@ requires-dist = [
 provides-extras = ["metrics", "tracing"]
 
 [package.metadata.requires-dev]
+benchmark = [{ name = "hydra-core", specifier = ">=1.4.0rc3,<1.5" }]
 dev = [
     { name = "httpx", specifier = ">=0.28.1" },
     { name = "openai", specifier = ">=2.16.0" },
@@ -1039,6 +1043,18 @@ wheels = [
 ]
 
 [[package]]
+name = "hydra-core"
+version = "1.4.0rc3"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "omegaconf" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/76/3c/74eef117ed30f7d35b85c7b4027560da6059e6d0c18f3a214301af4c45a3/hydra_core-1.4.0rc3.tar.gz", hash = "sha256:c9cae4b6cd21e86cb9f4095f5d7f276115c1a92448936ca48aad8f02a5feccc1", size = 3375483, upload-time = "2026-10-25T15:25:53.562Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/11/27/6c832963c39a2d09dd83972992bcd32b625eb9d91769753e8bf3a16aae0a/hydra_core-1.4.0rc3-py3-none-any.whl", hash = "sha256:96c4fe930b14d944f63a13161c32adf2d6728391a2038cc70a0c996766c5ea38", size = 198282, upload-time = "2026-10-25T15:25:42.949Z" },
+]
+
+[[package]]
 name = "idna"
 version = "3.15"
 source = { registry = "https://pypi.org/simple" }
@@ -1286,6 +1302,18 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/0c/f7/addf1087b860ac60e6f382240f64fb99f8bfb532bb06f7c542b83c29ca61/multidict-6.7.1-cp314-cp314t-win_amd64.whl", hash = "sha256:497bde6223c212ba11d462853cfa4f0ae6ef97465033e7dc9940cdb3ab5b48e5", size = 53542, upload-time = "2026-01-26T02:46:08.809Z" },
     { url = "https://files.pythonhosted.org/packages/4c/81/4629d0aa32302ef7b2ec65c75a728cc5ff4fa410c50096174c1632e70b3e/multidict-6.7.1-cp314-cp314t-win_arm64.whl", hash = "sha256:2bbd113e0d4af5db41d5ebfe9ccaff89de2120578164f86a5d17d5a576d1e5b2", size = 44719, upload-time = "2026-01-26T02:46:11.146Z" },
     { url = "https://files.pythonhosted.org/packages/81/08/7036c080d7117f28a4af526d794aab6a84463126db031b007717c1a6676e/multidict-6.7.1-py3-none-any.whl", hash = "sha256:55d97cc6dae627efa6a6e548885712d4864b81110ac76fa4e534c03819fa4a56", size = 12319, upload-time = "2026-01-26T02:46:44.004Z" },
+]
+
+[[package]]
+name = "omegaconf"
+version = "2.4.1rc4"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pyyaml" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/99/94/cd5912bd28015441aa1af0130e6589d04be33ea161c67ae21247365110c4/omegaconf-2.4.1rc4.tar.gz", hash = "sha256:798bf50e1db91964b02a51de8b876482727fc8514000a17a53251a5d82bcb1d8", size = 3567118, upload-time = "2026-12-03T13:56:10.724Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a9/8d/f0a7f613c0b81d18bb664c031c307c32c5e9d0eda6b3ba0484fb825bc52c/omegaconf-2.4.1rc4-py3-none-any.whl", hash = "sha256:e9e817970a1a5e0a62300d8a007bfdb3498c612d34fc41e38de519b0471ac1d9", size = 267000, upload-time = "2026-12-03T13:56:07.715Z" },
 ]
 
 [[package]]
