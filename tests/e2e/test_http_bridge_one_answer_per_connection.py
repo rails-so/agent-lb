@@ -20,7 +20,7 @@ _ROUNDS = 4
 _AT_ONCE = 8
 
 
-class _MixingProvider:
+class _StandInProvider:
     def __init__(self) -> None:
         self.running: Counter[int] = Counter()
         self.most_running = 0
@@ -91,8 +91,8 @@ async def _ask(
 
 @pytest.mark.parametrize("session", [None, "one-session"], ids=["same-key", "same-session"])
 @pytest.mark.parametrize("hang_ups", [0, 3], ids=["all-stay", "some-hang-up"])
-async def test_questions_at_once_each_get_their_own_answer(tmp_path: Path, session: str | None, hang_ups: int) -> None:
-    provider = _MixingProvider()
+async def test_parallel_requests_use_separate_connections(tmp_path: Path, session: str | None, hang_ups: int) -> None:
+    provider = _StandInProvider()
     async with _bridge_server(tmp_path, provider) as (client, _, _):
         for _ in range(_ROUNDS):
             codes = _codes(_AT_ONCE)
@@ -106,7 +106,7 @@ async def test_questions_at_once_each_get_their_own_answer(tmp_path: Path, sessi
 
 
 async def test_follow_ups_of_one_answer_wait_for_their_connection(tmp_path: Path) -> None:
-    provider = _MixingProvider()
+    provider = _StandInProvider()
     async with _bridge_server(tmp_path, provider) as (client, _, _):
         first, *codes = _codes(5)
         assert await _ask(client, first, session="followed") == first

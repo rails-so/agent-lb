@@ -1,1 +1,1 @@
-Give each GPT answer its own upstream connection while it runs, so answers to questions asked at the same time cannot mix. Prompt cache key derivation is now off by default.
+Run one GPT answer at a time on each upstream connection. A parallel request opens its own connection, and a follow-up waits for its turn. `AGENT_LB_OPENAI_PROMPT_CACHE_KEY_DERIVATION_ENABLED` is now off by default. Set it to `true` to derive prompt cache keys again.
