@@ -102,7 +102,7 @@ class _WebSocketTerminalMixin:
                 error_param=request_error_param,
             )
             if index == last_index:
-                _facade()._maybe_dump_oversized_response_create_request(
+                _facade()._note_oversized_response_create(
                     request_state,
                     account_id_value=account_id_value,
                     error_code=request_error_code,

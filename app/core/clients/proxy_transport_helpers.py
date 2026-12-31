@@ -209,10 +209,9 @@ def _maybe_log_upstream_request_start(
     headers: Mapping[str, str],
     method: str,
     payload_summary: str,
-    payload_json: str | None = None,
 ) -> None:
     settings = get_settings()
-    if not settings.log_upstream_request_summary and not settings.log_upstream_request_payload:
+    if not settings.log_upstream_request_summary:
         return
 
     request_id = get_request_id()
@@ -230,14 +229,6 @@ def _maybe_log_upstream_request_start(
             account_id,
             header_keys,
             payload_summary,
-        )
-    if settings.log_upstream_request_payload and payload_json is not None:
-        logger.info(
-            "upstream_request_payload request_id=%s kind=%s target=%s payload=%s",
-            request_id,
-            kind,
-            target,
-            payload_json,
         )
 
 
@@ -271,8 +262,8 @@ def _maybe_log_upstream_request_complete(
         level,
         (
             "upstream_request_complete request_id=%s kind=%s method=%s target=%s "
-            "account_id=%s status=%s duration_ms=%s error_code=%s error_message=%s "
-            "failure_phase=%s payload_object=%s failure_detail=%s failure_exception_type=%s "
+            "account_id=%s status=%s duration_ms=%s error_code=%s error_message_chars=%s "
+            "failure_phase=%s payload_object=%s failure_detail_chars=%s failure_exception_type=%s "
             "retryable_same_contract=%s"
         ),
         get_request_id(),
@@ -283,10 +274,10 @@ def _maybe_log_upstream_request_complete(
         status_code,
         int((time.monotonic() - started_at) * 1000),
         error_code,
-        error_message,
+        len(error_message or ""),
         failure_phase,
         payload_object,
-        failure_detail,
+        len(failure_detail or ""),
         failure_exception_type,
         retryable_same_contract,
     )

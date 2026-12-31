@@ -130,9 +130,6 @@ async def codex_control_request(
         headers=upstream_headers,
         method=request_method,
         payload_summary=_summarize_json_payload(payload_summary or {}),
-        payload_json=payload.decode("utf-8", errors="replace")
-        if payload is not None and settings.log_upstream_request_payload
-        else None,
     )
     try:
         if route is not None:

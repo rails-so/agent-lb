@@ -24,9 +24,10 @@ from app.core.config.settings_defaults import (
     _default_upstream_websocket_trust_env,
 )
 from app.core.config.settings_gemini_fields import GeminiSettingsFields
+from app.core.config.settings_openrouter_fields import OpenRouterSettingsFields
 
 
-class SettingsFields(GeminiSettingsFields):
+class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     model_config = SettingsConfigDict(
         env_prefix="AGENT_LB_",
         env_file=ENV_FILES,
@@ -242,10 +243,8 @@ class SettingsFields(GeminiSettingsFields):
     database_migrations_fail_fast: bool = True
     log_proxy_request_shape: bool = False
     log_proxy_request_shape_raw_cache_key: bool = False
-    log_proxy_request_payload: bool = False
     log_proxy_service_tier_trace: bool = False
     log_upstream_request_summary: bool = False
-    log_upstream_request_payload: bool = False
     conversation_archive_enabled: bool = False
     conversation_archive_dir: Path = DEFAULT_CONVERSATION_ARCHIVE_DIR
     conversation_archive_queue_max_bytes: int = Field(default=256 * 1024 * 1024, gt=0)

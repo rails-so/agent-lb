@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pydantic import ValidationError
 
 from app.core.errors import OpenAIErrorEnvelope
+from app.core.known_words import CLIENTS, known_path, known_word, payload_shape
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.types import JsonValue
 from app.core.utils.request_id import get_request_id
@@ -20,20 +21,8 @@ def _validation_details(exc: ValidationError) -> str:
     parts: list[str] = []
     for error in exc.errors()[:_MAX_LOGGED_ERRORS]:
         loc = ".".join(str(part) for part in error.get("loc", ()) if part != "body")
-        parts.append(f"{loc or '-'}:{error.get('type')}:{error.get('msg')}")
+        parts.append(f"{known_path(loc)}:{error.get('type')}")
     return "; ".join(parts)
-
-
-def _payload_shape(payload: Mapping[str, JsonValue] | None) -> str:
-    if payload is None:
-        return "-"
-    keys = ",".join(sorted(str(key) for key in payload))
-    include = payload.get("include")
-    include_text = ",".join(str(entry) for entry in include) if isinstance(include, list) else "-"
-    input_value = payload.get("input")
-    input_kind = type(input_value).__name__
-    input_count = len(input_value) if isinstance(input_value, list) else "-"
-    return f"keys={keys} include={include_text} input={input_kind}/{input_count}"
 
 
 def rejected_payload_error(
@@ -48,13 +37,13 @@ def rejected_payload_error(
         details = _validation_details(exc)
     else:
         error = openai_client_payload_error(exc)
-        details = f"{exc.param or '-'}:client_payload:{exc}"
+        details = f"{known_path(exc.param)}:client_payload"
     logger.warning(
         "responses_payload_rejected request_id=%s surface=%s details=%s %s useragent=%s",
         get_request_id(),
         surface,
         details,
-        _payload_shape(payload),
-        useragent or "-",
+        payload_shape(payload),
+        known_word((useragent or "").split("/", 1)[0], CLIENTS),
     )
     return error

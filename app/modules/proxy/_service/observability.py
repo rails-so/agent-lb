@@ -90,32 +90,6 @@ def _maybe_log_proxy_request_shape(
     )
 
 
-def _maybe_log_proxy_request_payload(
-    kind: str,
-    payload: ResponsesRequest | ResponsesCompactRequest,
-    headers: Mapping[str, str],
-) -> None:
-    settings = _service_get_settings()
-    if not settings.log_proxy_request_payload:
-        return
-
-    request_id = get_request_id()
-    payload_dict = payload.model_dump(mode="json", exclude_none=True)
-    extra = payload.model_extra or {}
-    if extra:
-        payload_dict = {**payload_dict, "_extra": extra}
-    header_keys = _interesting_header_keys(headers)
-    payload_json = json.dumps(payload_dict, ensure_ascii=True, separators=(",", ":"))
-
-    logger.warning(
-        "proxy_request_payload request_id=%s kind=%s payload=%s headers=%s",
-        request_id,
-        kind,
-        payload_json,
-        header_keys,
-    )
-
-
 def _maybe_log_proxy_service_tier_trace(
     kind: str,
     *,

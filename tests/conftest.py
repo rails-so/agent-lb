@@ -17,6 +17,7 @@ TEST_DB_PATH = TEST_DB_DIR / "agent-lb.db"
 os.environ["AGENT_LB_DATABASE_URL"] = os.environ.get(
     "AGENT_LB_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 )
+os.environ["AGENT_LB_DATA_DIR"] = str(TEST_DB_DIR / "data")
 os.environ["AGENT_LB_UPSTREAM_BASE_URL"] = "https://example.invalid/backend-api"
 os.environ["AGENT_LB_USAGE_REFRESH_ENABLED"] = "false"
 os.environ["AGENT_LB_MODEL_REGISTRY_ENABLED"] = "false"
@@ -28,6 +29,8 @@ os.environ["AGENT_LB_STALE_AUTH_ALERT_ENABLED"] = "false"
 os.environ["AGENT_LB_STALE_AUTH_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "stale-auth-alert-state.json")
 os.environ["AGENT_LB_QUOTA_WARNING_ALERT_ENABLED"] = "false"
 os.environ["AGENT_LB_QUOTA_WARNING_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "quota-warning-alert-state.json")
+os.environ["AGENT_LB_OPENROUTER_BALANCE_ALERT_ENABLED"] = "false"
+os.environ["AGENT_LB_OPENROUTER_BALANCE_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "openrouter-balance-alert-state.json")
 
 _PIN = subprocess.run(
     ["git", "-C", str(Path(__file__).resolve().parents[1]), "merge-base", "HEAD", "origin/main"],

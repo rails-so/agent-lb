@@ -1,15 +1,24 @@
 from __future__ import annotations
 
 import atexit
+import contextlib
 import copy
+import errno
 import json
 import logging
 import logging.config
 import logging.handlers
+import os
 import re
+import socket
+import ssl
+import sys
+import threading
 import time
+import traceback
 from collections.abc import Callable
 from datetime import UTC, datetime
+from types import TracebackType
 from typing import cast
 
 from fastapi import Request
@@ -67,26 +76,113 @@ def _utc_converter(seconds: float | None) -> time.struct_time:
     return time.gmtime(seconds)
 
 
+type ExcInfo = tuple[type[BaseException] | None, BaseException | None, TracebackType | None]
+
+
+_DNS_CODES = {value: name for name, value in vars(socket).items() if name.startswith("EAI_")}
+_FIXED_CODE = re.compile(r"[A-Z0-9_]{1,60}")
+_MAX_CHAIN = 12
+_MAX_FRAMES = 40
+
+
+def _fixed_code(value: object) -> str:
+    return f": {value}" if isinstance(value, str) and _FIXED_CODE.fullmatch(value) else ""
+
+
+def _exception_line(exc: BaseException) -> str:
+    name = f"{type(exc).__module__}.{type(exc).__qualname__}".removeprefix("builtins.")
+    if isinstance(exc, ssl.SSLError):
+        return name + _fixed_code(exc.reason)
+    if isinstance(exc, socket.gaierror):
+        return name + _fixed_code(_DNS_CODES.get(exc.errno))
+    if isinstance(exc, OSError) and type(exc.errno) is int and exc.errno in errno.errorcode:
+        return f"{name}: [Errno {exc.errno}] {os.strerror(exc.errno)}"
+    original = getattr(exc, "orig", None)
+    if isinstance(original, BaseException):
+        codes = (getattr(original, key, None) for key in ("sqlstate", "pgcode", "sqlite_errorname"))
+        return f"{name}: {type(original).__qualname__}" + next(filter(None, map(_fixed_code, codes)), "")
+    return name
+
+
+def _exception_chain(exc: BaseException, seen: set[int]) -> list[str]:
+    seen.add(id(exc))
+    lines: list[str] = []
+    earlier = exc.__cause__ if exc.__cause__ is not None or exc.__suppress_context__ else exc.__context__
+    if earlier is not None and id(earlier) not in seen:
+        lines = [*_exception_chain(earlier, seen), "", "Then:", ""] if len(seen) < _MAX_CHAIN else ["(more before)", ""]
+    frames = traceback.format_tb(exc.__traceback__, limit=-_MAX_FRAMES)
+    lines += ["Traceback (most recent call last):", *(line.rstrip() for line in frames), _exception_line(exc)]
+    if isinstance(exc, BaseExceptionGroup):
+        for inner in exc.exceptions:
+            if id(inner) not in seen and len(seen) < _MAX_CHAIN:
+                lines += ["", "Inside the group:", "", *_exception_chain(inner, seen)]
+    return lines
+
+
+def exception_without_words(exc_info: ExcInfo) -> str:
+    try:
+        exc = exc_info[1]
+        return "\n".join(_exception_chain(exc, set())) if exc is not None else "No exception"
+    except Exception:
+        return getattr(exc_info[0], "__qualname__", "Exception")
+
+
+def _log_thread_crash(args: threading.ExceptHookArgs) -> None:
+    if args.exc_type is not SystemExit:
+        crash = (args.exc_type, args.exc_value, args.exc_traceback)
+        logging.getLogger("app.crash").error("A background thread crashed", exc_info=cast(ExcInfo, crash))
+
+
+def _write_unraisable(args: sys.UnraisableHookArgs) -> None:
+    crash = cast(ExcInfo, (args.exc_type, args.exc_value, args.exc_traceback))
+    with contextlib.suppress(Exception):
+        os.write(2, f"An error could not be raised\n{exception_without_words(crash)}\n".encode())
+
+
+def install_crash_hooks() -> None:
+    logging.raiseExceptions = False
+    threading.excepthook = _log_thread_crash
+    sys.unraisablehook = _write_unraisable
+
+
+class WordlessExceptionFormatter(logging.Formatter):
+    def formatException(self, ei: ExcInfo) -> str:
+        return exception_without_words(ei)
+
+
 class UtcDefaultFormatter(DefaultFormatter):
     converter: Callable[[float | None], time.struct_time] = staticmethod(_utc_converter)
+
+    def formatException(self, ei: ExcInfo) -> str:
+        return exception_without_words(ei)
 
 
 class UtcAccessFormatter(AccessFormatter):
     converter: Callable[[float | None], time.struct_time] = staticmethod(_utc_converter)
 
 
-class ArgsPreservingQueueHandler(logging.handlers.QueueHandler):
+class WordlessQueueHandler(logging.handlers.QueueHandler):
+    def handleError(self, record: logging.LogRecord) -> None:
+        with contextlib.suppress(Exception):
+            sys.stderr.write(f"A log line could not be written: {record.name}:{record.lineno}\n")
+
+    def prepare(self, record: logging.LogRecord) -> logging.LogRecord:
+        if record.exc_info:
+            record = copy.copy(record)
+            record.exc_text = None
+        return super().prepare(record)
+
+
+class ArgsPreservingQueueHandler(WordlessQueueHandler):
     def prepare(self, record: logging.LogRecord) -> logging.LogRecord:
         record = copy.copy(record)
-        if record.exc_info and not record.exc_text:
-            formatter = self.formatter or logging.Formatter()
-            record.exc_text = formatter.formatException(record.exc_info)
+        record.exc_text = exception_without_words(record.exc_info) if record.exc_info else None
         record.exc_info = None
         record.stack_info = None
         return record
 
 
-class JsonFormatter(logging.Formatter):
+class JsonFormatter(WordlessExceptionFormatter):
     def __init__(self) -> None:
         super().__init__()
 
@@ -172,6 +268,8 @@ def build_log_config() -> LogConfig:
 
     config = copy.deepcopy(LOGGING_CONFIG)
     formatters = config.setdefault("formatters", {})
+    config["filters"] = {"known_words": {"()": "app.core.known_words.KnownWordsFilter"}}
+    formatters["queued"] = {"()": "app.core.runtime_logging.WordlessExceptionFormatter"}
     handlers = config.setdefault("handlers", {})
     settings = get_settings()
 
@@ -225,10 +323,13 @@ def _queue_stream_handlers(handlers: dict[str, object]) -> None:
         handler_class = (
             "app.core.runtime_logging.ArgsPreservingQueueHandler"
             if name == "access"
-            else "logging.handlers.QueueHandler"
+            else "app.core.runtime_logging.WordlessQueueHandler"
         )
         handlers[name] = {
             "class": handler_class,
+            "queue": "queue.SimpleQueue",
+            "formatter": "queued",
+            "filters": ["known_words"],
             "handlers": [stream_name],
             "respect_handler_level": True,
         }
@@ -262,6 +363,13 @@ def configure_runtime_logging() -> LogConfig:
     config = build_log_config()
     logging.config.dictConfig(cast(dict[str, object], config))
     start_log_listeners()
+    install_crash_hooks()
+    return config
+
+
+def model_door_log_config() -> dict[str, object]:
+    config = copy.deepcopy(LOGGING_CONFIG)
+    config["formatters"]["default"]["()"] = "app.core.runtime_logging.UtcDefaultFormatter"
     return config
 
 

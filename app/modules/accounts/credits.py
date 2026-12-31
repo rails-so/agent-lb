@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import contextlib
 import logging
 from dataclasses import dataclass
 
 import aiohttp
 
+from app.core.config.settings import get_settings
 from app.core.providers import openrouter as openrouter_provider
 from app.db.models import UsageHistory
 
@@ -62,14 +64,21 @@ def window_from_parts(
     return CreditsWindow(balance=float(balance), cap=cap, spent=spent)
 
 
-async def fetch_openrouter_credits(api_key: str) -> CreditsWindow | None:
-    timeout = aiohttp.ClientTimeout(total=10)
+async def fetch_openrouter_credits(
+    api_key: str,
+    *,
+    session: aiohttp.ClientSession | None = None,
+) -> CreditsWindow | None:
+    url = get_settings().openrouter_credits_url
+    headers = {"Authorization": f"Bearer {api_key}"}
+    opened = (
+        contextlib.nullcontext(session)
+        if session is not None
+        else aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10))
+    )
     try:
-        async with aiohttp.ClientSession(timeout=timeout) as session:
-            async with session.get(
-                OPENROUTER_CREDITS_URL,
-                headers={"Authorization": f"Bearer {api_key}"},
-            ) as response:
+        async with opened as client:
+            async with client.get(url, headers=headers) as response:
                 if response.status != 200:
                     logger.warning("openrouter_credits_fetch_failed status=%s", response.status)
                     return None
