@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import Any
 
 IMAGE_CHARS = 6400
 MAX_BODY_BYTES = 4 * 1024 * 1024
@@ -45,11 +46,8 @@ def chars(value) -> int:
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
 
 
-def measure(path: str, body: bytes) -> PartsMeasure | None:
-    if len(body) > MAX_BODY_BYTES:
-        return None
+def measure(path: str, data: Any) -> PartsMeasure | None:
     try:
-        data = json.loads(body)
         if not isinstance(data, dict):
             return None
         tools = data.get("tools", [])
