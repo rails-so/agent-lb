@@ -5,6 +5,7 @@ from ipaddress import ip_network
 from typing import Any
 from urllib.parse import urlparse
 
+from app.core.allowed_clients import allowed_clients_file
 from app.core.metrics.prometheus import PROMETHEUS_AVAILABLE
 
 diagnostics_logger = logging.getLogger("app.main")
@@ -15,7 +16,8 @@ def log_runtime_diagnostic_fingerprint(settings, *, bridge_durable_schema_ready:
     diagnostics_logger.info(
         (
             "agent_lb_runtime_fingerprint database_backend=%s data_dir=%s dashboard_auth_mode=%s "
-            "trusted_proxy_cidrs=%s proxy_unauthenticated_cidrs=%s proxy_tailnet_allowed=%s "
+            "trusted_proxy_cidrs=%s proxy_unauthenticated_cidrs=%s "
+            "proxy_unauthenticated_file_cidrs=%s proxy_tailnet_allowed=%s "
             "metrics_enabled=%s metrics_available=%s metrics_bind=%s:%s "
             "response_create_cap=%s stream_cap=%s bridge_enabled=%s bridge_schema_status=%s"
         ),
@@ -24,6 +26,7 @@ def log_runtime_diagnostic_fingerprint(settings, *, bridge_durable_schema_ready:
         fingerprint["dashboard_auth_mode"],
         fingerprint["firewall_trusted_proxy_cidrs_count"],
         fingerprint["proxy_unauthenticated_client_cidrs_count"],
+        fingerprint["proxy_unauthenticated_client_cidrs_file_count"],
         fingerprint["proxy_unauthenticated_tailnet_allowed"],
         fingerprint["metrics_enabled"],
         fingerprint["metrics_available"],
@@ -38,6 +41,8 @@ def log_runtime_diagnostic_fingerprint(settings, *, bridge_durable_schema_ready:
 
 
 def _runtime_diagnostic_fingerprint(settings, *, bridge_durable_schema_ready: bool | None) -> dict[str, Any]:
+    extra = allowed_clients_file(settings.proxy_unauthenticated_client_cidrs_file)
+    file_cidrs = [str(network) for network in extra.networks] if extra else []
     return {
         "event": "agent_lb_runtime_fingerprint",
         "database_backend": _database_backend(settings.database_url),
@@ -46,7 +51,10 @@ def _runtime_diagnostic_fingerprint(settings, *, bridge_durable_schema_ready: bo
         "firewall_trust_proxy_headers": settings.firewall_trust_proxy_headers,
         "firewall_trusted_proxy_cidrs_count": len(settings.firewall_trusted_proxy_cidrs),
         "proxy_unauthenticated_client_cidrs_count": len(settings.proxy_unauthenticated_client_cidrs),
-        "proxy_unauthenticated_tailnet_allowed": _cidrs_include_tailnet(settings.proxy_unauthenticated_client_cidrs),
+        "proxy_unauthenticated_client_cidrs_file_count": len(file_cidrs),
+        "proxy_unauthenticated_tailnet_allowed": _cidrs_include_tailnet(
+            [*settings.proxy_unauthenticated_client_cidrs, *file_cidrs]
+        ),
         "metrics_enabled": settings.metrics_enabled,
         "metrics_available": PROMETHEUS_AVAILABLE,
         "metrics_host": settings.metrics_host,

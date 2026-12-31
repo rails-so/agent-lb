@@ -265,6 +265,7 @@ class SettingsFields(GeminiSettingsFields):
     model_registry_client_version: str = "0.101.0"
     model_context_window_overrides: Annotated[dict[str, int], NoDecode] = Field(default_factory=dict)
     proxy_unauthenticated_client_cidrs: Annotated[list[str], NoDecode] = Field(default_factory=list)
+    proxy_unauthenticated_client_cidrs_file: Path | None = None
     proxy_unauthenticated_exclude_personal: bool = False
     proxy_unauthenticated_default_traffic_class: Literal["foreground", "opportunistic"] = "foreground"
     proxy_unauthenticated_headroom_floor_percent: float = Field(default=30.0, ge=0.0, le=95.0)
