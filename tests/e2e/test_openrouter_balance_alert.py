@@ -195,6 +195,7 @@ def test_two_consecutive_failures_warn_without_changing_account_status(harness: 
         with harness.db() as conn:
             assert conn.execute("SELECT status FROM accounts WHERE id = ?", (account_id,)).fetchone() == ("active",)
 
+        harness.credits.set_balance(key, cap=float("nan"), spent=25.0)
         harness.credits.gate.set()
         wait_for(lambda: len(harness.t3.delivered()) == 1, timeout=8.0, message="two consecutive failures did not warn")
         assert harness.t3.delivered()[0]["target"] == "ops-thread"

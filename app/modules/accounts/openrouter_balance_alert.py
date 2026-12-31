@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -155,6 +156,12 @@ class OpenRouterBalanceAlertScheduler:
                     readings.append((account, None))
                     continue
                 credits = await fetch_openrouter_credits(api_key, session=http_session)
+                if credits is not None and not math.isfinite(credits.balance):
+                    logger.warning(
+                        "openrouter_balance_not_a_number account=%s",
+                        account_display_label(account.alias),
+                    )
+                    credits = None
                 readings.append((account, credits))
 
         since = to_utc_naive(now_utc - timedelta(hours=_PACE_HISTORY_HOURS))
