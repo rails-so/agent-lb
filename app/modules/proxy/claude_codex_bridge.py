@@ -8,6 +8,8 @@ import uuid
 from collections.abc import AsyncIterator, Mapping
 from typing import cast
 
+from anyio import CancelScope
+
 from app.core.anthropic.entrypoint_label import BILLING_HEADER_PREFIX
 from app.core.anthropic.models import AnthropicMessageRequest
 from app.core.openai.requests import ResponsesRequest
@@ -260,32 +262,40 @@ async def split_startup_error(
     buffered: list[JsonObject] = []
     pending: asyncio.Future[JsonObject] | None = None
     exhausted = False
-    while True:
-        if pending is None:
-            pending = asyncio.ensure_future(iterator.__anext__())
-        done, _ = await asyncio.wait({pending}, timeout=max(0.0, deadline - loop.time()))
-        if not done:
-            if buffered:
+    try:
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(iterator.__anext__())
+            done, _ = await asyncio.wait({pending}, timeout=max(0.0, deadline - loop.time()))
+            if not done:
+                if buffered:
+                    break
+                pending.cancel()
+                await asyncio.wait({pending})
+                await _aclose(events)
+                return _startup_timeout_error(first_frame_timeout_seconds), _empty_events()
+            try:
+                event = pending.result()
+            except StopAsyncIteration:
+                pending = None
+                exhausted = True
                 break
-            pending.cancel()
-            await asyncio.wait({pending})
-            await _aclose(events)
-            return _startup_timeout_error(first_frame_timeout_seconds), _empty_events()
-        try:
-            event = pending.result()
-        except StopAsyncIteration:
             pending = None
-            exhausted = True
-            break
-        pending = None
-        if event.get("type") == "error":
+            if event.get("type") == "error":
+                await _aclose(events)
+                return event, _empty_events()
+            if not buffered:
+                deadline = loop.time() + content_grace_seconds
+            buffered.append(event)
+            if event.get("type") in _CONTENT_FRAME_TYPES:
+                break
+    except asyncio.CancelledError:
+        with CancelScope(shield=True):
+            if pending is not None:
+                pending.cancel()
+                await asyncio.wait({pending})
             await _aclose(events)
-            return event, _empty_events()
-        if not buffered:
-            deadline = loop.time() + content_grace_seconds
-        buffered.append(event)
-        if event.get("type") in _CONTENT_FRAME_TYPES:
-            break
+        raise
 
     async def replay() -> AsyncIterator[JsonObject]:
         try:

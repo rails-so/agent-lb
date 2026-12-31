@@ -121,6 +121,10 @@ async def probe_chat_stream_startup_error(
             )
         except TimeoutError:
             return prepend_items(buffered, prepend_first_task(first_task, stream)), None
+        except asyncio.CancelledError:
+            with anyio.CancelScope(shield=True):
+                await _cancel_first_stream_item(first_task)
+            raise
         except StopAsyncIteration:
             return prepend_items(buffered, prepend_first(None, stream)), None
         except ProxyResponseError as exc:
