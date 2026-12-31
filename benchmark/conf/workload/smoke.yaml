@@ -1,0 +1,7 @@
+defaults:
+  - /schema/workload/smoke@_here_
+
+concurrency: 3
+input_mib: 0.03125
+bursts: 1
+idle_s: 1
