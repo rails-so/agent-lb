@@ -8,10 +8,7 @@
 			wrap json
 			fields {
 				request>uri regexp [?].* ""
-				request>headers>Cookie delete
-				request>headers>Referer regexp [?].* ""
-				request>headers>X-Api-Key delete
-				request>headers>X-Goog-Api-Key delete
+				request>headers delete
 				resp_headers>Location regexp [?].* ""
 			}
 		}

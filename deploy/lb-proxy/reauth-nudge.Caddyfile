@@ -1,6 +1,16 @@
 {
 	admin off
 	persist_config off
+	log {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp [?].* ""
+				request>headers delete
+				resp_headers>Location regexp [?].* ""
+			}
+		}
+	}
 }
 
 http://:2464 {
