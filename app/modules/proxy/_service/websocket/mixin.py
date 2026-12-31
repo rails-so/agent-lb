@@ -367,6 +367,9 @@ class _WebSocketMixin(
                                     )
                                 continue
 
+                if request_state is not None:
+                    message = payload = None
+
                 if upstream_reader is not None and upstream_reader.done():
                     try:
                         await upstream_reader
@@ -446,9 +449,6 @@ class _WebSocketMixin(
                             error_param=error_param,
                             downstream_activity=downstream_activity,
                         )
-                        request_state = None
-                        text_data = None
-                        payload = None
                         continue
 
                 if request_state is not None and await _websocket_full_resend_conflicts_with_visible_pending(
@@ -472,9 +472,6 @@ class _WebSocketMixin(
                         error_type="server_error",
                         downstream_activity=downstream_activity,
                     )
-                    request_state = None
-                    text_data = None
-                    payload = None
                     continue
 
                 if request_state is not None and not request_state_registered:
@@ -538,7 +535,7 @@ class _WebSocketMixin(
                         raise
 
                 if upstream is None:
-                    if text_data is not None and payload is None:
+                    if request_state is None and text_data is not None and payload is None:
                         async with client_send_lock:
                             await websocket.send_text(
                                 _serialize_websocket_error_event(
@@ -616,11 +613,8 @@ class _WebSocketMixin(
 
                 try:
                     if (
-                        text_data is not None
-                        and request_state is not None
-                        and payload is not None
+                        request_state is not None
                         and account is not None
-                        and _is_websocket_response_create(payload)
                         and request_state.account_response_create_lease is None
                     ):
                         request_state.account_response_create_lease = (
