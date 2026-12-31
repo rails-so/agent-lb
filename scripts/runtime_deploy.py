@@ -113,8 +113,10 @@ def deploy(
             state.update(deployed=want, deployed_at=utc())
             return False
         if trouble:
-            if attempt.context and check():
+            if runtime_schema.database_revision(saved / "runtime", paths.runtime, attempt.context):
                 entry["count"] = MAX_ATTEMPTS
+            elif check():
+                trouble += "; the old code could not run to check the database"
             return failed(paths, state, attempt, trouble, touched=True)
     runtime_release.write(paths, want, runtime_release.HEALTHY)
     if units and tail[0]:

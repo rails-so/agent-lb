@@ -25,13 +25,13 @@ def service_context(unit: str) -> tuple[dict[str, str], str] | None:
         return None
 
 
-def database_revision(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> str:
+def ask_old_code(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None, question: str) -> str | None:
     if context is None:
-        return ""
+        return None
     env, cwd = context
     try:
         done = subprocess.run(
-            [str(runtime / ".venv/bin/python"), "-P", "-m", "app.db.migrate", "current"],
+            [str(runtime / ".venv/bin/python"), "-P", "-m", "app.db.migrate", question],
             env={**env, "PYTHONPATH": str(old)},
             cwd=cwd,
             capture_output=True,
@@ -39,9 +39,19 @@ def database_revision(old: Path, runtime: Path, context: tuple[dict[str, str], s
             timeout=20,
         )
     except (OSError, subprocess.TimeoutExpired):
-        return ""
-    found = done.stdout.split()
-    return found[0] if done.returncode == 0 and len(found) == 1 else ""
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def database_revision(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> str:
+    found = (ask_old_code(old, runtime, context, "current") or "").split()
+    return found[0] if len(found) == 1 else ""
+
+
+def database_away(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> bool:
+    if database_revision(old, runtime, context):
+        return False
+    return ask_old_code(old, runtime, context, "--help") is not None
 
 
 def moved_past(old: Path, runtime: Path, context: tuple[dict[str, str], str] | None) -> bool:

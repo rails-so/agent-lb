@@ -37,9 +37,9 @@ def read(paths: Paths) -> dict:
         return {}
 
 
-def write(paths: Paths, rev: str, status: str, note: str = "") -> None:
+def write(paths: Paths, rev: str, status: str, note: str = "", at: str | None = None) -> None:
     temp = record_file(paths).with_suffix(".tmp")
-    temp.write_text(json.dumps({"rev": rev, "status": status, "at": utc(), "note": note}) + "\n")
+    temp.write_text(json.dumps({"rev": rev, "status": status, "at": utc() if at is None else at, "note": note}) + "\n")
     os.replace(temp, record_file(paths))
 
 
@@ -85,7 +85,7 @@ def watch(units: list[str], port: int, *, was_ready: bool, seconds: float, datab
 
 
 def database_check(paths: Paths, old: Path, context: tuple[dict[str, str], str] | None) -> Callable[[], bool]:
-    return lambda: context is None or bool(runtime_schema.database_revision(old, paths.runtime, context))
+    return lambda: not runtime_schema.database_away(old, paths.runtime, context)
 
 
 def rest(state: dict, now: float) -> str:
@@ -116,12 +116,15 @@ def installed(state: dict) -> None:
 
 def settle(paths: Paths, state: dict, want: str, units: list[str], port: int) -> None:
     record = read(paths)
-    if record.get("rev") != want or not units:
+    status = record.get("status")
+    if not units or (status == HEALTHY and record.get("rev") != want):
         write(paths, want, HEALTHY, "no restart needed")
         return
-    if record.get("status") != INSTALLING:
+    if record.get("rev") == want and status in {HEALTHY, FAILED, STOPPED}:
         return
-    began = epoch(record.get("at")) or 0.0
+    at = str(record.get("at")) if status == INSTALLING else ""
+    write(paths, want, INSTALLING, "being watched", at)
+    began = epoch(at) or 0.0
     old = [unit for unit in units if systemd_handoff.started_at(unit) < began]
     trouble = f"{', '.join(old)} still runs the old version" if old else ""
     if not trouble:
@@ -134,10 +137,10 @@ def settle(paths: Paths, state: dict, want: str, units: list[str], port: int) ->
         alert_database(paths, state, want)
         return
     if not trouble:
-        write(paths, want, HEALTHY, "confirmed after an interrupted update")
+        write(paths, want, HEALTHY, "confirmed by a watch")
         return
     write(paths, want, STOPPED, trouble)
-    alert(paths, state, f"interrupted:{want}", f"update to origin/main {want[:12]} was interrupted: {trouble}")
+    alert(paths, state, f"unconfirmed:{want}", f"origin/main {want[:12]} is installed but not healthy: {trouble}")
 
 
 def alert_database(paths: Paths, state: dict, want: str) -> None:

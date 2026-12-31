@@ -40,13 +40,15 @@ The others install a revision only once the first server reports it as `healthy`
 
 After the switch the follower watches the service for `AGENT_LB_FOLLOW_WATCH_S` seconds, 60 by default. 0 turns the watch off. It puts the old version back when a unit stops or restarts by itself, when `/health` fails for 15 seconds, or when `/health/ready` fails for 30 seconds although it worked before the update. If answers are still running, the old version starts once they finish. A pause that begins in the meantime doesn't stop that: the follower finishes the way back and then stays paused.
 
-Time in which the old code can't read the database either doesn't count against the new version. After ten watch times without the database the follower alerts, leaves the new version running and keeps checking. Until it is healthy, the other servers wait.
+Time in which the old code can't read the database either doesn't count against the new version. After ten watch times without the database the follower alerts, leaves the new version running and keeps checking. Until it is healthy, the other servers wait. If the old code can't run at all, that says nothing about the database: the follower goes back as usual, says so in the alert and may try the version again later.
 
 A revision that was put back isn't tried again without `--force`. If the database couldn't be read at that moment, it may be tried again later. Later revisions wait too, because they usually carry the same fault: 30 minutes after the first time, then twice as long each time, up to four hours. The follower alerts when that holds a revision. Use `--force` to install a fix sooner. A successful install ends the wait.
 
 With a standby, a new version that never becomes healthy there leaves the running service alone.
 
 An older version refuses to start on a newer database revision. If the new version brings a migration, the follower reads the database revision before it goes back, and again right before the old version starts. If the database moved, or its revision can't be read, the follower leaves the new version in place, reports `stopped` and alerts. Release a fixed version, or restore the database by hand and then remove `follow-release.json`.
+
+Without a `follow-release.json`, or after a version that wasn't healthy, the follower watches the installed version before it reports `healthy`. Removing the file therefore never lets an unchecked version through to the other servers.
 
 Alerts go to the log, and to `AGENT_LB_FOLLOW_ALERT_TO` when it is set.
 

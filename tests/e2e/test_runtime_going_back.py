@@ -123,6 +123,34 @@ def test_a_moved_database_stops_the_way_back(host: Host) -> None:
     assert host.record()["status"] == "healthy"
 
 
+def test_a_stopped_version_is_never_called_healthy_unchecked(host: Host) -> None:
+    host.install("good", migration="one", needs=["one"])
+    record = host.root / "follow-release.json"
+    record.unlink()
+    host.follow("tick")
+    assert host.record() == {**host.record(), "status": "healthy", "note": "confirmed by a watch"}
+    host.release("bad", migration="two", migrates_to="two", dies_after=2)
+    host.follow("tick")
+    assert host.record()["status"] == "stopped"
+    record.unlink()
+    host.follow("tick")
+    assert host.record()["status"] == "stopped"
+    (host.src / "README.md").write_text("docs")
+    rev = host.release("bad", migrates_to="two", dies_after=2)
+    host.follow("tick")
+    assert (host.record()["rev"], host.record()["status"]) == (rev, "stopped")
+
+
+def test_a_probe_that_cannot_run_is_not_a_missing_database(host: Host) -> None:
+    host.install("good")
+    (host.base / "probe-broken").touch()
+    bad = host.release("bad", ready=False)
+    assert host.follow("tick").returncode == 1
+    assert (host.running(), host.record()["status"]) == ("good", "failed")
+    assert "could not run to check the database" in host.log()
+    assert host.state()["attempts"][bad]["count"] == 1
+
+
 def test_an_unused_migration_does_not_stop_the_way_back(host: Host) -> None:
     host.install("good", migration="one", needs=["one"])
     host.release("bad", migration="two", dies_after=2)

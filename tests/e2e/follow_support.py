@@ -112,7 +112,9 @@ class Host:
         (self.runtime / ".venv/bin/agent-lb").touch()
         current = self.runtime / ".venv/bin/python"
         current.write_text(
-            f'#!/bin/sh\ntest "$MARK" = service && test "$*" = "-P -m app.db.migrate current" '
+            f'#!/bin/sh\ntest "$MARK" = service && test ! -e {base}/probe-broken || exit 1\n'
+            f'test "$*" = "-P -m app.db.migrate --help" && exit 0\n'
+            f'test "$*" = "-P -m app.db.migrate current" '
             f"&& test ! -e {base}/database-away && cat {base}/database\n"
         )
         current.chmod(0o755)
