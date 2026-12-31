@@ -175,9 +175,6 @@ class _CompactCommandTransport:
             headers=upstream_headers,
             method="POST",
             payload_summary=_summarize_json_payload(payload_dict),
-            payload_json=json.dumps(payload_dict, ensure_ascii=True, separators=(",", ":"))
-            if settings.log_upstream_request_payload
-            else None,
         )
         archive_json(
             direction="codex_to_server",

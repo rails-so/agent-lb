@@ -34,6 +34,7 @@ from app.db.request_models import RequestKind, RequestLog
 from app.db.session import sqlite_writer_section
 from app.modules.request_logs.aggregates import RequestLogAggregates
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
+from app.modules.request_logs.error_text import kept_error_text
 from app.modules.request_logs.http_status import http_status_counts_since
 from app.modules.request_logs.pending import wait_for_request_log
 from app.modules.request_logs.queries import RequestLogQueries
@@ -231,9 +232,13 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
                 "latency_first_token_ms": latency_first_token_ms,
                 "status": status,
                 "error_code": error_code,
-                "error_message": error_message,
+                "error_message": kept_error_text(
+                    error_message, error_code=error_code, status_code=upstream_status_code
+                ),
                 "failure_phase": failure_phase,
-                "failure_detail": failure_detail,
+                "failure_detail": kept_error_text(
+                    failure_detail, error_code=error_code, status_code=upstream_status_code
+                ),
                 "failure_exception_type": failure_exception_type,
                 "upstream_status_code": upstream_status_code,
                 "upstream_error_code": upstream_error_code,

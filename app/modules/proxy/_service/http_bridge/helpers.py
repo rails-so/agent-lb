@@ -64,9 +64,6 @@ from app.modules.proxy._service.observability import (
     _hash_identifier as _hash_identifier,
 )
 from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
-)
-from app.modules.proxy._service.observability import (
     _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
 )
 from app.modules.proxy._service.observability import (

@@ -73,7 +73,6 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _header_value_case_insensitive,
     _http_bridge_startup_keepalive_grace_seconds,
     _is_previous_response_not_found_error,
-    _maybe_log_proxy_request_payload,
     _maybe_log_proxy_request_shape,
     _normalize_service_tier_value,
     _normalize_session_id,
@@ -159,8 +158,6 @@ class _HTTPBridgeStreamingMixin:
         retry_protocol_only_failures: bool = False,
         client_session_id: str | None = None,
     ) -> AsyncIterator[str]:
-        _maybe_log_proxy_request_payload("stream_http", payload, headers)
-
         proxy_api_authorization = select_member_key_authorization(
             _header_value_case_insensitive(headers, "authorization"),
             _header_value_case_insensitive(headers, "x-api-key"),

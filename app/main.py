@@ -149,6 +149,8 @@ async def lifespan(app: FastAPI):
         reset_credit_auto_redeem_scheduler = build_reset_credit_auto_redeem_scheduler()
         if settings.federation_token and not settings.federation_transfer_inbound_sha256:
             logger.warning("Federation transfer routes are disabled until a transfer token is set")
+        if settings.conversation_archive_enabled:
+            logger.warning("Conversation archive is on: whole requests and answers are written to disk")
         federation_mirror_scheduler = build_federation_mirror_scheduler()
         app.state.federation_mirror_scheduler = federation_mirror_scheduler
         federation_push_scheduler = build_federation_push_scheduler()

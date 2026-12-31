@@ -17,6 +17,7 @@ TEST_DB_PATH = TEST_DB_DIR / "agent-lb.db"
 os.environ["AGENT_LB_DATABASE_URL"] = os.environ.get(
     "AGENT_LB_TEST_DATABASE_URL", f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 )
+os.environ["AGENT_LB_DATA_DIR"] = str(TEST_DB_DIR / "data")
 os.environ["AGENT_LB_UPSTREAM_BASE_URL"] = "https://example.invalid/backend-api"
 os.environ["AGENT_LB_USAGE_REFRESH_ENABLED"] = "false"
 os.environ["AGENT_LB_MODEL_REGISTRY_ENABLED"] = "false"

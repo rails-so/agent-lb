@@ -887,9 +887,8 @@ class _HTTPBridgeRequestSubmitMixin:
             )
             if isinstance(exc, ProxyResponseError):
                 logger.info(
-                    "HTTP bridge pre-created retry failed with terminal proxy error code=%s message=%s",
+                    "HTTP bridge pre-created retry failed with terminal proxy error code=%s",
                     request_state.error_code_override,
-                    request_state.error_message_override,
                 )
             else:
                 logger.warning("HTTP bridge pre-created retry failed", exc_info=True)
@@ -954,9 +953,8 @@ class _HTTPBridgeRequestSubmitMixin:
             )
             if isinstance(exc, ProxyResponseError):
                 logger.info(
-                    "HTTP bridge pre-created auth retry failed with terminal proxy error code=%s message=%s",
+                    "HTTP bridge pre-created auth retry failed with terminal proxy error code=%s",
                     request_state.error_code_override,
-                    request_state.error_message_override,
                 )
             else:
                 logger.warning("HTTP bridge pre-created auth retry failed", exc_info=True)

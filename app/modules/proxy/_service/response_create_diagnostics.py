@@ -5,6 +5,7 @@ import sys
 from hashlib import sha256
 from typing import Any, TypeVar, cast
 
+from app.core.runtime_logging import redact_log_value
 from app.modules.proxy._service.support import (
     _WebSocketRequestState,
 )
@@ -57,7 +58,7 @@ def _note_response_create(
         request_state.response_id,
         account_id_value,
         request_state.transport,
-        request_state.model,
+        redact_log_value(request_state.model),
         error_code,
         request_state.replay_count,
         len(request_bytes),

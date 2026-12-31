@@ -15,6 +15,7 @@ from app.db.request_models import RequestLog
 from app.modules.federation.schemas import FederationRequestLogRow, FederationUsageDayRollup
 from app.modules.proxy.last_resort import holding_providers
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
+from app.modules.request_logs.error_text import kept_error_text
 from app.modules.usage.repository import UsageRepository
 
 
@@ -221,9 +222,13 @@ class FederationUsageRepository:
                     latency_first_token_ms=row.latency_first_token_ms,
                     status=row.status,
                     error_code=row.error_code,
-                    error_message=row.error_message,
+                    error_message=kept_error_text(
+                        row.error_message, error_code=row.error_code, status_code=row.upstream_status_code
+                    ),
                     failure_phase=row.failure_phase,
-                    failure_detail=row.failure_detail,
+                    failure_detail=kept_error_text(
+                        row.failure_detail, error_code=row.error_code, status_code=row.upstream_status_code
+                    ),
                     failure_exception_type=row.failure_exception_type,
                     upstream_status_code=row.upstream_status_code,
                     upstream_error_code=row.upstream_error_code,

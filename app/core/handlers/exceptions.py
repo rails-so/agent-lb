@@ -80,7 +80,7 @@ def add_exception_handlers(app: FastAPI) -> None:
                 request,
                 exc.status_code,
                 exc.code,
-                exc.message,
+                None,
                 category="openai_error_response",
             )
             return JSONResponse(

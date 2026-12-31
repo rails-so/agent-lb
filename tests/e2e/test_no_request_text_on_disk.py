@@ -8,12 +8,19 @@ from hashlib import sha256
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
+from starlette.requests import Request
 
 from app.core.clients.proxy import ProxyResponseError
 from app.core.config.settings import get_settings
+from app.db.request_models import RequestLog
+from app.db.session import SessionLocal
 from app.modules.proxy._service.response_create import _enforce_response_create_size_limit
 from app.modules.proxy._service.response_create_diagnostics import _note_oversized_response_create
 from app.modules.proxy._service.support import _WebSocketRequestState
+from app.modules.proxy.gemini_errors import GeminiGatewayError, gemini_error_response
+from app.modules.proxy.response_errors import logged_error_json_response
+from app.modules.request_logs.repository import RequestLogsRepository
 from tests.e2e.test_http_bridge_receipts import _MODEL, _bridge_fixture
 
 pytestmark = [pytest.mark.e2e]
@@ -55,8 +62,6 @@ async def test_a_turn_without_a_first_event_leaves_notes_but_no_text(tmp_path: P
 
 def test_a_request_that_is_too_large_is_only_noted(caplog: pytest.LogCaptureFixture) -> None:
     text = _PRIVATE + "x" * get_settings().upstream_response_create_max_bytes
-    folder = get_settings().data_dir / "debug" / "response-create-dumps"
-    before = sorted(folder.glob("*"))
     with caplog.at_level(logging.WARNING), pytest.raises(ProxyResponseError):
         _enforce_response_create_size_limit(_state(text))
     assert sha256(text.encode()).hexdigest() in caplog.text and _PRIVATE not in caplog.text
@@ -69,4 +74,53 @@ def test_a_request_that_is_too_large_is_only_noted(caplog: pytest.LogCaptureFixt
             error_message=f"close 1009 message too big: {_PRIVATE}",
         )
     assert "Noted oversized response.create" in caplog.text and _PRIVATE not in caplog.text
-    assert sorted(folder.glob("*")) == before
+    assert not (get_settings().data_dir / "debug").exists()
+
+
+def test_a_provider_error_reaches_the_client_but_only_its_code_reaches_the_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    request = Request({"type": "http", "method": "POST", "path": "/v1/responses", "headers": []})
+    message = f"Invalid value: {_PRIVATE}"
+    error = {"error": {"code": "invalid_value", "message": message, "type": "invalid_request_error"}}
+    with caplog.at_level(logging.INFO):
+        answers = [
+            logged_error_json_response(request, 400, error),
+            gemini_error_response(request, GeminiGatewayError(400, message, code="invalid_value")),
+        ]
+    assert all(_PRIVATE.encode() in bytes(answer.body) for answer in answers)
+    assert caplog.text.count("code=invalid_value") == 2 and _PRIVATE not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_stored_failure_keeps_its_text_only_for_limits_sign_in_and_outages(db_setup: object) -> None:
+    kept = [
+        ("rate_limit_exceeded", None),
+        ("upstream_unavailable", 200),
+        ("upstream_401", 401),
+        ("upstream_error", 503),
+    ]
+    dropped = [("validation_error", 400), ("upstream_error", None), ("server_error", 520), ("never_seen_before", None)]
+    async with SessionLocal() as session:
+        assert (await session.execute(select(RequestLog))).first() is None
+        logs = RequestLogsRepository(session)
+        for number, (code, status) in enumerate(kept + dropped):
+            await logs.add_log(
+                account_id=None,
+                request_id=f"stored-text-{number}",
+                model=_MODEL,
+                input_tokens=None,
+                output_tokens=None,
+                latency_ms=1,
+                status="error",
+                error_code=code,
+                error_message=_PRIVATE,
+                failure_detail=_PRIVATE,
+                upstream_status_code=status,
+            )
+    async with SessionLocal() as session:
+        stored = {row.request_id: row for row in (await session.execute(select(RequestLog))).scalars()}
+    for number, (code, _) in enumerate(kept + dropped):
+        row = stored[f"stored-text-{number}"]
+        expected = _PRIVATE if number < len(kept) else None
+        assert (row.error_code, row.error_message, row.failure_detail) == (code, expected, expected)

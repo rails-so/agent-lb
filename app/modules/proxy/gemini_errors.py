@@ -93,7 +93,7 @@ def from_app_error(exc: AppError) -> GeminiGatewayError:
 
 
 def gemini_error_response(request: Request, error: GeminiGatewayError) -> JSONResponse:
-    log_error_response(logger, request, error.status_code, error.code, error.message, category="gemini_error_response")
+    log_error_response(logger, request, error.status_code, error.code, None, category="gemini_error_response")
     headers = dict(error.headers)
     if error.retry_at is not None and error.status_code in (429, 503):
         headers["Retry-After"] = str(max(1, math.ceil(error.retry_at - time.time())))
