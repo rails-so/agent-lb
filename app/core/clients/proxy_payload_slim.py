@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import logging
-from copy import deepcopy
 from typing import (
     cast,
 )
@@ -113,10 +112,9 @@ def _slim_response_create_payload_for_upstream(
     if not isinstance(input_value, list) or not input_value:
         return payload, None
 
-    input_items = cast(list[JsonValue], deepcopy(input_value))
-    preserve_from = _response_create_recent_suffix_start(input_items)
-    historical = input_items[:preserve_from]
-    recent = input_items[preserve_from:]
+    preserve_from = _response_create_recent_suffix_start(input_value)
+    historical = input_value[:preserve_from]
+    recent = input_value[preserve_from:]
 
     tool_outputs_slimmed = 0
     images_slimmed = 0
@@ -132,7 +130,7 @@ def _slim_response_create_payload_for_upstream(
         return payload, None
 
     candidate_payload = dict(payload)
-    candidate_payload["input"] = slimmed_historical + recent
+    candidate_payload["input"] = slimmed_historical + list(recent)
     return candidate_payload, {
         "historical_tool_outputs_slimmed": tool_outputs_slimmed,
         "historical_images_slimmed": images_slimmed,
@@ -155,29 +153,32 @@ def _slim_historical_response_input_item(item: JsonValue) -> tuple[JsonValue, in
     if not is_json_mapping(item):
         return item, 0, 0
 
-    item_mapping = dict(cast(dict[str, JsonValue], deepcopy(item)))
     tool_outputs_slimmed = 0
     images_slimmed = 0
+    item_mapping: dict[str, JsonValue] | None = None
 
-    if item_mapping.get("type") == "function_call_output":
-        output = item_mapping.get("output")
+    if item.get("type") == "function_call_output":
+        output = item.get("output")
         output_text = output if isinstance(output, str) else None
         if output_text is not None and _should_slim_historical_tool_output(output_text):
+            item_mapping = dict(cast(dict[str, JsonValue], item))
             item_mapping["output"] = _RESPONSE_CREATE_TOOL_OUTPUT_OMISSION_NOTICE.format(
                 bytes=len(output_text.encode("utf-8"))
             )
             tool_outputs_slimmed += 1
 
-    content = item_mapping.get("content")
+    content = item.get("content")
     slimmed_content, content_images_slimmed = _slim_historical_response_content(content)
     if content_images_slimmed > 0:
+        if item_mapping is None:
+            item_mapping = dict(cast(dict[str, JsonValue], item))
         item_mapping["content"] = slimmed_content
         images_slimmed += content_images_slimmed
 
-    if item_mapping.get("type") == "input_image" and _is_inline_image_reference(item_mapping.get("image_url")):
+    if item.get("type") == "input_image" and _is_inline_image_reference(item.get("image_url")):
         return _response_create_inline_image_notice_item(), tool_outputs_slimmed, images_slimmed + 1
 
-    return item_mapping, tool_outputs_slimmed, images_slimmed
+    return (item_mapping if item_mapping is not None else item), tool_outputs_slimmed, images_slimmed
 
 
 def _slim_historical_response_content(content: JsonValue) -> tuple[JsonValue, int]:
@@ -186,26 +187,29 @@ def _slim_historical_response_content(content: JsonValue) -> tuple[JsonValue, in
     if not isinstance(content, list):
         return content, 0
 
-    slimmed_parts: list[JsonValue] = []
+    slimmed_parts: list[JsonValue] | None = None
     images_slimmed = 0
-    for part in content:
+    for idx, part in enumerate(content):
         slimmed_part, part_images_slimmed = _slim_historical_response_content_part(part)
-        slimmed_parts.append(slimmed_part)
-        images_slimmed += part_images_slimmed
-    return slimmed_parts, images_slimmed
+        if part_images_slimmed > 0:
+            if slimmed_parts is None:
+                slimmed_parts = list(content[:idx])
+            images_slimmed += part_images_slimmed
+        if slimmed_parts is not None:
+            slimmed_parts.append(slimmed_part)
+    return (slimmed_parts if slimmed_parts is not None else content), images_slimmed
 
 
 def _slim_historical_response_content_part(part: JsonValue) -> tuple[JsonValue, int]:
     if not is_json_mapping(part):
         return part, 0
 
-    part_mapping = dict(cast(dict[str, JsonValue], deepcopy(part)))
-    part_type = part_mapping.get("type")
-    if part_type == "input_image" and _is_inline_image_reference(part_mapping.get("image_url")):
+    part_type = part.get("type")
+    if part_type == "input_image" and _is_inline_image_reference(part.get("image_url")):
         return _response_create_inline_image_notice_part(), 1
 
     if part_type == "image_url":
-        image_url_value = part_mapping.get("image_url")
+        image_url_value = part.get("image_url")
         if is_json_mapping(image_url_value):
             image_url = image_url_value.get("url")
         else:
@@ -213,7 +217,7 @@ def _slim_historical_response_content_part(part: JsonValue) -> tuple[JsonValue, 
         if _is_inline_image_reference(image_url):
             return _response_create_inline_image_notice_part(), 1
 
-    return part_mapping, 0
+    return part, 0
 
 
 def _response_create_inline_image_notice_part() -> JsonObject:
