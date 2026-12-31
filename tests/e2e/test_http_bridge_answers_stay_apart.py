@@ -69,8 +69,9 @@ async def _ask(
     text = ""
     headers = {} if session is None else {"session_id": session}
     async with client.stream("POST", "/backend-api/codex/responses", headers=headers, json=body) as response:
-        if response.status_code == 502 and session is not None:
-            assert "bridge_socket_retired" in (await response.aread()).decode()
+        if response.status_code in {409, 502} and session is not None:
+            refusal = json.loads(await response.aread())["error"]["code"]
+            assert refusal in {"bridge_socket_retired", "bridge_instance_mismatch"}
             return "refused"
         assert response.status_code == 200, (await response.aread()).decode()
         async for line in response.aiter_lines():
