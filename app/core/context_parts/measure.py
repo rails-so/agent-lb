@@ -45,11 +45,8 @@ def chars(value) -> int:
     return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
 
 
-def measure(path: str, body: bytes) -> PartsMeasure | None:
-    if len(body) > MAX_BODY_BYTES:
-        return None
+def measure_parsed(path: str, data: object) -> PartsMeasure | None:
     try:
-        data = json.loads(body)
         if not isinstance(data, dict):
             return None
         tools = data.get("tools", [])
@@ -112,3 +109,13 @@ def measure(path: str, body: bytes) -> PartsMeasure | None:
         return PartsMeasure(system, chars(tools), history, results, len(tools), messages, images, schema)
     except (ValueError, TypeError, AttributeError, RecursionError):
         return None
+
+
+def measure(path: str, body: bytes) -> PartsMeasure | None:
+    if len(body) > MAX_BODY_BYTES:
+        return None
+    try:
+        data = json.loads(body)
+    except (ValueError, TypeError):
+        return None
+    return measure_parsed(path, data)

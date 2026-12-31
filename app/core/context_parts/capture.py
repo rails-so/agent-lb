@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from typing import Any
 
 import anyio
 from starlette.types import Receive, Scope
 
-from app.core.context_parts.measure import MAX_BODY_BYTES, PartsMeasure, measure
+from app.core.context_parts.measure import MAX_BODY_BYTES, PartsMeasure, measure, measure_parsed
 
 MEASURED_PATHS = frozenset(
     {"/v1/messages", "/v1/ccgpt/messages", "/v1/responses", "/backend-api/codex/responses", "/v1/chat/completions"}
@@ -54,13 +55,27 @@ def wrap_receive(scope: Scope, receive: Receive) -> tuple[Receive, Token | None]
     return captured_receive, token
 
 
+async def record_parsed_body(raw: bytes, data: Any) -> None:
+    state = context_parts_state.get()
+    if state is None or state.done:
+        return
+    size = len(raw)
+    state.size = size
+    state.complete = True
+    state.chunks.clear()
+    if size <= MAX_BODY_BYTES:
+        state.measured = await anyio.to_thread.run_sync(measure_parsed, state.path, data)
+    state.done = True
+
+
 async def measured_parts() -> Captured | None:
     state = context_parts_state.get()
     if state is None:
         return None
     if not state.done and state.complete:
         if state.size <= MAX_BODY_BYTES:
-            state.measured = await anyio.to_thread.run_sync(measure, state.path, b"".join(state.chunks))
+            body = state.chunks[0] if len(state.chunks) == 1 else b"".join(state.chunks)
+            state.measured = await anyio.to_thread.run_sync(measure, state.path, body)
         state.chunks.clear()
         state.done = True
     return Captured(state.measured, state.size)

@@ -14,6 +14,27 @@ from app.core.model_payloads import rewrite_models
 from app.core.parsed_body import hand_over_parsed_body
 
 requested_model_alias: ContextVar[str | None] = ContextVar("requested_model_alias", default=None)
+_ROUTE_MATCH_CACHE: dict[tuple[int, tuple[int, ...], str, str | None, str], bool] = {}
+_ROUTE_MATCH_CACHE_MAX = 256
+
+
+def _matches_proxy_route(scope: Scope, path: str) -> bool:
+    app = scope["app"]
+    routes = app.routes
+    key = (id(app), tuple(id(route) for route in routes), scope["type"], scope.get("method"), path)
+    cached = _ROUTE_MATCH_CACHE.get(key)
+    if cached is not None:
+        return cached
+    route_scope = {**scope, "path": path}
+    matched = any(
+        getattr(getattr(route, "endpoint", None), "__module__", "").startswith("app.modules.proxy.")
+        and route.matches(route_scope)[0] == Match.FULL
+        for route in routes
+    )
+    if len(_ROUTE_MATCH_CACHE) >= _ROUTE_MATCH_CACHE_MAX:
+        _ROUTE_MATCH_CACHE.clear()
+    _ROUTE_MATCH_CACHE[key] = matched
+    return matched
 
 
 def model_is_excluded(model: str) -> bool:
@@ -54,12 +75,7 @@ class Aliases:
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "").rstrip("/")
-        route_scope = {**scope, "path": path}
-        if not any(
-            getattr(getattr(route, "endpoint", None), "__module__", "").startswith("app.modules.proxy.")
-            and route.matches(route_scope)[0] == Match.FULL
-            for route in scope["app"].routes
-        ):
+        if not _matches_proxy_route(scope, path):
             await self.app(scope, receive, send)
             return
         token = requested_model_alias.set(None)
@@ -97,22 +113,35 @@ class Aliases:
 
                 await self.app(scope, receive_frame, send)
                 return
-            chunks = bytearray()
             limit = max(settings.max_decompressed_body_bytes, settings.max_decompressed_responses_body_bytes)
-            while True:
-                message = await receive()
-                if message["type"] == "http.disconnect":
-                    return
-                chunks.extend(message.get("body", b""))
-                if len(chunks) > limit:
-                    await JSONResponse(
-                        {"error": {"type": "invalid_request_error", "message": "Request body too large"}},
-                        status_code=413,
-                    )(scope, receive, send)
-                    return
-                if not message.get("more_body", False):
-                    break
-            raw = bytes(chunks)
+            first = await receive()
+            if first["type"] == "http.disconnect":
+                return
+            first_chunk = first.get("body", b"")
+            if len(first_chunk) > limit:
+                await JSONResponse(
+                    {"error": {"type": "invalid_request_error", "message": "Request body too large"}},
+                    status_code=413,
+                )(scope, receive, send)
+                return
+            if not first.get("more_body", False):
+                raw = first_chunk if isinstance(first_chunk, bytes) else bytes(first_chunk)
+            else:
+                chunks = bytearray(first_chunk)
+                while True:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
+                        return
+                    chunks.extend(message.get("body", b""))
+                    if len(chunks) > limit:
+                        await JSONResponse(
+                            {"error": {"type": "invalid_request_error", "message": "Request body too large"}},
+                            status_code=413,
+                        )(scope, receive, send)
+                        return
+                    if not message.get("more_body", False):
+                        break
+                raw = bytes(chunks)
 
             def rewrite(model: str) -> str:
                 if not model_is_visible(model):

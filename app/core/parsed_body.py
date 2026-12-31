@@ -7,6 +7,8 @@ from fastapi.routing import APIRoute
 from starlette.requests import Request
 from starlette.types import Scope
 
+from app.core.context_parts.capture import record_parsed_body
+
 _SCOPE_KEY = "agent_lb.parsed_body"
 
 
@@ -23,11 +25,15 @@ def hand_over_parsed_body(scope: Scope, raw: bytes, value: Any) -> None:
 class _ParsedBodyRequest(Request):
     async def json(self) -> Any:
         if not hasattr(self, "_json"):
-            handed = self.scope.get(_SCOPE_KEY)
+            handed = self.scope.pop(_SCOPE_KEY, None)
             parsed = handed.pop() if handed else None
-            if parsed is not None and parsed.raw == await self.body():
+            body = await self.body()
+            if parsed is not None and parsed.raw == body:
                 self._json = parsed.value
-        return await super().json()
+            else:
+                self._json = await super().json()
+            await record_parsed_body(body, self._json)
+        return self._json
 
 
 class ParsedBodyRoute(APIRoute):
