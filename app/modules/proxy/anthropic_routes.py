@@ -42,6 +42,7 @@ from app.modules.proxy.claude_codex_bridge import (
     responses_to_claude_events,
     split_startup_error,
 )
+from app.modules.proxy.client_disconnect import respond_unless_disconnected
 from app.modules.proxy.constants import logger
 from app.modules.proxy.model_families import default_ccgpt_model, resolve_ccgpt_model
 from app.modules.proxy.request_admission import enforce_request_limits
@@ -274,6 +275,18 @@ async def ccgpt_messages_response(
     api_key: ApiKeyData | None,
     alias_effort: str | None = None,
     locked_model: str | None = None,
+) -> Response:
+    response = _ccgpt_messages_response(request, payload, context, api_key, alias_effort, locked_model)
+    return await respond_unless_disconnected(request, response)
+
+
+async def _ccgpt_messages_response(
+    request: Request,
+    payload: AnthropicMessageRequest,
+    context: ProxyContext,
+    api_key: ApiKeyData | None,
+    alias_effort: str | None,
+    locked_model: str | None,
 ) -> Response:
     thread = (payload.model_extra or {}).get("thread")
     if thread is not None:
