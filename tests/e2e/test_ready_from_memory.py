@@ -1,19 +1,24 @@
 from __future__ import annotations
 
+import asyncio
 import time
 
 import pytest
+import pytest_asyncio
 from sqlalchemy import event
 
-from app.core import shutdown
+from app.core import shutdown, startup
 from app.db.session import engine
 from app.modules.health import api as health_api
 
 pytestmark = [pytest.mark.e2e, pytest.mark.asyncio]
 
 
-@pytest.fixture
-def statements():
+@pytest_asyncio.fixture
+async def statements(client):
+    async with asyncio.timeout(10):
+        while not startup._bridge_registration_complete:
+            await asyncio.sleep(0.01)
     seen: list[str] = []
 
     def record(conn, cursor, statement, parameters, context, executemany):
