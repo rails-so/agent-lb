@@ -135,6 +135,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                 if message.kind == "text" and message.text is not None:
                     session.last_upstream_close_code = None
                     await self._process_http_bridge_upstream_text(session, message.text)
+                    session.lane_settling = False
                     if await self._retire_http_bridge_after_drain_if_ready(session):
                         break
                     continue
@@ -404,6 +405,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                             session.queued_request_count - grouped_counted_requests,
                         )
                 has_other_pending_requests = bool(session.pending_requests)
+                session.lane_settling = True
 
         if len(grouped_previous_response_request_states) > 1:
             session.upstream_control.reconnect_requested = True
@@ -710,6 +712,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                     if retried:
                         return
 
+        session.lane_settling = False
         event_block = retryable_overload_event(event_block)
         if (
             matched_request_state is not None
