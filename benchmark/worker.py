@@ -34,10 +34,10 @@ def on_signal(signum, frame) -> None:
 def run() -> None:
     (group().parent / "worker/cgroup.procs").write_text("0")
     scenario = json.loads(Path("job.json").read_text())["scenario"]["name"]
-    if scenario == "failover":
+    if scenario in {"failover", "idle"}:
         os.environ["AGENT_LB_HTTP_RESPONSES_SESSION_BRIDGE_IDLE_TTL_SECONDS"] = "2"
         os.environ["AGENT_LB_HTTP_RESPONSES_SESSION_BRIDGE_CODEX_IDLE_TTL_SECONDS"] = "2"
-    if scenario in {"failover", "slow_reader"}:
+    if scenario in {"failover", "slow_reader", "cancel", "idle"}:
         signal.signal(signal.SIGUSR1, on_signal)
     from app.cli import main
 

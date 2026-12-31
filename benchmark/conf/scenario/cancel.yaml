@@ -1,0 +1,7 @@
+defaults:
+  - /schema/scenario/cancel@_here_
+
+name: cancel
+lock_s: 1
+settle_s: 1
+late_s: 5

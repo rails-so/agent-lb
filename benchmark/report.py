@@ -9,24 +9,10 @@ from html import escape
 from pathlib import Path
 from string import Template
 
-from .results import check_baseline, compare, measurements, read_summary
+from .results import compare_all, measurements, read_baseline, read_summary, summaries
 
 MIB = 1024**2
 LOG = logging.getLogger("benchmark")
-
-
-def summaries(path: Path) -> list[Path]:
-    if path.is_file():
-        return [path]
-    if (path / "summary.json").is_file():
-        return [path / "summary.json"]
-    jobs = sorted(
-        path.glob("*/summary.json"),
-        key=lambda file: (int(file.parent.name) if file.parent.name.isdecimal() else math.inf, file.parent.name),
-    )
-    if not jobs:
-        raise ValueError(f"No completed jobs found in {path}")
-    return jobs
 
 
 def label(result: dict) -> str:
@@ -43,7 +29,13 @@ def label(result: dict) -> str:
         return "Client disconnects" if work["disconnect"] else "Client stays connected"
     if name == "slow_reader":
         return f"{work['pause_s']:g} s pause"
-    return f"{work['sessions']} sessions per case"
+    if name == "bodies":
+        return f"{work['concurrency']} × {work['input_mib']:g} MiB per API and encoding"
+    if name == "cancel":
+        return f"{work['clients']} clients per API"
+    if name == "idle":
+        return f"{work['sessions']} sessions · {work['wait_s']} s without requests"
+    return f"{work['sessions']} sessions per case · {work['rounds']} starts"
 
 
 def outcome(result: dict) -> str:
@@ -71,11 +63,32 @@ def observation(result: dict) -> str:
             f"The queue held {result['paused']['queued_sse_bytes'] / MIB:,.2f} MiB during the pause and "
             f"{result['drained']['queued_sse_bytes']:,} bytes after the client read {result['outcomes']['frames']:,} frames."
         )
-    if name == "storage":
+    if name == "bodies":
+        phases = ", ".join(
+            f"{key.replace('_', ' ')} {value['peak_rss_mib']:,.1f}"
+            for key, value in result["phases"].items()
+            if key != "warmup"
+        )
+        return f"Peak worker RSS in MiB per case: {phases}."
+    if name == "cancel":
+        apis = [result[name] for name in ("codex", "chat", "claude")]
+        soon, late = (sum(api[when]["open_sockets"] for api in apis) for when in ("soon", "late"))
         return (
-            f"{result['outcomes']['timeouts']} timeouts left {result['payloads']} dumps and "
-            f"{result['metadata_files']} metadata files totaling {result['dump_bytes'] / MIB:,.2f} MiB. "
-            f"The purge removed {result['purged_bridge']} bridge sessions."
+            f"{soon} provider sockets were still open soon after the clients disconnected, and {late} later. "
+            f"{sum(api['requests_after_disconnect'] for api in apis)} more requests reached the provider."
+        )
+    if name == "idle":
+        return (
+            f"{result['idle']['open_sockets']} expired sessions kept a provider socket. "
+            f"The worker held {result['idle']['leases']} leases, including one for the active stream."
+        )
+    if name == "storage":
+        final = result["after_cleanup"]
+        return (
+            f"After the last start, {sum(final['http_bridge_sessions'].values())} expired sessions, "
+            f"{sum(final['http_bridge_session_aliases'].values())} aliases and "
+            f"{sum(final['sticky_sessions'].values())} affinity records remained. "
+            f"{final['dump_files']} diagnostic files used {final['dump_bytes'] / MIB:,.2f} MiB."
         )
     return (
         f"The provider received {result['provider']['received']} requests. "
@@ -83,11 +96,36 @@ def observation(result: dict) -> str:
     )
 
 
-def baseline_text(baseline: dict) -> str:
-    if not baseline["matched_outcomes_and_runtime"]:
-        return f"Peak RSS comparison withheld. Differences in {', '.join(baseline['differences'])}."
-    delta, prior = baseline["peak_rss_delta_mib"], baseline["peak_rss_mib"]
-    return f"Peak RSS change {delta:+,.2f} MiB from {prior:,.2f} MiB ({baseline['revision'][:8]})."
+def value(side: dict) -> str:
+    text = f"{side['median']:,.12g}"
+    return text if side["min"] == side["max"] else f"{text} ({side['min']:,.12g} to {side['max']:,.12g})"
+
+
+def change(row: dict) -> str:
+    before, after = row["before"]["median"], row["after"]["median"]
+    percent = f" ({(after - before) / before:+.0%})" if before else ""
+    return f"{after - before:+,.12g}{percent}"
+
+
+def comparison_panel(comparison: dict) -> str:
+    """Show the metrics that changed. The saved comparison also lists the unchanged ones."""
+    changed = [row for row in comparison["metrics"] if row["before"] != row["after"]]
+    before, after = (", ".join(names) for names in comparison["versions"])
+    runs = comparison["runs"]
+    warning = "" if comparison["same_runtime"] else " Python, the kernel or the dependency lock differs."
+    rows = "".join(
+        f"<tr><th>{escape(row['metric'])}</th><td>{value(row['before'])}</td><td>{value(row['after'])}</td>"
+        f"<td>{change(row)}</td></tr>"
+        for row in changed
+    )
+    return f"""
+    <article>
+      <div class="heading"><strong>{escape(comparison["scenario"])}</strong></div>
+      <p>Before is {escape(before)} ({runs[0]} runs). After is {escape(after)} ({runs[1]} runs). Values are medians, with the range in
+      parentheses when repeats differ.
+      {len(comparison["metrics"]) - len(changed)} metrics did not change.{warning}</p>
+      <table><tr><th>Metric</th><td>Before</td><td>After</td><td>Change</td></tr>{rows}</table>
+    </article>"""
 
 
 def trace(points: list[tuple[float, float]], ceiling: float) -> str:
@@ -112,7 +150,6 @@ def trace(points: list[tuple[float, float]], ceiling: float) -> str:
 def card(index: int, result: dict, points: list, ceiling: float) -> str:
     title = escape(label(result))
     note = escape(observation(result))
-    baseline = escape(baseline_text(result["baseline"])) if "baseline" in result else ""
     more = escape(json.dumps(result, indent=2))
     return f"""
     <article id="run-{index}">
@@ -124,19 +161,15 @@ def card(index: int, result: dict, points: list, ceiling: float) -> str:
         <span>Peak sockets <b>{result["peak_sockets"]}</b></span>
         <span>Peak file descriptors <b>{result["peak_fds"]}</b></span>
       </div>
-      {f'<p class="comparison">{baseline}</p>' if baseline else ""}
       <details><summary>Workload, outcomes and source</summary><pre>{more}</pre></details>
     </article>"""
 
 
-def render(paths: list[Path], previous: dict | None) -> str:
+def render(paths: list[Path], previous: list[dict] | None) -> str:
     rows = []
     groups = defaultdict(list)
     for i, path in enumerate(paths, 1):
         result = read_summary(path)
-        if previous:
-            check_baseline(previous, result["config"], result["source"])
-            result["baseline"] = compare(result, previous)
         name = result["config"]["scenario"]["name"].replace("_", " ").capitalize()
         points = measurements(path.with_name("measurements.jsonl"))
         groups[name].append((i, result, points))
@@ -154,6 +187,9 @@ def render(paths: list[Path], previous: dict | None) -> str:
             <b>{result["peak_rss_mib"]:,.1f}</b></span>
           </button>""")
     panels = {}
+    if previous:
+        comparisons = compare_all([result for _, _, result in rows], previous)
+        panels["Comparison"] = "<h2>Before and after</h2>" + "".join(map(comparison_panel, comparisons))
     if len(rows) > 1:
         panels["Overview"] = f"""
         <h2>Completed requests and peak memory</h2>
@@ -168,12 +204,12 @@ def render(paths: list[Path], previous: dict | None) -> str:
     navigation = "".join(f'<button type="button" data-tab="{name}">{name}</button>' for name in panels)
     sections = "".join(f'<section data-panel="{name}">{body}</section>' for name, body in panels.items())
     template = Template(Path(__file__).with_name("report.template.html").read_text(encoding="utf-8"))
-    return template.substitute(count=len(rows), navigation=navigation if len(rows) > 1 else "", sections=sections)
+    return template.substitute(count=len(rows), navigation=navigation if len(panels) > 1 else "", sections=sections)
 
 
 def write_report(inputs: list[Path], output: Path, baseline: Path | None = None) -> None:
     paths = [file for path in inputs for file in summaries(path)]
-    output.write_text(render(paths, read_summary(baseline) if baseline else None), encoding="utf-8")
+    output.write_text(render(paths, read_baseline(baseline) if baseline else None), encoding="utf-8")
 
 
 def announce_report(output: Path) -> None:
@@ -185,7 +221,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", type=Path, nargs="+", help="Run directory, summary file or sweep directory")
     parser.add_argument("--output", "-o", type=Path, required=True, help="Write or replace this HTML file")
-    parser.add_argument("--baseline", type=Path, help="Compare a single run to a prior run or summary")
+    parser.add_argument("--baseline", type=Path, help="Compare to an earlier run, summary or sweep")
     args = parser.parse_args()
     write_report(args.runs, args.output, args.baseline)
     announce_report(args.output)
