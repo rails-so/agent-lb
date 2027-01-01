@@ -22,6 +22,7 @@ REQUIRED_DURABLE_BRIDGE_TABLES = (
     "http_bridge_session_aliases",
 )
 _PURGE_CLOSED_BATCH_SIZE = 500
+_PURGEABLE_SESSION_STATES = (HttpBridgeSessionState.CLOSED, HttpBridgeSessionState.DRAINING)
 
 
 def durable_bridge_api_key_scope(api_key_id: str | None) -> str:
@@ -272,7 +273,7 @@ class DurableBridgeRepository:
             result = await self._session.execute(
                 select(HttpBridgeSessionRecord.id)
                 .where(
-                    HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED,
+                    HttpBridgeSessionRecord.state.in_(_PURGEABLE_SESSION_STATES),
                     HttpBridgeSessionRecord.last_seen_at < cutoff,
                 )
                 .order_by(HttpBridgeSessionRecord.last_seen_at.asc())
@@ -287,7 +288,7 @@ class DurableBridgeRepository:
                         HttpBridgeSessionAlias.session_id.in_(
                             select(HttpBridgeSessionRecord.id).where(
                                 HttpBridgeSessionRecord.id.in_(session_ids),
-                                HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED,
+                                HttpBridgeSessionRecord.state.in_(_PURGEABLE_SESSION_STATES),
                                 HttpBridgeSessionRecord.last_seen_at < cutoff,
                             )
                         )
@@ -296,7 +297,7 @@ class DurableBridgeRepository:
                 deleted = await self._session.execute(
                     delete(HttpBridgeSessionRecord)
                     .where(HttpBridgeSessionRecord.id.in_(session_ids))
-                    .where(HttpBridgeSessionRecord.state == HttpBridgeSessionState.CLOSED)
+                    .where(HttpBridgeSessionRecord.state.in_(_PURGEABLE_SESSION_STATES))
                     .where(HttpBridgeSessionRecord.last_seen_at < cutoff)
                     .returning(HttpBridgeSessionRecord.id)
                 )
