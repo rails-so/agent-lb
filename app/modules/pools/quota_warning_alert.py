@@ -3,18 +3,17 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import importlib
-import json
 import logging
-import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Protocol, cast
 
-from app.core import rails_ask
 from app.core.config.settings import get_settings
 from app.core.providers import normalize_provider_name
+from app.core.scheduling.alert_state import load_json_state, save_json_state
+from app.core.thread_delivery import deliver as deliver_thread_message
 from app.core.thread_delivery import send as send_thread_message
 from app.core.utils.time import to_utc_naive
 from app.db.session import get_background_session
@@ -67,12 +66,7 @@ def _get_leader_election() -> _LeaderElectionLike:
 
 
 def load_quota_warning_state(path: Path) -> dict[str, Any]:
-    try:
-        loaded = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"pools": {}, "accounts": {}}
-    if not isinstance(loaded, dict):
-        return {"pools": {}, "accounts": {}}
+    loaded = load_json_state(path)
     pools = loaded.get("pools")
     accounts = loaded.get("accounts")
     return {
@@ -82,36 +76,11 @@ def load_quota_warning_state(path: Path) -> dict[str, Any]:
 
 
 def save_quota_warning_state(path: Path, state: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{path.name}.tmp")
-    temp.write_text(json.dumps(state, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    save_json_state(path, state)
 
 
 def _default_deliver(target: str, message: str) -> bool:
-    note_result = rails_ask.chat_note(target, message, wake=False)
-    if note_result.get("landed"):
-        return True
-    logger.warning(
-        "Quota warning chat_note failed target=%s detail=%s; falling back to thread send",
-        target,
-        str(note_result.get("detail") or "")[:200],
-    )
-    try:
-        result = send_thread_message(target, message, timeout=30, mode="queue")
-    except Exception as exc:
-        logger.warning("Quota warning thread delivery failed target=%s detail=%s", target, exc)
-        return False
-    if result.returncode != 0:
-        reason = (result.stderr or result.stdout).strip().splitlines()
-        logger.warning(
-            "Quota warning thread delivery failed target=%s rc=%s detail=%s",
-            target,
-            result.returncode,
-            (reason[-1] if reason else "")[:200],
-        )
-        return False
-    return True
+    return deliver_thread_message(target, message, label="Quota warning", sender=send_thread_message)
 
 
 @dataclass(slots=True)

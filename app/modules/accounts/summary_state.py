@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 from app.core import usage as usage_core
@@ -8,7 +9,7 @@ from app.core.config import settings as config_settings
 from app.core.crypto import TokenEncryptor
 from app.core.providers import ANTHROPIC_PROVIDER_NAME
 from app.core.usage.quota import apply_usage_quota
-from app.core.utils.time import from_epoch_seconds, utcnow
+from app.core.utils.time import from_epoch_seconds
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, UsageHistory
 from app.db.request_models import AccountLimitWarmup
 from app.modules.accounts.credits import OPENROUTER_CREDITS_QUOTA_KEY
@@ -224,11 +225,11 @@ def _effective_status_from_usage(
             credits_balance=credits_balance,
         ):
             return status
-        if account.blocked_at is None and account.reset_at is not None and account.reset_at <= utcnow().timestamp():
+        if account.blocked_at is None and account.reset_at is not None and account.reset_at <= time.time():
             return status
         return account.status
     if account.status == AccountStatus.QUOTA_EXCEEDED:
-        now = utcnow().timestamp()
+        now = time.time()
         primary_exhausted = primary_used_percent is not None and primary_used_percent >= 100.0
         long_window_available = long_window_used_percent is not None and long_window_used_percent < 100.0
         runtime_reset_elapsed = runtime_reset is not None and runtime_reset <= now

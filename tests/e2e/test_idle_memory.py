@@ -119,7 +119,9 @@ async def test_server_idle_memory_after_normal_traffic(tmp_path: Path) -> None:
                 await ws.send(payload.encode() if binary else payload)
                 async with asyncio.timeout(10):
                     for expected in ("response.created", "response.output_text.delta", "response.completed"):
-                        event = json.loads(await ws.recv())
+                        event = {"type": "codex.keepalive"}
+                        while event["type"] == "codex.keepalive":
+                            event = json.loads(await ws.recv())
                         assert event["type"] == expected
 
             await conversation(False)

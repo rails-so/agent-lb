@@ -211,9 +211,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
-)
-from app.modules.proxy._service.observability import (
     _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
 )
 from app.modules.proxy._service.observability import (

@@ -138,6 +138,7 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
             budget_threshold_pct=100.0 if hold_until_exhausted else 95.0,
             headroom_reallocate=app_settings.anthropic_sticky_headroom_reallocation_enabled
             and not hold_until_exhausted,
+            hold_sticky_until_exhausted=hold_until_exhausted,
             caller_policy=caller_policy,
             lease_kind=lease_kind,
         )

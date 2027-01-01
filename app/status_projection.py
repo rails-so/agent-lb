@@ -121,6 +121,9 @@ def _account_usability(status: str, subscription: str | None, account: dict[str,
         return "blocked", [f"account status is {status}"]
     if not _subscription_usable(subscription, account):
         return "blocked", [_subscription_blocker(subscription)]
+    owner_stale_reason = _owner_stale_blocker(account)
+    if owner_stale_reason is not None:
+        return "blocked", [owner_stale_reason]
     usage = account.get("usage") if isinstance(account.get("usage"), dict) else None
     if usage is None:
         return "unknown", ["account usage telemetry is missing"]
@@ -243,6 +246,21 @@ def _subscription_blocker(status: str | None) -> str:
     if (status or "").strip().casefold() == "canceled":
         return "subscription is canceled"
     return "subscription is not usable: the provider refuses OAuth for this organization"
+
+
+def _owner_stale_blocker(account: dict[str, Any]) -> str | None:
+    problems = account.get("problems")
+    if isinstance(problems, list):
+        for code, fallback in (
+            ("owner_push_rejected", "owner push updates rejected; mirrored token expired"),
+            ("owner_stale", "owner has sent no push updates; mirrored token expired"),
+        ):
+            for problem in problems:
+                if isinstance(problem, dict) and problem.get("code") == code:
+                    return _optional_text(problem.get("message")) or fallback
+    if account.get("ownerStale") is True or account.get("owner_stale") is True:
+        return "owner has sent no push updates; mirrored token expired"
+    return None
 
 
 def _model_provider(model: str) -> str | None:

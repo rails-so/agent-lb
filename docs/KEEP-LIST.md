@@ -20,6 +20,7 @@ All proxy endpoints must remain wire-compatible with upstream clients:
 - `/backend-api/codex` (Codex backend proxy surface)
 - `/v1beta/models*` (Google Gemini REST/SSE API)
 - `/v1/models` (Unified model catalog)
+- `/v1/artifacts` (Private Claude pages: publish, update, read)
 
 A Claude limit error with a known reset ends its message with `(reset after 1h 2m 3s)`. For sessions behind a gateway, T3 Code reads the reset only from that text and resumes the waiting thread at that time.
 

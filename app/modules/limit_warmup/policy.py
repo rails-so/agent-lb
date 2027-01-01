@@ -162,7 +162,7 @@ def _primary_window_is_cold(
         reset_at = getattr(account, "reset_at", None)
     if reset_at is None:
         return True
-    return float(reset_at) <= current.timestamp()
+    return float(reset_at) <= _as_utc(current).timestamp()
 
 
 def _planner_day_bounds(

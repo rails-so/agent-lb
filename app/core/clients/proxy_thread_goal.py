@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import time
 from typing import (
     Any,
@@ -107,9 +106,6 @@ async def thread_goal_request(
         headers=upstream_headers,
         method=request_method,
         payload_summary=_summarize_json_payload(payload_dict),
-        payload_json=json.dumps(payload_dict, ensure_ascii=True, separators=(",", ":"))
-        if settings.log_upstream_request_payload
-        else None,
     )
     try:
         request_kwargs: dict[str, Any] = {
