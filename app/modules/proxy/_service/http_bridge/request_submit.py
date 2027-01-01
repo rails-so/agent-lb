@@ -22,17 +22,14 @@ from app.core.errors import (
     openai_error,
 )
 from app.core.identity import get_request_identity
-from app.core.openai.parsing import parse_sse_event
 from app.core.openai.requests import (
     ResponsesRequest,
 )
-from app.core.resilience.overload import is_local_overload_error_code
 from app.core.types import JsonValue
 from app.core.utils.request_id import ensure_request_id, get_request_id
-from app.core.utils.sse import format_sse_event, parse_sse_data_json
+from app.core.utils.sse import format_sse_event
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy._service.http_bridge.helpers import (
-    _build_http_bridge_prewarm_text,
     _http_bridge_key_strength,
     _http_bridge_precreated_retry_failure_error,
     _log_http_bridge_event,
@@ -52,7 +49,6 @@ from app.modules.proxy._service.streaming.helpers import _classify_upstream_clos
 from app.modules.proxy._service.support import (
     _clear_websocket_request_error_overrides,
     _copy_websocket_route_metadata_from_session,
-    _event_type_from_payload,
     _HTTPBridgeSession,
     _request_log_useragent_fields,
     _websocket_request_can_replay_before_visible_output,
@@ -87,7 +83,6 @@ from app.modules.proxy.tool_call_dedupe import (
 )
 
 logger = logging.getLogger("app.modules.proxy.service")
-_PREWARM_RESPONSE_TIMEOUT_SECONDS = 2.0
 _REQUEST_TRANSPORT_HTTP = "http"
 _WEBSOCKET_AUTH_INVALIDATED_FAILURE_CODE = "account_auth_invalidated"
 _NO_SECURITY_WORK_AUTHORIZED_ACCOUNTS_CODE = "no_security_work_authorized_accounts"
@@ -394,11 +389,6 @@ class _HTTPBridgeRequestSubmitMixin:
         if session.upstream_control.retire_after_drain:
             await self._retire_http_bridge_after_drain_if_ready(session)
             raise socket_retired_error()
-        await self._maybe_prewarm_http_bridge_session(
-            session,
-            request_state=request_state,
-            text_data=text_data,
-        )
         gate_acquired = False
         request_enqueued = False
         async with session.pending_lock:
@@ -544,173 +534,6 @@ class _HTTPBridgeRequestSubmitMixin:
                 502,
                 openai_error("upstream_unavailable", str(exc) or "Upstream websocket closed"),
             ) from exc
-
-    async def _maybe_prewarm_http_bridge_session(
-        self: Any,
-        session: "_HTTPBridgeSession",
-        *,
-        request_state: _WebSocketRequestState,
-        text_data: str,
-    ) -> None:
-        if (
-            not session.codex_session
-            or session.prewarmed
-            or request_state.previous_response_id is not None
-            or not getattr(get_settings(), "http_responses_session_bridge_codex_prewarm_enabled", False)
-        ):
-            return
-        prewarm_lock = session.prewarm_lock
-        if prewarm_lock is None:
-            return
-        async with prewarm_lock:
-            if session.prewarmed:
-                return
-            warmup_text = _build_http_bridge_prewarm_text(text_data)
-            session.prewarmed = True
-            if warmup_text is None:
-                return
-
-            warmup_state = _WebSocketRequestState(
-                request_id=f"http_prewarm_{uuid4().hex}",
-                model=request_state.model,
-                service_tier=request_state.service_tier,
-                reasoning_effort=request_state.reasoning_effort,
-                api_key_reservation=None,
-                started_at=time.monotonic(),
-                requested_service_tier=request_state.requested_service_tier,
-                actual_service_tier=request_state.actual_service_tier,
-                awaiting_response_created=True,
-                event_queue=asyncio.Queue(),
-                transport=_REQUEST_TRANSPORT_HTTP,
-                request_text=warmup_text,
-                skip_request_log=True,
-            )
-            gate_acquired = False
-            request_enqueued = False
-            try:
-                event_queue = warmup_state.event_queue
-                assert event_queue is not None
-                await self._acquire_request_state_response_create_admission(
-                    warmup_state,
-                    response_create_gate=session.response_create_gate,
-                    account_id=session.account.id,
-                    surface="http_bridge_prewarm",
-                    bridge_session=session,
-                )
-                gate_acquired = True
-                async with session.lifecycle_lock:
-                    current_session = session
-                    http_bridge_sessions = getattr(self, "_http_bridge_sessions", None)
-                    bridge_lock = getattr(self, "_http_bridge_lock", None)
-                    if bridge_lock is not None:
-                        async with bridge_lock:
-                            if http_bridge_sessions is not None:
-                                current_session = http_bridge_sessions.get(session.key)
-                    elif http_bridge_sessions is not None:
-                        current_session = http_bridge_sessions.get(session.key)
-                    session_replaced = current_session is not session
-                    if session.closed or session_replaced:
-                        _log_http_bridge_event(
-                            "submit_on_closed",
-                            session.key,
-                            account_id=session.account.id,
-                            model=session.request_model,
-                            detail=(
-                                "prewarm_session_retired_after_admission"
-                                if session.closed
-                                else "prewarm_session_replaced_after_admission"
-                            ),
-                            cache_key_family=session.key.affinity_kind,
-                            model_class=_extract_model_class(session.request_model) if session.request_model else None,
-                        )
-                        session.prewarmed = False
-                        await self._cleanup_http_bridge_submit_interruption(
-                            session,
-                            request_state=warmup_state,
-                            gate_acquired=gate_acquired,
-                            request_enqueued=request_enqueued,
-                            counted_in_queue=False,
-                        )
-                        gate_acquired = False
-                        return
-                    async with session.pending_lock:
-                        if session.upstream_control.retire_after_drain or session.upstream_close_attempted:
-                            raise socket_retired_error()
-                        claim_lane(session, warmup_state)
-                    request_enqueued = True
-                    await session.upstream.send_text(warmup_text)
-                while True:
-                    try:
-                        event_block = await asyncio.wait_for(
-                            event_queue.get(),
-                            timeout=_PREWARM_RESPONSE_TIMEOUT_SECONDS,
-                        )
-                    except asyncio.TimeoutError:
-                        logger.warning(
-                            "HTTP bridge prewarm timed out request_id=%s model=%s",
-                            request_state.request_id,
-                            request_state.model,
-                        )
-                        session.prewarmed = False
-                        try:
-                            await self._reconnect_http_bridge_session(
-                                session,
-                                request_state=request_state,
-                                restart_reader=True,
-                            )
-                        except Exception:
-                            session.closed = True
-                            raise
-                        finally:
-                            async with session.pending_lock:
-                                if warmup_state in session.pending_requests:
-                                    session.pending_requests.remove(warmup_state)
-                            self._cancel_request_state_api_key_reservation_heartbeat(warmup_state)
-                            if gate_acquired:
-                                await _release_websocket_response_create_gate(
-                                    warmup_state,
-                                    session.response_create_gate,
-                                )
-                        return
-                    if event_block is None:
-                        break
-                    payload = parse_sse_data_json(event_block)
-                    event = parse_sse_event(event_block)
-                    event_type = _event_type_from_payload(event, payload)
-                    if event_type in {"response.failed", "response.incomplete", "error"}:
-                        raise ProxyResponseError(
-                            502,
-                            openai_error(
-                                "upstream_unavailable",
-                                "HTTP responses session bridge prewarm failed",
-                            ),
-                        )
-                session.last_used_at = time.monotonic()
-            except ProxyResponseError as exc:
-                error = _parse_openai_error(exc.payload)
-                code = _normalize_error_code(error.code if error else None, error.type if error else None)
-                await self._cleanup_http_bridge_submit_interruption(
-                    session,
-                    request_state=warmup_state,
-                    gate_acquired=gate_acquired,
-                    request_enqueued=request_enqueued,
-                    counted_in_queue=False,
-                )
-                if is_local_overload_error_code(code):
-                    session.prewarmed = False
-                    return
-                session.prewarmed = False
-                raise
-            except BaseException:
-                session.prewarmed = False
-                await self._cleanup_http_bridge_submit_interruption(
-                    session,
-                    request_state=warmup_state,
-                    gate_acquired=gate_acquired,
-                    request_enqueued=request_enqueued,
-                    counted_in_queue=False,
-                )
-                raise
 
     async def _cleanup_http_bridge_submit_interruption(
         self: Any,

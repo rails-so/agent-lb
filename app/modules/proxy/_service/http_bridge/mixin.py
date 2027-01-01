@@ -1941,7 +1941,6 @@ class _HTTPBridgeMixin(
             last_used_at=time.monotonic(),
             idle_ttl_seconds=idle_ttl_seconds,
             codex_session=affinity.kind == StickySessionKind.CODEX_SESSION,
-            prewarm_lock=anyio.Lock(fast_acquire=True),
             upstream_turn_state=_upstream_turn_state_from_socket(upstream),
             downstream_turn_state=None,
             account_lease=selected_account_lease,

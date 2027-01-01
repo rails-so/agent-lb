@@ -308,8 +308,6 @@ class _HTTPBridgeSession:
     reconnect_lock: anyio.Lock = field(default_factory=partial(anyio.Lock, fast_acquire=True))
     api_key: ApiKeyData | None = None
     codex_session: bool = False
-    prewarmed: bool = False
-    prewarm_lock: anyio.Lock | None = None
     upstream_turn_state: str | None = None
     downstream_turn_state: str | None = None
     downstream_turn_state_aliases: set[str] = field(default_factory=set)

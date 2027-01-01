@@ -961,11 +961,11 @@
     "PLR1702": 10
   },
   "app/modules/proxy/_service/http_bridge/request_submit.py": {
-    "C901": 6,
-    "PLR0912": 2,
+    "C901": 5,
+    "PLR0912": 1,
     "PLR0913": 2,
-    "PLR0915": 2,
-    "PLR1702": 13
+    "PLR0915": 1,
+    "PLR1702": 6
   },
   "app/modules/proxy/_service/http_bridge/streaming.py": {
     "C901": 2,

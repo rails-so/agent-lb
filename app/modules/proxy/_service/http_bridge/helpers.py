@@ -697,23 +697,6 @@ def _http_bridge_eviction_priority(session: _HTTPBridgeSession) -> tuple[int, fl
     return (0 if not session.codex_session else 1, session.last_used_at)
 
 
-def _build_http_bridge_prewarm_text(text_data: str) -> str | None:
-    try:
-        payload = json.loads(text_data)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(payload, dict):
-        return None
-    if payload.get("generate") is False:
-        return None
-    previous_response_id = payload.get("previous_response_id")
-    if isinstance(previous_response_id, str) and previous_response_id.strip():
-        return None
-    warmup_payload = dict(payload)
-    warmup_payload["generate"] = False
-    return json.dumps(warmup_payload, ensure_ascii=True, separators=(",", ":"))
-
-
 def _http_bridge_payload_without_previous_response_id(payload: ResponsesRequest) -> ResponsesRequest:
     if payload.previous_response_id is None:
         return payload
