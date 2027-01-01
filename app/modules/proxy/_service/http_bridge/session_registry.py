@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 
-from app.core.config.settings import get_settings
 from app.db.models import AccountStatus
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy._service.http_bridge.helpers import (
@@ -37,7 +36,6 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
                 await self._durable_bridge.register_turn_state(
                     session_id=session.durable_session_id,
                     api_key_id=session.key.api_key_id,
-                    instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     turn_state=turn_state,
                     lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
@@ -72,7 +70,6 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
                 await self._durable_bridge.register_previous_response_id(
                     session_id=session.durable_session_id,
                     api_key_id=session.key.api_key_id,
-                    instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     response_id=stripped_response_id,
                     lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
