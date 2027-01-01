@@ -93,6 +93,7 @@ dev = [
     "pytest-timeout>=2.4.0",
     "httpx>=0.28.1",
     "openai>=2.16.0",
+    "pyrefly>=1.5.3",
     "ruff>=0.15.0",
 ]
 
@@ -169,9 +170,9 @@ max-nested-blocks = 3
 "tests/**" = ["F811"]
 
 [tool.pyrefly]
-preset = "default"
+preset = "strict"
 python-version = "3.13"
-project-includes = ["app", "clients", "scripts"]
+project-includes = ["app", "clients", "config", "scripts"]
 
 [project.scripts]
 agent-lb = "app.cli:main"
