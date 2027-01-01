@@ -53,9 +53,18 @@ def _short_gap() -> bool:
     return (get_caller_seat() or "") in SHORT_GAP_SEATS
 
 
+def _has_persistent_thread(inbound_headers: Mapping[str, str]) -> bool:
+    value = next((v for k, v in inbound_headers.items() if k.lower() == "x-agent-lb-thread"), "")
+    return isinstance(value, str) and bool(value.strip())
+
+
 def _target_tier(inbound_headers: Mapping[str, str]) -> str | None:
     settings = get_settings()
-    if settings.anthropic_one_shot_cache_5m_enabled and client_entrypoint(inbound_headers) in ONE_SHOT_ENTRYPOINTS:
+    if (
+        settings.anthropic_one_shot_cache_5m_enabled
+        and client_entrypoint(inbound_headers) in ONE_SHOT_ENTRYPOINTS
+        and not _has_persistent_thread(inbound_headers)
+    ):
         return "5m"
     if settings.anthropic_short_gap_cache_5m_enabled and _short_gap():
         return "5m"

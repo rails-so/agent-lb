@@ -398,7 +398,7 @@ class QuotaWarmupService:
             return False, "reserve_floor"
 
         latest = (await self._usage.latest_by_account()).get(account.id)
-        if latest is not None and latest.reset_at is not None and latest.reset_at > int(utcnow().timestamp()):
+        if latest is not None and latest.reset_at is not None and latest.reset_at > int(time.time()):
             return False, "account_window_already_active"
 
         today = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)

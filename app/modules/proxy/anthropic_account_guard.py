@@ -233,10 +233,13 @@ def anthropic_session_header(headers: Mapping[str, str]) -> str | None:
         "x-claude-session-id",
         "x-claude-conversation-id",
         "x-claude-code-session-id",
+        "session-id",
         "session_id",
+        "thread-id",
         "x-codex-session-id",
         "x-codex-conversation-id",
         "x-codex-turn-state",
+        "x-agent-lb-thread",
     ):
         value = normalized.get(key)
         if not isinstance(value, str):
