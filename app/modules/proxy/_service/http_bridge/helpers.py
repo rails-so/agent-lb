@@ -2,36 +2,21 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
-import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from ipaddress import ip_address
-from typing import Any, Literal, Mapping, TypeVar, cast
+from typing import Literal, Mapping
 from urllib.parse import urlparse
 
 from app.core.balancer.rendezvous_hash import select_node
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
-    ProxyResponseError,
-    _as_image_fetch_session,  # noqa: F401
-    _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
-    filter_inbound_headers,  # noqa: F401
-    push_stream_timeout_overrides,  # noqa: F401
-)
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
-from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
-from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
-from app.core.config.settings import Settings, get_settings
-from app.core.config.settings_cache import get_settings_cache
+from app.core.clients.proxy import ProxyResponseError
+from app.core.config.settings import Settings
 from app.core.errors import (
     OpenAIErrorDetail,
     OpenAIErrorEnvelope,
+    is_previous_response_not_found_error,
     openai_error,
+    previous_response_id_from_not_found_message,
     previous_response_stream_incomplete_error,
     response_failed_event,
 )
@@ -57,32 +42,14 @@ from app.db.models import (
     StickySessionKind,
 )
 from app.modules.api_keys.service_data import ApiKeyData
-from app.modules.proxy._service.compact import (
-    _service_tier_from_compact_payload as _service_tier_from_compact_payload,
-)
-from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
-)
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
-)
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_service_tier_trace as _maybe_log_proxy_service_tier_trace,
-)
-from app.modules.proxy._service.observability import (
-    _record_continuity_fail_closed as _record_continuity_fail_closed,
-)
-from app.modules.proxy._service.observability import (
-    _record_continuity_owner_resolution as _record_continuity_owner_resolution,
-)
-from app.modules.proxy._service.observability import (
-    _summarize_input as _summarize_input,
-)
+from app.modules.proxy._service.observability import _hash_identifier
+from app.modules.proxy._service.streaming.helpers import _rewrite_previous_response_stream_error
 from app.modules.proxy._service.support import (
     _HTTPBridgeSession,
     _HTTPBridgeSessionKey,
     _WebSocketRequestState,
 )
+from app.modules.proxy._service.websocket.helpers import _websocket_top_level_error_payload
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
     _extract_model_class,
@@ -93,6 +60,7 @@ from app.modules.proxy.durable_bridge_coordinator import (
     DurableBridgeLookup,
 )
 from app.modules.proxy.helpers import (
+    _apply_error_metadata,
     _normalize_error_code,
     _parse_openai_error,
 )
@@ -100,9 +68,59 @@ from app.modules.proxy.ring_membership import (
     RING_STALE_THRESHOLD_SECONDS,
     RingMembershipService,
 )
+from app.modules.proxy.service_helpers import (
+    _header_value_case_insensitive,
+    _http_bridge_request_counts_against_queue,
+)
 
 logger = logging.getLogger("app.modules.proxy.service")
-T = TypeVar("T")
+
+
+def _partial_output_proxy_error_event_block(
+    exc: ProxyResponseError,
+    *,
+    response_id: str,
+    previous_response_id: str | None,
+    preferred_account_id: str | None,
+    default_error: tuple[str, str] = ("upstream_error", "Upstream error"),
+) -> str:
+    default_code, default_message = default_error
+    error = _parse_openai_error(exc.payload)
+    error_code = _normalize_error_code(
+        error.code if error else None,
+        error.type if error else None,
+    )
+    error_message = error.message if error else None
+    effective_previous_response_id = previous_response_id or previous_response_id_from_not_found_message(
+        error_message,
+    )
+    rewritten_error = _rewrite_previous_response_stream_error(
+        previous_response_id=effective_previous_response_id,
+        preferred_account_id=preferred_account_id,
+        error_code=error_code,
+        error_type=error.type if error else None,
+        error_message=error_message,
+        error_param=error.param if error else None,
+    )
+    if rewritten_error is not None:
+        rewritten_code, rewritten_message, upstream_error_code = rewritten_error
+        if upstream_error_code is None:
+            event = response_failed_event(
+                rewritten_code,
+                rewritten_message,
+                error_type="server_error",
+                response_id=response_id,
+            )
+            return format_sse_event(event)
+    event = response_failed_event(
+        error_code or default_code,
+        error_message or default_message,
+        error_type=(error.type if error and error.type else "server_error"),
+        response_id=response_id,
+        error_param=error.param if error else None,
+    )
+    _apply_error_metadata(event["response"]["error"], error)
+    return format_sse_event(event)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,59 +133,6 @@ class _HTTPBridgeRuntimeConfig:
     prompt_cache_idle_ttl_seconds: float
     gateway_safe_mode: bool
     response_create_concurrency: int = 64
-
-
-def _service_module() -> Any:
-    service_module = sys.modules.get("app.modules.proxy.service")
-    if service_module is None:
-        raise RuntimeError("app.modules.proxy.service is not loaded")
-    return service_module
-
-
-def _service_global(name: str) -> Any:
-    return getattr(_service_module(), name)
-
-
-def _service_global_or(name: str, fallback: T) -> T:
-    service_module = sys.modules.get("app.modules.proxy.service")
-    if service_module is None:
-        return fallback
-    return cast(T, getattr(service_module, name, fallback))
-
-
-def _service_get_settings() -> Any:
-    return _service_global_or("get_settings", get_settings)()
-
-
-def _service_get_settings_cache() -> Any:
-    return _service_global_or("get_settings_cache", get_settings_cache)()
-
-
-def _service_time() -> Any:
-    return _service_global_or("time", time)
-
-
-def _proxy_admission_wait_timeout_seconds(settings: Any | None = None) -> float:
-    return cast(Callable[[Any | None], float], _service_global("_proxy_admission_wait_timeout_seconds"))(settings)
-
-
-def _normalize_responses_request_payload_for_bridge(payload: ResponsesRequest) -> ResponsesRequest:
-    return cast(
-        Callable[[ResponsesRequest], ResponsesRequest],
-        _service_global("_normalize_responses_request_payload_for_bridge"),
-    )(payload)
-
-
-def _websocket_top_level_error_payload(*args: Any, **kwargs: Any) -> Any:
-    return _service_global("_websocket_top_level_error_payload")(*args, **kwargs)
-
-
-def _header_value_case_insensitive(*args: Any, **kwargs: Any) -> Any:
-    return _service_global("_header_value_case_insensitive")(*args, **kwargs)
-
-
-def _is_previous_response_not_found_error(*args: Any, **kwargs: Any) -> Any:
-    return _service_global("_is_previous_response_not_found_error")(*args, **kwargs)
 
 
 def _http_bridge_startup_wait_timeout_error(
@@ -353,10 +318,6 @@ def _normalize_http_bridge_error_event(
     normalized_payload = parse_sse_data_json(normalized_event_block)
     parsed_event = parse_sse_event(normalized_event_block)
     return normalized_event_block, normalized_payload, parsed_event, "response.failed"
-
-
-def _http_bridge_request_counts_against_queue(request_state: _WebSocketRequestState) -> bool:
-    return not request_state.draining_until_terminal
 
 
 def _http_bridge_session_has_visible_requests(session: "_HTTPBridgeSession") -> bool:
@@ -803,7 +764,7 @@ def _http_bridge_should_attempt_local_previous_response_recovery(exc: ProxyRespo
     param = param_value.strip() if isinstance(param_value, str) and param_value.strip() else None
     message_value = error.get("message")
     message = message_value.strip() if isinstance(message_value, str) and message_value.strip() else None
-    return _is_previous_response_not_found_error(code=code, param=param, message=message)
+    return is_previous_response_not_found_error(code=code, param=param, message=message)
 
 
 def _http_bridge_should_attempt_soft_affinity_reroute(
@@ -1013,77 +974,3 @@ def _log_http_bridge_event(
         _http_bridge_key_strength(key),
         owner_check_applied,
     )
-
-
-def _patchable_helper(name: str, original: Callable[..., Any]) -> Callable[..., Any]:
-    def _wrapper(*args: Any, **kwargs: Any) -> Any:
-        service_module = sys.modules.get("app.modules.proxy.service")
-        target = getattr(service_module, name, original) if service_module is not None else original
-        if target is _wrapper:
-            target = original
-        return target(*args, **kwargs)
-
-    return _wrapper
-
-
-for _helper_name in (
-    "_http_bridge_startup_wait_timeout_error",
-    "_log_http_bridge_startup_wait_timeout",
-    "_http_bridge_precreated_retry_failure_error",
-    "_trim_http_bridge_previous_response_input_items",
-    "_is_http_bridge_previous_response_output_item",
-    "_has_http_bridge_response_output_marker",
-    "_http_bridge_input_item_type",
-    "_normalize_http_bridge_error_event",
-    "_http_bridge_request_counts_against_queue",
-    "_http_bridge_session_has_visible_requests",
-    "_http_bridge_session_retiring_with_visible_requests",
-    "_http_bridge_payload_looks_like_full_resend",
-    "_preferred_http_bridge_reconnect_turn_state",
-    "_http_bridge_turn_state_alias_key",
-    "_http_bridge_previous_response_alias_key",
-    "_http_bridge_session_allows_api_key",
-    "_http_bridge_session_reusable_for_request",
-    "_http_bridge_session_matches_preferred_account",
-    "_make_http_bridge_session_key",
-    "_http_bridge_should_wait_for_registration",
-    "_durable_bridge_lookup_active_owner",
-    "_durable_bridge_lookup_allows_local_reuse",
-    "_http_bridge_allow_durable_takeover",
-    "_http_bridge_has_durable_recovery_anchor",
-    "_http_bridge_can_local_recover_without_ring",
-    "_http_bridge_can_single_instance_owner_takeover_without_anchor",
-    "_http_bridge_can_single_instance_prompt_cache_takeover_without_anchor",
-    "_http_bridge_endpoint_matches_current_instance",
-    "_http_bridge_can_recover_during_drain",
-    "_http_bridge_request_stage",
-    "_record_bridge_reattach",
-    "_record_bridge_first_turn_timeout",
-    "_record_bridge_drain_recovery_allowed",
-    "_is_missing_durable_bridge_table_error",
-    "_http_bridge_durable_lease_ttl_seconds",
-    "_forwarded_http_bridge_session_key",
-    "_http_bridge_requires_cluster_registration",
-    "_effective_http_bridge_idle_ttl_seconds",
-    "_http_bridge_eviction_priority",
-    "_build_http_bridge_prewarm_text",
-    "_http_bridge_payload_without_previous_response_id",
-    "_http_bridge_previous_response_error_envelope",
-    "_http_bridge_continuity_lost_error_envelope",
-    "_http_bridge_owner_lookup_unavailable_error_envelope",
-    "_http_bridge_should_attempt_local_previous_response_recovery",
-    "_http_bridge_should_attempt_soft_affinity_reroute",
-    "_http_bridge_is_context_overflow_error",
-    "_http_bridge_should_rollover_after_context_overflow",
-    "_http_bridge_should_attempt_local_bootstrap_rebind",
-    "_normalized_http_bridge_instance_ring",
-    "_active_http_bridge_instance_ring",
-    "_http_bridge_owner_instance",
-    "_http_bridge_runtime_config",
-    "_http_bridge_owner_check_required",
-    "_http_bridge_key_strength",
-    "_log_http_bridge_event",
-):
-    globals()[_helper_name] = _patchable_helper(_helper_name, globals()[_helper_name])
-
-del _helper_name

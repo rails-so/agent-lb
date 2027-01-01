@@ -24,9 +24,6 @@ from app.db.models import (
     Account,
 )
 from app.modules.api_keys.service_data import ApiKeyData
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_counts_against_queue,
-)
 from app.modules.proxy._service.http_bridge.retryable_overload import (
     retryable_connect_failure,
 )
@@ -58,6 +55,7 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     _upstream_error_from_openai,
 )
+from app.modules.proxy.service_helpers import _http_bridge_request_counts_against_queue
 
 
 class _WebSocketFinalizeMixin:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 import logging
+import time
 from collections import deque
 from typing import Any, Literal, overload
 from uuid import uuid4
@@ -14,22 +15,9 @@ from app.core import shutdown as shutdown_state
 from app.core.auth.refresh import (
     RefreshError,
 )
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
-    ProxyResponseError,
-    _as_image_fetch_session,  # noqa: F401
-    _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
-    filter_inbound_headers,  # noqa: F401
-    push_stream_timeout_overrides,  # noqa: F401
-)
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
-from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
-from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
-from app.core.config.settings import Settings
+from app.core.clients.proxy import ProxyResponseError
+from app.core.config.settings import Settings, get_settings
+from app.core.config.settings_cache import get_settings_cache
 from app.core.errors import (
     openai_error,
 )
@@ -87,32 +75,15 @@ from app.modules.proxy._service.http_bridge.owner_forwarding import _HTTPBridgeO
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
 from app.modules.proxy._service.http_bridge.reconnect import _HTTPBridgeReconnectMixin
 from app.modules.proxy._service.http_bridge.request_submit import _HTTPBridgeRequestSubmitMixin
-from app.modules.proxy._service.http_bridge.service_stubs import (
-    _await_cancelled_task,
-    _call_with_supported_optional_kwargs,
-    _estimated_lease_tokens_from_request_usage_budget,
-    _headers_with_turn_state,
-    _is_local_account_cap_code,
-    _prefer_earlier_reset_window,
-    _proxy_admission_wait_timeout_seconds,
-    _raise_proxy_unavailable,
-    _record_continuity_fail_closed,
-    _record_same_account_takeover,
-    _remaining_budget_seconds,
-    _routing_strategy,
-    _service_get_settings,
-    _service_get_settings_cache,
-    _service_time,
-    _upstream_turn_state_from_socket,
-    _websocket_connect_deadline,
-)
 from app.modules.proxy._service.http_bridge.session_registry import _HTTPBridgeSessionRegistryMixin
 from app.modules.proxy._service.http_bridge.socket_errors import BRIDGE_SOCKET_RETIRED, BRIDGE_SOCKET_RETIRED_MESSAGE
 from app.modules.proxy._service.http_bridge.streaming import _HTTPBridgeStreamingMixin
 from app.modules.proxy._service.http_bridge.upstream_events import _HTTPBridgeUpstreamEventsMixin
 from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
+    _hash_identifier,
+    _record_continuity_fail_closed,
 )
+from app.modules.proxy._service.streaming.helpers import _upstream_turn_state_from_socket
 from app.modules.proxy._service.support import (
     _copy_websocket_route_metadata_to_session,
     _HTTPBridgeOwnerForward,
@@ -121,6 +92,7 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
     _WebSocketUpstreamControl,
 )
+from app.modules.proxy._service.websocket.helpers import _websocket_connect_deadline
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
     _extract_model_class,
@@ -132,6 +104,19 @@ from app.modules.proxy.durable_bridge_coordinator import (
 )
 from app.modules.proxy.load_balancer import AccountLease
 from app.modules.proxy.selection_diagnostics import enrich_selection_error
+from app.modules.proxy.service_helpers import (
+    _await_cancelled_task,
+    _call_with_supported_optional_kwargs,
+    _estimated_lease_tokens_from_request_usage_budget,
+    _headers_with_turn_state,
+    _is_local_account_cap_code,
+    _prefer_earlier_reset_window,
+    _proxy_admission_wait_timeout_seconds,
+    _raise_proxy_unavailable,
+    _record_same_account_takeover,
+    _remaining_budget_seconds,
+    _routing_strategy,
+)
 
 logger = logging.getLogger("app.modules.proxy.service")
 _REQUEST_TRANSPORT_HTTP = "http"
@@ -445,7 +430,7 @@ class _HTTPBridgeMixin(
         fallback_on_preferred_account_unavailable: bool = True,
         request_usage_budget: ApiKeyRequestUsageBudget | None = None,
     ) -> "_HTTPBridgeSession | _HTTPBridgeOwnerForward":
-        settings = _service_get_settings()
+        settings = get_settings()
         api_key_id = api_key.id if api_key is not None else None
         incoming_turn_state = _sticky_key_from_turn_state_header(headers)
         incoming_session_key = _sticky_key_from_session_header(headers)
@@ -621,7 +606,7 @@ class _HTTPBridgeMixin(
                     if _durable_bridge_lookup_allows_local_reuse(durable_lookup, current_instance=current_instance):
                         existing.api_key = api_key
                         existing.request_model = request_model
-                        existing.last_used_at = _service_time().monotonic()
+                        existing.last_used_at = time.monotonic()
                         await self._refresh_durable_http_bridge_session(existing)
                         _log_http_bridge_event(
                             "reuse",
@@ -1073,7 +1058,7 @@ class _HTTPBridgeMixin(
                                         ] = previous_session.key
                                 if inflight_future is None:
                                     previous_session.request_model = request_model
-                                    previous_session.last_used_at = _service_time().monotonic()
+                                    previous_session.last_used_at = time.monotonic()
                                     await self._refresh_durable_http_bridge_session(previous_session)
                                     _log_http_bridge_event(
                                         "reuse",
@@ -1313,7 +1298,7 @@ class _HTTPBridgeMixin(
                     if _durable_bridge_lookup_allows_local_reuse(durable_lookup, current_instance=current_instance):
                         session.api_key = api_key
                         session.request_model = request_model
-                        session.last_used_at = _service_time().monotonic()
+                        session.last_used_at = time.monotonic()
                         return session
                 if not session.closed and await self._http_bridge_account_still_servable(session.account):
                     old_account_id = session.account.id
@@ -1456,13 +1441,13 @@ class _HTTPBridgeMixin(
     async def mark_http_bridge_draining(self) -> None:
         try:
             await self._durable_bridge.mark_instance_draining(
-                instance_id=_service_get_settings().http_responses_session_bridge_instance_id,
+                instance_id=get_settings().http_responses_session_bridge_instance_id,
             )
         except Exception:
             logger.warning("Failed to mark durable HTTP bridge sessions draining", exc_info=True)
 
     def _prune_http_bridge_sessions_locked(self) -> list["_HTTPBridgeSession"]:
-        now = _service_time().monotonic()
+        now = time.monotonic()
 
         if now - self._http_bridge_last_idle_prune_monotonic < _HTTP_BRIDGE_IDLE_PRUNE_MIN_INTERVAL_SECONDS:
             return []
@@ -1520,7 +1505,7 @@ class _HTTPBridgeMixin(
             try:
                 await self._durable_bridge.release_live_session(
                     session_id=session.durable_session_id,
-                    instance_id=_service_get_settings().http_responses_session_bridge_instance_id,
+                    instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     draining=shutdown_state.is_bridge_drain_active(),
                 )
@@ -1585,7 +1570,7 @@ class _HTTPBridgeMixin(
         allow_takeover: bool,
         force_owner_epoch_advance: bool = False,
     ) -> None:
-        current_instance = _service_get_settings().http_responses_session_bridge_instance_id
+        current_instance = get_settings().http_responses_session_bridge_instance_id
         try:
             lookup: DurableBridgeLookup | None = None
             for claim_attempt in range(2):
@@ -1666,7 +1651,7 @@ class _HTTPBridgeMixin(
             lookup = await self._durable_bridge.renew_live_session(
                 session_id=session.durable_session_id,
                 api_key_id=session.key.api_key_id,
-                instance_id=_service_get_settings().http_responses_session_bridge_instance_id,
+                instance_id=get_settings().http_responses_session_bridge_instance_id,
                 owner_epoch=session.durable_owner_epoch,
                 lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),
                 latest_turn_state=session.downstream_turn_state,
@@ -1699,15 +1684,15 @@ class _HTTPBridgeMixin(
             service_tier=None,
             reasoning_effort=None,
             api_key_reservation=None,
-            started_at=_service_time().monotonic(),
+            started_at=time.monotonic(),
             transport=_REQUEST_TRANSPORT_HTTP,
         )
-        deadline = _websocket_connect_deadline(request_state, _service_get_settings().proxy_request_budget_seconds)
-        settings = await _service_get_settings_cache().get()
+        deadline = _websocket_connect_deadline(request_state, get_settings().proxy_request_budget_seconds)
+        settings = await get_settings_cache().get()
         excluded_account_ids: set[str] = set()
         cooldown = self._http_bridge_account_cooldowns.get(key)
         if cooldown is not None:
-            if _service_time().monotonic() >= cooldown.expires_at:
+            if time.monotonic() >= cooldown.expires_at:
                 self._http_bridge_account_cooldowns.pop(key, None)
             elif cooldown.account_id != preferred_account_id:
                 excluded_account_ids.add(cooldown.account_id)
@@ -1953,7 +1938,7 @@ class _HTTPBridgeMixin(
             pending_lock=anyio.Lock(fast_acquire=True),
             response_create_gate=asyncio.Semaphore(response_create_concurrency),
             queued_request_count=0,
-            last_used_at=_service_time().monotonic(),
+            last_used_at=time.monotonic(),
             idle_ttl_seconds=idle_ttl_seconds,
             codex_session=affinity.kind == StickySessionKind.CODEX_SESSION,
             prewarm_lock=anyio.Lock(fast_acquire=True),

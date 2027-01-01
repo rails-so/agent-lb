@@ -8,12 +8,26 @@ import aiohttp
 
 from app.core.auth.refresh import RefreshError
 from app.core.clients.proxy import ProxyResponseError
+from app.core.config.settings import get_settings
+from app.core.config.settings_cache import get_settings_cache
 from app.core.errors import openai_error
 from app.modules.proxy._service.http_bridge.helpers import (
     _log_http_bridge_event,
     _preferred_http_bridge_reconnect_turn_state,
 )
-from app.modules.proxy._service.http_bridge.service_stubs import (
+from app.modules.proxy._service.http_bridge.socket_errors import socket_retired_error
+from app.modules.proxy._service.streaming.helpers import _upstream_turn_state_from_socket
+from app.modules.proxy._service.support import (
+    _copy_websocket_route_metadata_to_session,
+    _HTTPBridgeSession,
+    _WebSocketRequestState,
+    _WebSocketUpstreamControl,
+)
+from app.modules.proxy._service.websocket.helpers import _websocket_connect_deadline
+from app.modules.proxy.affinity import _extract_model_class
+from app.modules.proxy.load_balancer import AccountLease
+from app.modules.proxy.selection_diagnostics import enrich_selection_error
+from app.modules.proxy.service_helpers import (
     _await_cancelled_task,
     _estimated_lease_tokens_from_request_usage_budget,
     _headers_with_turn_state,
@@ -22,21 +36,7 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _record_same_account_takeover,
     _remaining_budget_seconds,
     _routing_strategy,
-    _service_get_settings,
-    _service_get_settings_cache,
-    _upstream_turn_state_from_socket,
-    _websocket_connect_deadline,
 )
-from app.modules.proxy._service.http_bridge.socket_errors import socket_retired_error
-from app.modules.proxy._service.support import (
-    _copy_websocket_route_metadata_to_session,
-    _HTTPBridgeSession,
-    _WebSocketRequestState,
-    _WebSocketUpstreamControl,
-)
-from app.modules.proxy.affinity import _extract_model_class
-from app.modules.proxy.load_balancer import AccountLease
-from app.modules.proxy.selection_diagnostics import enrich_selection_error
 
 logger = logging.getLogger("app.modules.proxy.service")
 _UPSTREAM_CLOSE_CODES_SKIP_SAME_ACCOUNT_RETRY = frozenset({1011})
@@ -83,8 +83,8 @@ class _HTTPBridgeReconnectMixin:
                                 "HTTP responses session bridge reader did not shut down cleanly",
                             ),
                         )
-            deadline = _websocket_connect_deadline(request_state, _service_get_settings().proxy_request_budget_seconds)
-            settings = await _service_get_settings_cache().get()
+            deadline = _websocket_connect_deadline(request_state, get_settings().proxy_request_budget_seconds)
+            settings = await get_settings_cache().get()
             session.api_key = request_state.api_key
             skip_same_account = session.last_upstream_close_code in _UPSTREAM_CLOSE_CODES_SKIP_SAME_ACCOUNT_RETRY
             forced_refresh_account_id = request_state.force_refresh_account_id
