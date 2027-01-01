@@ -198,7 +198,7 @@ def movements(current, previous):
                         continue
                     before = 0 if abs(before) < 1e-9 else before
                     after = 0 if abs(after) < 1e-9 else after
-                    if before == 0 or before == after:
+                    if before in (0, after):
                         continue
                     if abs(after - before) / abs(before) > 0.25:
                         moved.append(

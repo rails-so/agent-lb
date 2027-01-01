@@ -77,8 +77,6 @@ class _WebSocketOwnerMixin:
         _ = proxy
         del previous_response_id, api_key_id, request_cache_scope
 
-        return None
-
     async def _resolve_websocket_previous_response_owner(
         self,
         *,

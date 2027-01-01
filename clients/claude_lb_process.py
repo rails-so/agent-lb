@@ -104,9 +104,8 @@ def build_command(argv: list[str]) -> list[str]:
     if CCGPT_MODE:
         argv = without_option(without_option(argv, "--model"), "-m")
         command.extend(["--model", CCGPT_MODEL])
-    else:
-        if arg_value(argv, "--model", "-m") is None and not os.environ.get("ANTHROPIC_MODEL"):
-            command.extend(["--model", DEFAULT_CLAUDE_MODEL])
+    elif arg_value(argv, "--model", "-m") is None and not os.environ.get("ANTHROPIC_MODEL"):
+        command.extend(["--model", DEFAULT_CLAUDE_MODEL])
     effort_arg = arg_value(argv, "--effort")
     effort_env = (os.environ.get("CC_EFFORT_LEVEL") or "").strip()
 

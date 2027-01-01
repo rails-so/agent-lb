@@ -56,7 +56,11 @@ class LimitWarmupRepository:
             )
             .group_by(AccountLimitWarmup.account_id)
         )
-        return {account_id: completed_at for account_id, completed_at in (await self._session.execute(stmt)).all()}
+        return {
+            account_id: completed_at
+            for account_id, completed_at in (await self._session.execute(stmt)).tuples().all()
+            if completed_at is not None
+        }
 
     async def claim_continuous_attempt(
         self,

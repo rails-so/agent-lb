@@ -199,7 +199,7 @@ class ReportsRepository:
             alias_result = await self._session.execute(
                 select(Account.id, Account.alias).where(Account.id.in_(account_ids_found))
             )
-            alias_map = {account_id: alias for account_id, alias in alias_result.all()}
+            alias_map = dict(alias_result.tuples().all())
 
         return [
             AccountAggregateRow(

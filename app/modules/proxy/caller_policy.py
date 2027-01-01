@@ -29,8 +29,7 @@ def resolve_caller_selection_policy(
     if api_key is None:
         effective_traffic_class: TrafficClass = (
             TRAFFIC_CLASS_OPPORTUNISTIC
-            if traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC
-            or app_settings.proxy_unauthenticated_default_traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC
+            if TRAFFIC_CLASS_OPPORTUNISTIC in (traffic_class, app_settings.proxy_unauthenticated_default_traffic_class)
             else TRAFFIC_CLASS_FOREGROUND
         )
     else:

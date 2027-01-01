@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 def _is_sqlite_url(url: str) -> bool:
-    return url.startswith("sqlite+aiosqlite:///") or url.startswith("sqlite:///")
+    return url.startswith(("sqlite+aiosqlite:///", "sqlite:///"))
 
 
 def _is_sqlite_memory_url(url: str) -> bool:
@@ -111,7 +111,7 @@ class _SqliteBackupCreator(Protocol):
 
 
 def _ensure_sqlite_dir(url: str) -> None:
-    if not (url.startswith("sqlite+aiosqlite:") or url.startswith("sqlite:")):
+    if not url.startswith(("sqlite+aiosqlite:", "sqlite:")):
         return
 
     marker = ":///"

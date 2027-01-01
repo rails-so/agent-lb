@@ -58,7 +58,7 @@ def build(cursor: Any, end: datetime, turns: list[Turn], records: dict[str, Any]
     ]
     totals: dict[str, dict[str, Any]] = {}
     for bucket in buckets:
-        total = totals.setdefault(bucket["asker"], {name: 0 for name in METRICS})
+        total = totals.setdefault(bucket["asker"], dict.fromkeys(METRICS, 0))
         for name in METRICS:
             total[name] += bucket[name]
     for total in totals.values():

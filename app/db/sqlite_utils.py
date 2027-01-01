@@ -18,7 +18,7 @@ class SqliteIntegrityCheckMode(str, Enum):
 
 
 def sqlite_db_path_from_url(url: str) -> Path | None:
-    if not (url.startswith("sqlite+aiosqlite:") or url.startswith("sqlite:")):
+    if not url.startswith(("sqlite+aiosqlite:", "sqlite:")):
         return None
 
     marker = ":///"

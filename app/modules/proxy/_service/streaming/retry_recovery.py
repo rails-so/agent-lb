@@ -50,7 +50,7 @@ async def recover_stream_response_error(state: RetryState, exc: ProxyResponseErr
             if refresh_exc.is_permanent:
                 await state.proxy._load_balancer.mark_permanent_failure(state.account, refresh_exc.code)
             return
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+        except (aiohttp.ClientError, asyncio.TimeoutError) as connect_exc:
             retry_facade().logger.warning(
                 "Stream forced refresh/connect failed request_id=%s attempt=%s account_id=%s",
                 state.request_id,
@@ -58,7 +58,7 @@ async def recover_stream_response_error(state: RetryState, exc: ProxyResponseErr
                 state.account.id,
                 exc_info=True,
             )
-            state.message = str(exc) or "Request to upstream timed out"
+            state.message = str(connect_exc) or "Request to upstream timed out"
             if (
                 not state.require_preferred_account
                 and state.preferred_account_id is None

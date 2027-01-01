@@ -15,7 +15,7 @@ class UsageTally:
     def __init__(self, model: str | None) -> None:
         self.model = model
         self.message_id: str | None = None
-        self.tokens = {name: 0 for name in TOKEN_FIELDS.values()}
+        self.tokens = dict.fromkeys(TOKEN_FIELDS.values(), 0)
         self.seen = False
         self._pending = b""
 

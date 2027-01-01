@@ -32,13 +32,16 @@ class Pages:
             seen = self.stored.get(slug, {"n": 0})
             self.stored[slug] = {**asked, "n": seen["n"] + 1}
             reply = {"slug": slug, "title": asked["title"], "version": f"v{seen['n'] + 1}"}
-            return self.send(request, 200, {**reply, "public": False, "read": "owner"})
+            self.send(request, 200, {**reply, "public": False, "read": "owner"})
+            return
         if content := re.fullmatch(r"/content/([\w-]+)/v\d+", path):
             assert headers["x-frame-asset-token"] == "view-only"
-            return self.send(request, 200, self.stored[content[1]]["content"])
+            self.send(request, 200, self.stored[content[1]]["content"])
+            return
         page = self.stored.get(path.removeprefix("/api/frame/"))
         if page is None:
-            return self.send(request, 404, {"error": {"message": "secret detail"}})
+            self.send(request, 404, {"error": {"message": "secret detail"}})
+            return
         perm = {"role": "owner", "mode": self.sharing}
         self.send(
             request,

@@ -144,7 +144,7 @@ async def ordered_muse_events(source: AsyncIterator[bytes | str], identity: dict
                 identity["model"] = served
             kind = event.get("type")
             item = event.get("item")
-            if kind == "response.function_call_arguments.delta" or kind == "response.function_call_arguments.done":
+            if kind in ("response.function_call_arguments.delta", "response.function_call_arguments.done"):
                 continue
             if isinstance(item, dict) and item.get("type") == "function_call":
                 if kind == "response.output_item.added":

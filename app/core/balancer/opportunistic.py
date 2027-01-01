@@ -147,9 +147,8 @@ def _filter_opportunistic_candidates(
         elif policy == ROUTING_POLICY_PRESERVE:
             if _preserve_allows_opportunistic_burn(state, current, preserve_count=preserve_count):
                 preserve.append(state)
-        else:
-            if _has_other_usable_foreground_capacity(state, available, current) or _above_emergency_floor(state):
-                normal.append(state)
+        elif _has_other_usable_foreground_capacity(state, available, current) or _above_emergency_floor(state):
+            normal.append(state)
 
     if burn_first or normal or preserve:
         return [*burn_first, *normal, *preserve], None

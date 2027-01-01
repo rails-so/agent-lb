@@ -272,41 +272,40 @@ class UsageRepository(UsageHistoryTrends):
             finally:
                 await result.close()
             return grouped
-        else:
-            requested = values(column("account_id", String), name="requested_accounts").data(
-                [(account_id,) for account_id in dict.fromkeys(account_ids)]
+        requested = values(column("account_id", String), name="requested_accounts").data(
+            [(account_id,) for account_id in dict.fromkeys(account_ids)]
+        )
+        latest = (
+            select(
+                UsageHistory.id,
+                UsageHistory.account_id,
+                UsageHistory.used_percent,
+                UsageHistory.recorded_at,
+                UsageHistory.reset_at,
+                UsageHistory.window_minutes,
             )
-            latest = (
-                select(
-                    UsageHistory.id,
-                    UsageHistory.account_id,
-                    UsageHistory.used_percent,
-                    UsageHistory.recorded_at,
-                    UsageHistory.reset_at,
-                    UsageHistory.window_minutes,
-                )
-                .where(
-                    UsageHistory.account_id == requested.c.account_id,
-                    _window_clause(window),
-                    UsageHistory.recorded_at >= since,
-                )
-                .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
-                .limit(BULK_HISTORY_MAX_ROWS_PER_ACCOUNT)
-                .lateral("latest_history")
+            .where(
+                UsageHistory.account_id == requested.c.account_id,
+                _window_clause(window),
+                UsageHistory.recorded_at >= since,
             )
-            stmt = (
-                select(
-                    latest.c.id,
-                    latest.c.account_id,
-                    latest.c.used_percent,
-                    latest.c.recorded_at,
-                    latest.c.reset_at,
-                    latest.c.window_minutes,
-                )
-                .select_from(requested)
-                .join(latest, true())
-                .order_by(latest.c.account_id, latest.c.recorded_at.asc())
+            .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
+            .limit(BULK_HISTORY_MAX_ROWS_PER_ACCOUNT)
+            .lateral("latest_history")
+        )
+        stmt = (
+            select(
+                latest.c.id,
+                latest.c.account_id,
+                latest.c.used_percent,
+                latest.c.recorded_at,
+                latest.c.reset_at,
+                latest.c.window_minutes,
             )
+            .select_from(requested)
+            .join(latest, true())
+            .order_by(latest.c.account_id, latest.c.recorded_at.asc())
+        )
         result = await self._session.execute(stmt)
         grouped: dict[str, list[UsageHistorySnapshot]] = {}
         for row in result.all():

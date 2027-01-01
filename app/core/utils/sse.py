@@ -71,14 +71,13 @@ async def iter_idle_bounded_chunks(
                     wait_started = loop.time()
                     if handle is None:
                         handle = loop.call_at(wait_started + idle_seconds, _on_timeout)
-            else:
-                if first_byte_deadline is not None:
-                    if handle is None:
-                        handle = loop.call_at(first_byte_deadline, _on_timeout)
-                elif idle_seconds > 0:
-                    wait_started = loop.time()
-                    if handle is None:
-                        handle = loop.call_at(wait_started + idle_seconds, _on_timeout)
+            elif first_byte_deadline is not None:
+                if handle is None:
+                    handle = loop.call_at(first_byte_deadline, _on_timeout)
+            elif idle_seconds > 0:
+                wait_started = loop.time()
+                if handle is None:
+                    handle = loop.call_at(wait_started + idle_seconds, _on_timeout)
             waiting = True
             try:
                 chunk = await anext(iterator)
