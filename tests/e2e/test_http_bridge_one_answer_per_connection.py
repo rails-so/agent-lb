@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import random
+import sqlite3
 import string
 from collections import Counter
 from pathlib import Path
@@ -114,3 +116,19 @@ async def test_follow_ups_of_one_answer_wait_for_their_connection(tmp_path: Path
     assert answers == codes
     assert {provider.sockets[code] for code in codes} == {provider.sockets[first]}
     assert provider.most_running == 1
+
+
+async def test_a_live_conversation_takes_its_saved_row_back(tmp_path: Path) -> None:
+    provider = _StandInProvider()
+    async with _bridge_server(tmp_path, provider) as (client, _, _):
+        first, second = _codes(2)
+        assert await _ask(client, first, session="one-session") == first
+        database = next(tmp_path.rglob("*.db"))
+        with contextlib.closing(sqlite3.connect(database, timeout=10)) as db:
+            assert db.execute("SELECT latest_response_id FROM http_bridge_sessions").fetchall() == [(f"resp_{first}",)]
+            db.execute("UPDATE http_bridge_sessions SET owner_epoch = owner_epoch + 1")
+            db.commit()
+        assert await _ask(client, second, session="one-session") == second
+        with contextlib.closing(sqlite3.connect(database, timeout=10)) as db:
+            assert db.execute("SELECT latest_response_id FROM http_bridge_sessions").fetchall() == [(f"resp_{second}",)]
+    assert len(set(provider.sockets.values())) == 1

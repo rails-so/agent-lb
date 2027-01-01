@@ -1103,12 +1103,14 @@ class _HTTPBridgeMixin(
         if session.durable_session_id is None or session.durable_owner_epoch is None:
             return
         try:
-            await self._durable_bridge.renew_live_session(
+            renewed = await self._durable_bridge.renew_live_session(
                 session_id=session.durable_session_id,
                 owner_epoch=session.durable_owner_epoch,
                 lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
                 latest_turn_state=session.downstream_turn_state,
             )
+            if renewed is None:
+                await self._claim_durable_http_bridge_session(session)
         except Exception:
             logger.warning("Failed to renew durable HTTP bridge session lease", exc_info=True)
 
