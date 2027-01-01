@@ -225,9 +225,14 @@ class AnthropicBookkeepingMixin:
         unified_5h_utilization: float | None = None,
         unified_7d_utilization: float | None = None,
         response_metadata: AnthropicResponseMetadata | None = None,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         await self._finalize_api_key_reservation(
-            reservation, model=model, usage=usage, cache_creation_tier=cache_creation_tier
+            reservation,
+            model=model,
+            usage=usage,
+            cache_creation_tier=cache_creation_tier,
+            keep_at_least_reserved=keep_at_least_reserved,
         )
         await self._load_balancer.record_error(account)
         await self._persist_request_log(

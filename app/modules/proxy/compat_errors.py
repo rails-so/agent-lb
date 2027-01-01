@@ -36,9 +36,9 @@ def refresh_due(provider_name: str, status: int, account_id: str, retried_accoun
 
 
 def rejects_key(provider_name: str, status: int, error_code: str) -> bool:
-    if provider_name == ANTHROPIC_PROVIDER_NAME:
+    if provider_name in {ANTHROPIC_PROVIDER_NAME, GROK_PROVIDER_NAME}:
         return False
-    if provider_name in {KIMI_PROVIDER_NAME, GROK_PROVIDER_NAME}:
+    if provider_name == KIMI_PROVIDER_NAME:
         return status == 401 and error_code == "upstream_401"
     return True
 

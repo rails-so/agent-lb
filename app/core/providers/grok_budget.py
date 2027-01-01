@@ -14,6 +14,7 @@ GROK_BASE_INPUT_OVERHEAD_TOKENS = 256
 GROK_ITEM_OVERHEAD_TOKENS = 16
 GROK_DEFAULT_OUTPUT_TOKENS = 4_096
 GROK_MIN_AUTO_OUTPUT_TOKENS = 256
+GROK_MIN_RESERVATION_MICRODOLLARS = 50_000
 
 GROK_DEFAULT_REASONING_EFFORT: dict[str, str] = {
     "grok-4.7": "high",
@@ -250,7 +251,7 @@ def size_grok_output_tokens_for_remaining(
     budget: GrokRequestBudget,
     remaining_microdollars: int,
 ) -> tuple[int, int] | None:
-    if remaining_microdollars <= 0:
+    if remaining_microdollars < GROK_MIN_RESERVATION_MICRODOLLARS:
         return None
     rates = _grok_effective_rates(model, input_tokens=budget.input_tokens)
     if rates is None:
@@ -259,7 +260,10 @@ def size_grok_output_tokens_for_remaining(
     if budget.requested_output_tokens is not None:
         effective_output = max(budget.requested_output_tokens, budget.tool_output_tokens)
         total_output = effective_output + budget.reasoning_tokens
-        cost = int(ceil(Decimal(budget.input_tokens) * in_rate + Decimal(total_output) * out_rate))
+        cost = max(
+            GROK_MIN_RESERVATION_MICRODOLLARS,
+            int(ceil(Decimal(budget.input_tokens) * in_rate + Decimal(total_output) * out_rate)),
+        )
         if cost > remaining_microdollars:
             return None
         return budget.requested_output_tokens, cost
@@ -271,17 +275,20 @@ def size_grok_output_tokens_for_remaining(
         return None
     if budget.tool_output_tokens > 0:
         chosen = min(budget.default_output_tokens, budget.tool_output_tokens)
-        cost = int(ceil(Decimal(budget.input_tokens) * in_rate + Decimal(floor_output) * out_rate))
+        cost = max(
+            GROK_MIN_RESERVATION_MICRODOLLARS,
+            int(ceil(Decimal(budget.input_tokens) * in_rate + Decimal(floor_output) * out_rate)),
+        )
         if cost > remaining_microdollars:
             return None
         return chosen, cost
     chosen = min(budget.default_output_tokens, int(available // out_rate))
     if chosen < budget.min_auto_output_tokens:
         return None
-    cost = int(ceil(floor_exact + Decimal(chosen) * out_rate))
+    cost = max(GROK_MIN_RESERVATION_MICRODOLLARS, int(ceil(floor_exact + Decimal(chosen) * out_rate)))
     while cost > remaining_microdollars and chosen > budget.min_auto_output_tokens:
         chosen -= 1
-        cost = int(ceil(floor_exact + Decimal(chosen) * out_rate))
+        cost = max(GROK_MIN_RESERVATION_MICRODOLLARS, int(ceil(floor_exact + Decimal(chosen) * out_rate)))
     if cost > remaining_microdollars:
         return None
     return chosen, cost

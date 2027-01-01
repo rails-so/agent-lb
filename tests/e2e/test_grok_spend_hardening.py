@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
 from datetime import timedelta
@@ -368,6 +369,13 @@ async def test_grok_input_estimation_and_conflicting_reasoning_cannot_bypass_cap
 async def test_grok_settles_cost_in_usd_ticks_and_forfeits_empty_usage_and_5xx_retry(async_client, hardening_grok):
     await _add_grok_account("grok-hard-a")
     await _add_grok_account("grok-hard-b")
+    chat_req = {
+        "model": "grok-4.7",
+        "reasoning_effort": "low",
+        "max_completion_tokens": 256,
+        "messages": [{"role": "user", "content": "hi"}],
+        "stream": False,
+    }
 
     ticks_key_id, ticks_token = await _create_capped_key("hard-ticks", 300_000)
     hardening_grok.responses.append(
@@ -416,15 +424,7 @@ async def test_grok_settles_cost_in_usd_ticks_and_forfeits_empty_usage_and_5xx_r
         )
     )
     empty_resp = await async_client.post(
-        "/v1/chat/completions",
-        headers={"Authorization": f"Bearer {empty_token}"},
-        json={
-            "model": "grok-4.7",
-            "reasoning_effort": "low",
-            "max_completion_tokens": 256,
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": False,
-        },
+        "/v1/chat/completions", headers={"Authorization": f"Bearer {empty_token}"}, json=chat_req
     )
     assert empty_resp.status_code == 200
     assert await _limit_current_value(empty_key_id) >= 50_000
@@ -434,15 +434,7 @@ async def test_grok_settles_cost_in_usd_ticks_and_forfeits_empty_usage_and_5xx_r
     hardening_grok.responses.append((503, {"error": {"message": "overloaded", "type": "server_error"}}))
     hardening_grok.responses.append((429, {"error": {"message": "rate limited", "type": "rate_limit_error"}}))
     retry_resp = await async_client.post(
-        "/v1/chat/completions",
-        headers={"Authorization": f"Bearer {retry_token}"},
-        json={
-            "model": "grok-4.7",
-            "reasoning_effort": "low",
-            "max_completion_tokens": 256,
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": False,
-        },
+        "/v1/chat/completions", headers={"Authorization": f"Bearer {retry_token}"}, json=chat_req
     )
     assert retry_resp.status_code in {429, 503}
     assert await _limit_current_value(retry_key_id) >= 50_000
@@ -454,15 +446,7 @@ async def test_grok_settles_cost_in_usd_ticks_and_forfeits_empty_usage_and_5xx_r
     hardening_grok.responses.append((503, {"error": {"message": "overloaded", "type": "server_error"}}))
     hardening_grok.responses.append((400, {"error": {"message": "bad request", "type": "invalid_request_error"}}))
     retry_400_resp = await async_client.post(
-        "/v1/chat/completions",
-        headers={"Authorization": f"Bearer {retry_400_token}"},
-        json={
-            "model": "grok-4.7",
-            "reasoning_effort": "low",
-            "max_completion_tokens": 256,
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": False,
-        },
+        "/v1/chat/completions", headers={"Authorization": f"Bearer {retry_400_token}"}, json=chat_req
     )
     assert retry_400_resp.status_code in {400, 503}
     assert await _limit_current_value(retry_400_key_id) >= 50_000
@@ -504,37 +488,28 @@ async def test_grok_403_keeps_account_active_and_charges_policy_fee_and_5xx_then
     await _add_grok_account("grok-s11-2")
     fee_key_id, fee_token = await _create_capped_key("hard-403-fee", 300_000)
     headers = {"Authorization": f"Bearer {fee_token}"}
+    base_req = {
+        "model": "grok-4.7",
+        "reasoning": {"effort": "low"},
+        "max_output_tokens": 256,
+        "input": "hi",
+        "stream": False,
+    }
 
     hardening_grok.responses.append((403, {"error": {"message": "policy violation", "type": "permission_error"}}))
-    resp_403 = await async_client.post(
-        "/v1/responses",
-        headers=headers,
-        json={
-            "model": "grok-4.7",
-            "reasoning": {"effort": "low"},
-            "max_output_tokens": 256,
-            "input": "hi",
-            "stream": False,
-        },
-    )
+    resp_403 = await async_client.post("/v1/responses", headers=headers, json=base_req)
     assert resp_403.status_code == 403
     assert await _limit_current_value(fee_key_id) == 50_000
 
     async with get_background_session() as session:
-        statuses = (await session.execute(select(Account.status).where(Account.provider == GROK_PROVIDER_NAME))).scalars().all()
+        statuses = (
+            (await session.execute(select(Account.status).where(Account.provider == GROK_PROVIDER_NAME)))
+            .scalars()
+            .all()
+        )
         assert all(status == AccountStatus.ACTIVE for status in statuses)
 
-    ok_after_403 = await async_client.post(
-        "/v1/responses",
-        headers=headers,
-        json={
-            "model": "grok-4.7",
-            "reasoning": {"effort": "low"},
-            "max_output_tokens": 256,
-            "input": "hi",
-            "stream": False,
-        },
-    )
+    ok_after_403 = await async_client.post("/v1/responses", headers=headers, json=base_req)
     assert ok_after_403.status_code == 200
 
     retry_ok_key_id, retry_ok_token = await _create_capped_key("hard-5xx-then-200", 300_000)
@@ -555,13 +530,28 @@ async def test_grok_403_keeps_account_active_and_charges_policy_fee_and_5xx_then
     retry_ok = await async_client.post(
         "/v1/responses",
         headers={"Authorization": f"Bearer {retry_ok_token}"},
-        json={
-            "model": "grok-4.7",
-            "reasoning": {"effort": "low"},
-            "max_output_tokens": 256,
-            "input": "hi",
-            "stream": False,
-        },
+        json=base_req,
     )
     assert retry_ok.status_code == 200
     assert await _limit_current_value(retry_ok_key_id) >= 50_000
+
+
+async def test_grok_5_beta_concurrent_403_policy_fees_never_exceed_cap(async_client, hardening_grok):
+    await _add_grok_account("grok-5-conc-1")
+    conc_key_id, conc_token = await _create_capped_key("hard-grok5-403", 250_000)
+    headers = {"Authorization": f"Bearer {conc_token}"}
+    body = {
+        "model": "grok-5-beta",
+        "reasoning": {"effort": "low"},
+        "max_output_tokens": 256,
+        "input": "hi",
+        "stream": False,
+    }
+    for _ in range(25):
+        hardening_grok.responses.append((403, {"error": {"message": "policy violation", "type": "permission_error"}}))
+
+    resps = await asyncio.gather(*(async_client.post("/v1/responses", headers=headers, json=body) for _ in range(20)))
+    codes = [r.status_code for r in resps]
+    assert codes.count(403) <= 5
+    assert codes.count(429) >= 15
+    assert await _limit_current_value(conc_key_id) <= 250_000

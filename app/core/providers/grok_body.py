@@ -67,8 +67,8 @@ def validate_grok_request_body(body: Mapping[str, Any]) -> str | None:
         if key not in _ALLOWED_GROK_TOP_LEVEL_FIELDS:
             return f"Grok models do not support '{key}' through Agent LB."
     n_value = body.get("n")
-    if isinstance(n_value, int) and not isinstance(n_value, bool) and n_value > 1:
-        return "Grok models do not support n > 1."
+    if n_value is not None and (isinstance(n_value, bool) or not isinstance(n_value, int) or n_value != 1):
+        return "Grok models only support n = 1."
     service_tier = body.get("service_tier")
     if service_tier is not None:
         if not isinstance(service_tier, str) or service_tier.strip().lower() not in _ALLOWED_GROK_SERVICE_TIERS:

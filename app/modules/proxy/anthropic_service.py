@@ -271,7 +271,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
             model_error: AnthropicProxyError | None = None
             last_error_status: int | None = None
             last_error_message: str | None = None
-            saw_potentially_billable_failure = False
+            billable_failure = False
             streamed_bytes = False
 
             last_stall: UpstreamStallTimeout | None = None
@@ -417,8 +417,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     sleep_fn=_CONNECT_RETRY_SLEEP,
                                 )
                                 async with connect_cm as resp:
-                                    if connect_cm.retried:
-                                        saw_potentially_billable_failure = True
+                                    billable_failure |= connect_cm.retried
                                     await admission_stack.aclose()
                                     quota_observed_at = datetime.now(timezone.utc).replace(tzinfo=None)
                                     unified_headers = (
@@ -574,7 +573,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         last_error_message = error_message
                                         continue
                                     if resp.status in TRANSIENT_UPSTREAM_STATUSES:
-                                        saw_potentially_billable_failure = True
+                                        billable_failure = True
                                         error_message = await read_error_message(resp)
                                         await self._load_balancer.record_error(account)
                                         await circuit_guard.record_http_status(resp.status)
@@ -593,7 +592,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     if resp.status >= 400:
                                         error_details = await read_error_details(resp)
                                         if resp.status >= 500:
-                                            saw_potentially_billable_failure = True
+                                            billable_failure = True
                                             await self._load_balancer.record_error(account)
                                         await circuit_guard.record_http_status(resp.status)
                                         await self._persist_request_log(
@@ -709,6 +708,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         quota_observed_at=quota_observed_at,
                                         unified_5h_utilization=unified_5h_utilization,
                                         unified_7d_utilization=unified_7d_utilization,
+                                        keep_at_least_reserved=provider_name == "grok" and billable_failure,
                                     )
                                     try:
                                         async for chunk in stall_bounded_chunks(
@@ -840,8 +840,6 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         usage=usage,
                                         latency_first_token_ms=latency_first_token_ms,
                                         response_metadata=response_metadata,
-                                        keep_at_least_reserved=provider_name == "grok"
-                                        and saw_potentially_billable_failure,
                                     )
                                     return
                             stall = stall_catcher.stall
@@ -881,10 +879,11 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     unified_5h_utilization=unified_5h_utilization,
                                     unified_7d_utilization=unified_7d_utilization,
                                     response_metadata=response_metadata,
+                                    keep_at_least_reserved=provider_name == "grok" and billable_failure,
                                 )
                             )
                             if not streamed_bytes:
-                                saw_potentially_billable_failure = True
+                                billable_failure = True
                                 last_stall = stall
                                 last_error_status = 529
                                 last_error_message = str(stall)
@@ -930,7 +929,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     )
                     raise AnthropicProxyError(503, message, code=code) from exc
                 except AnthropicProxyError as exc:
-                    if provider_name == "grok" and saw_potentially_billable_failure:
+                    if provider_name == "grok" and billable_failure:
                         await self._forfeit_api_key_reservation(api_key_reservation)
                     fallback = model_error or (mirror_error if last_error_message is None else None)
                     if fallback is not None and pool_exhausted(exc, provider_name):
@@ -987,7 +986,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     api_key_reservation,
                     keep_spent=provider_name == "grok"
                     and last_account is not None
-                    and (saw_potentially_billable_failure or last_error_status is None or last_error_status >= 500),
+                    and (billable_failure or last_error_status is None or last_error_status >= 500),
                 )
                 await self._persist_request_log(
                     account=last_account,
