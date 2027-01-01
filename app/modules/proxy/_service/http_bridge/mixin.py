@@ -31,13 +31,13 @@ from app.db.models import (
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyRequestUsageBudget
 from app.modules.proxy._service.http_bridge.helpers import (
-    _DEFAULT_HTTP_BRIDGE_SESSION_MODE,
+    _HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
     _durable_bridge_lookup_allows_local_reuse,
     _http_bridge_allow_durable_takeover,
     _http_bridge_can_recover_during_drain,
     _http_bridge_continuity_lost_error_envelope,
-    _http_bridge_durable_lease_ttl_seconds,
     _http_bridge_eviction_priority,
+    _http_bridge_mode_requires_preferred_account,
     _http_bridge_previous_response_alias_key,
     _http_bridge_request_counts_against_queue,
     _http_bridge_session_allows_api_key,
@@ -50,10 +50,11 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _is_missing_durable_bridge_table_error,
     _log_http_bridge_event,
     _log_http_bridge_startup_wait_timeout,
+    _PreviousResponseRecoverySessionMode,
+    _PrimaryBridgeSessionMode,
     _record_bridge_drain_recovery_allowed,
     _record_bridge_first_turn_timeout,
     _record_bridge_reattach,
-    _resolve_http_bridge_session_mode,
 )
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
 from app.modules.proxy._service.http_bridge.reconnect import _HTTPBridgeReconnectMixin
@@ -344,17 +345,14 @@ class _HTTPBridgeMixin(
         max_sessions: int,
         response_create_concurrency: int = 64,
         previous_response_id: str | None = None,
-        mode: _HTTPBridgeSessionMode = _DEFAULT_HTTP_BRIDGE_SESSION_MODE,
+        mode: _HTTPBridgeSessionMode,
         durable_lookup: DurableBridgeLookup | None = None,
         request_stage: str = "first_turn",
         preferred_account_id: str | None = None,
         request_usage_budget: ApiKeyRequestUsageBudget | None = None,
     ) -> "_HTTPBridgeSession":
         settings = get_settings()
-        mode_policy = _resolve_http_bridge_session_mode(mode)
-        allow_missing_generated_turn_state_rebind = mode_policy.allow_missing_generated_turn_state_rebind
-        allow_previous_response_recovery_rebind = mode_policy.allow_previous_response_recovery_rebind
-        fallback_on_preferred_account_unavailable = mode_policy.fallback_on_preferred_account_unavailable
+        preferred_account_required = _http_bridge_mode_requires_preferred_account(mode)
         api_key_id = api_key.id if api_key is not None else None
         incoming_turn_state = _sticky_key_from_turn_state_header(headers)
         incoming_session_key = _sticky_key_from_session_header(headers)
@@ -394,7 +392,7 @@ class _HTTPBridgeMixin(
                                 session=alias_session,
                                 previous_response_id=previous_response_id,
                                 preferred_account_id=preferred_account_id,
-                                require_preferred_account=not fallback_on_preferred_account_unavailable,
+                                require_preferred_account=preferred_account_required,
                             )
                         ):
                             self._http_bridge_turn_state_index.pop(alias_index_key, None)
@@ -428,7 +426,7 @@ class _HTTPBridgeMixin(
                                     session=previous_session,
                                     previous_response_id=previous_response_id,
                                     preferred_account_id=preferred_account_id,
-                                    require_preferred_account=not fallback_on_preferred_account_unavailable,
+                                    require_preferred_account=preferred_account_required,
                                 )
                             ):
                                 key = previous_session.key
@@ -480,7 +478,7 @@ class _HTTPBridgeMixin(
                         session=existing,
                         previous_response_id=previous_response_id,
                         preferred_account_id=preferred_account_id,
-                        require_preferred_account=not fallback_on_preferred_account_unavailable,
+                        require_preferred_account=preferred_account_required,
                     )
                 ):
                     current_instance = settings.http_responses_session_bridge_instance_id
@@ -628,7 +626,7 @@ class _HTTPBridgeMixin(
                     session_to_return_after_close is None
                     and previous_response_id is not None
                     and not used_session_header_fallback
-                    and not allow_previous_response_recovery_rebind
+                    and not isinstance(mode, _PreviousResponseRecoverySessionMode)
                     and durable_lookup is None
                 ):
                     _record_continuity_fail_closed(
@@ -661,7 +659,7 @@ class _HTTPBridgeMixin(
                     elif (
                         incoming_turn_state is not None
                         and incoming_turn_state.startswith("http_turn_")
-                        and not allow_missing_generated_turn_state_rebind
+                        and not isinstance(mode, _PrimaryBridgeSessionMode)
                     ):
                         _record_continuity_fail_closed(
                             surface="http_bridge",
@@ -834,7 +832,7 @@ class _HTTPBridgeMixin(
                         session=session,
                         previous_response_id=previous_response_id,
                         preferred_account_id=preferred_account_id,
-                        require_preferred_account=not fallback_on_preferred_account_unavailable,
+                        require_preferred_account=preferred_account_required,
                     )
                 ):
                     current_instance = settings.http_responses_session_bridge_instance_id
@@ -864,7 +862,7 @@ class _HTTPBridgeMixin(
             created_session: _HTTPBridgeSession | None = None
             session_registered = False
             require_preferred_account = (previous_response_id is not None and preferred_account_id is not None) or (
-                preferred_account_id is not None and not fallback_on_preferred_account_unavailable
+                preferred_account_id is not None and preferred_account_required
             )
             try:
                 created_session = await self._create_http_bridge_session(
@@ -878,7 +876,7 @@ class _HTTPBridgeMixin(
                     request_stage=request_stage,
                     preferred_account_id=preferred_account_id,
                     require_preferred_account=require_preferred_account,
-                    fallback_on_preferred_account_unavailable=fallback_on_preferred_account_unavailable,
+                    fallback_on_preferred_account_unavailable=not preferred_account_required,
                     request_usage_budget=request_usage_budget,
                 )
                 await self._claim_durable_http_bridge_session(
@@ -1113,7 +1111,7 @@ class _HTTPBridgeMixin(
                     session_key_value=session.key.affinity_key,
                     api_key_id=session.key.api_key_id,
                     instance_id=current_instance,
-                    lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),
+                    lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
                     account_id=session.account.id,
                     model=session.request_model,
                     service_tier=None,
@@ -1140,7 +1138,6 @@ class _HTTPBridgeMixin(
                     ),
                     cache_key_family=session.key.affinity_kind,
                     model_class=_extract_model_class(session.request_model) if session.request_model else None,
-                    owner_check_applied=True,
                 )
                 if PROMETHEUS_AVAILABLE and bridge_instance_mismatch_total is not None:
                     bridge_instance_mismatch_total.labels(outcome="retry").inc()
@@ -1148,7 +1145,7 @@ class _HTTPBridgeMixin(
                     409,
                     openai_error(
                         "bridge_instance_mismatch",
-                        "HTTP bridge session is owned by a different instance; retry to reach the correct replica",
+                        "HTTP bridge session is owned by another server; retry",
                         error_type="server_error",
                     ),
                 )
@@ -1187,7 +1184,7 @@ class _HTTPBridgeMixin(
                 api_key_id=session.key.api_key_id,
                 instance_id=get_settings().http_responses_session_bridge_instance_id,
                 owner_epoch=session.durable_owner_epoch,
-                lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),
+                lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
                 latest_turn_state=session.downstream_turn_state,
                 latest_response_id=None,
             )

@@ -66,7 +66,7 @@ from app.modules.proxy.service_helpers import (
 )
 
 logger = logging.getLogger("app.modules.proxy.service")
-_DURABLE_BRIDGE_LEASE_TTL_SECONDS = 30.0
+_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS = 30.0
 
 
 def _partial_output_proxy_error_event_block(
@@ -148,36 +148,12 @@ class _PreviousResponseRecoverySessionMode:
 type _HTTPBridgeSessionMode = _PrimaryBridgeSessionMode | _FreshBridgeSessionMode | _PreviousResponseRecoverySessionMode
 
 
-_DEFAULT_HTTP_BRIDGE_SESSION_MODE: _HTTPBridgeSessionMode = _PrimaryBridgeSessionMode()
-
-
-@dataclass(frozen=True, slots=True)
-class _HTTPBridgeSessionModePolicy:
-    allow_missing_generated_turn_state_rebind: bool
-    allow_previous_response_recovery_rebind: bool
-    fallback_on_preferred_account_unavailable: bool
-
-
-def _resolve_http_bridge_session_mode(mode: _HTTPBridgeSessionMode) -> _HTTPBridgeSessionModePolicy:
+def _http_bridge_mode_requires_preferred_account(mode: _HTTPBridgeSessionMode) -> bool:
     match mode:
-        case _PrimaryBridgeSessionMode(preferred_account_policy=preferred_account_policy):
-            return _HTTPBridgeSessionModePolicy(
-                allow_missing_generated_turn_state_rebind=True,
-                allow_previous_response_recovery_rebind=False,
-                fallback_on_preferred_account_unavailable=preferred_account_policy == "prefer",
-            )
+        case _PrimaryBridgeSessionMode() | _PreviousResponseRecoverySessionMode():
+            return mode.preferred_account_policy == "require"
         case _FreshBridgeSessionMode():
-            return _HTTPBridgeSessionModePolicy(
-                allow_missing_generated_turn_state_rebind=False,
-                allow_previous_response_recovery_rebind=False,
-                fallback_on_preferred_account_unavailable=True,
-            )
-        case _PreviousResponseRecoverySessionMode(preferred_account_policy=preferred_account_policy):
-            return _HTTPBridgeSessionModePolicy(
-                allow_missing_generated_turn_state_rebind=False,
-                allow_previous_response_recovery_rebind=True,
-                fallback_on_preferred_account_unavailable=preferred_account_policy == "prefer",
-            )
+            return False
         case _:
             assert_never(mode)
 
@@ -506,18 +482,10 @@ def _durable_bridge_lookup_allows_local_reuse(
     return owner_instance == current_instance
 
 
-def _http_bridge_allow_durable_takeover(
-    lookup: DurableBridgeLookup | None,
-    *,
-    current_instance: str | None = None,
-) -> bool:
+def _http_bridge_allow_durable_takeover(lookup: DurableBridgeLookup | None, *, current_instance: str) -> bool:
     owner_instance = _durable_bridge_lookup_active_owner(lookup)
-    if owner_instance is None:
+    if lookup is None or owner_instance is None or owner_instance != current_instance:
         return True
-    if current_instance is not None and owner_instance != current_instance:
-        return True
-    if lookup is None:
-        return False
     return lookup.state in {
         HttpBridgeSessionState.DRAINING,
         HttpBridgeSessionState.CLOSED,
@@ -585,10 +553,6 @@ def _is_missing_durable_bridge_table_error(exc: Exception) -> bool:
     if "http_bridge_sessions" not in message and "http_bridge_session_aliases" not in message:
         return False
     return "no such table" in message or "does not exist" in message or "undefinedtable" in message
-
-
-def _http_bridge_durable_lease_ttl_seconds() -> float:
-    return _DURABLE_BRIDGE_LEASE_TTL_SECONDS
 
 
 def _effective_http_bridge_idle_ttl_seconds(
@@ -739,7 +703,6 @@ def _log_http_bridge_event(
     detail: str | None = None,
     cache_key_family: str | None = None,
     model_class: str | None = None,
-    owner_check_applied: bool | None = None,
 ) -> None:
     level = logging.INFO
     if event in {
@@ -759,7 +722,7 @@ def _log_http_bridge_event(
         level,
         "http_bridge_event event=%s bridge_kind=%s bridge_key=%s account_id=%s"
         " model=%s pending=%s detail=%s cache_key_family=%s model_class=%s"
-        " key_strength=%s owner_check_applied=%s",
+        " key_strength=%s",
         event,
         key.affinity_kind,
         _hash_identifier(key.affinity_key),
@@ -770,5 +733,4 @@ def _log_http_bridge_event(
         cache_key_family,
         model_class,
         _http_bridge_key_strength(key),
-        owner_check_applied,
     )

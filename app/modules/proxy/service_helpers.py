@@ -295,14 +295,6 @@ def _record_same_account_takeover(*, preferred_account_id: str | None, selected_
         bridge_same_account_takeover_total.labels(outcome="fallback").inc()
 
 
-def _header_value_case_insensitive(headers: Mapping[str, str], name: str) -> str | None:
-    target = name.lower()
-    for key, value in headers.items():
-        if key.lower() == target:
-            return value
-    return None
-
-
 def _service_tier_from_event_payload(payload: dict[str, JsonValue] | None) -> str | None:
     if not isinstance(payload, dict):
         return None

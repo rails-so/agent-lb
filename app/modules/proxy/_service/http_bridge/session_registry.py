@@ -6,7 +6,7 @@ from app.core.config.settings import get_settings
 from app.db.models import AccountStatus
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_durable_lease_ttl_seconds,
+    _HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
     _http_bridge_previous_response_alias_key,
     _http_bridge_session_allows_api_key,
     _http_bridge_session_retiring_with_visible_requests,
@@ -40,7 +40,7 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
                     instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     turn_state=turn_state,
-                    lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),
+                    lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
                 )
             except Exception:
                 logger.warning("Failed to persist durable HTTP bridge turn-state alias", exc_info=True)
@@ -75,7 +75,7 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
                     instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     response_id=stripped_response_id,
-                    lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),
+                    lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
                     input_item_count=input_item_count,
                     input_full_fingerprint=input_full_fingerprint,
                 )

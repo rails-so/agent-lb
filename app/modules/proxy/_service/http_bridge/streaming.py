@@ -604,7 +604,6 @@ class _HTTPBridgeStreamingMixin:
                     detail="reason=lane_busy" if lane_busy else "reason=bridge_local_pressure",
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
-                    owner_check_applied=False,
                 )
                 reroute_key = _HTTPBridgeSessionKey(
                     "internal_soft_affinity_reroute",
@@ -679,7 +678,6 @@ class _HTTPBridgeStreamingMixin:
                         detail="outcome=preserve_hard_affinity_session",
                         cache_key_family=bridge_session_key.affinity_kind,
                         model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
-                        owner_check_applied=True,
                     )
                 raise
 
@@ -694,7 +692,6 @@ class _HTTPBridgeStreamingMixin:
                     detail="outcome=retry_without_previous_response_id",
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
-                    owner_check_applied=True,
                 )
                 await self._close_http_bridge_session(session, reason="context_overflow_fresh_turn")
                 recovery_path = "context_overflow_fresh_turn"
@@ -712,7 +709,6 @@ class _HTTPBridgeStreamingMixin:
                     detail="outcome=close_session_after_context_length_exceeded",
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
-                    owner_check_applied=True,
                 )
                 await self._close_http_bridge_session(session, reason="context_overflow_rollover")
                 raise
@@ -727,7 +723,6 @@ class _HTTPBridgeStreamingMixin:
                     detail="outcome=local_rebind_after_local_error",
                     cache_key_family=bridge_session_key.affinity_kind,
                     model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
-                    owner_check_applied=True,
                 )
                 await self._close_http_bridge_session(session, reason="previous_response_recovery")
                 recovery_path = "local_previous_response_error"
@@ -1122,7 +1117,9 @@ class _HTTPBridgeStreamingMixin:
                 keepalive_count = 0
                 block_payload, block_event_type = read_event_block(event_block)
                 if request_state.latency_first_token_ms is None and is_first_output_event(block_event_type):
-                    request_state.latency_first_token_ms = int((time.monotonic() - request_state.started_at) * 1000)
+                    request_state.latency_first_token_ms = int(
+                        (time.monotonic() - request_state.started_at) * 1000
+                    )
                 if not propagate_http_errors and is_previous_response_not_found_error(
                     code=_normalize_error_code(
                         _websocket_event_error_code(block_event_type, block_payload),
