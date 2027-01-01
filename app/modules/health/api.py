@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import timedelta
 from hashlib import sha256
 from ipaddress import ip_address
@@ -20,6 +21,31 @@ from app.modules.health.schemas import BridgeRingInfo, HealthCheckResponse, Heal
 from app.modules.proxy.ring_membership import RING_STALE_THRESHOLD_SECONDS
 
 router = APIRouter(tags=["health"])
+
+KEPT_READY_SECONDS = 15.0
+_kept_ready: tuple[float, HealthCheckResponse] | None = None
+
+
+def forget_ready() -> None:
+    global _kept_ready
+    _kept_ready = None
+
+
+def kept_ready(now: float) -> HealthCheckResponse | None:
+    if _kept_ready is None:
+        return None
+    asked_at, answer = _kept_ready
+    ring = answer.bridge_ring
+    if now - asked_at >= KEPT_READY_SECONDS or ring is None or _bridge_readiness_failure_detail(ring) is not None:
+        return None
+    return answer
+
+
+async def keep_ready() -> None:
+    global _kept_ready
+    asked_at = time.monotonic()
+    answer = await _ask_database()
+    _kept_ready = (asked_at, answer)
 
 
 def _is_internal_client_host(client_host: str | None) -> bool:
@@ -64,6 +90,13 @@ async def health_ready() -> HealthCheckResponse:
     if draining:
         raise HTTPException(status_code=503, detail="Service is draining")
 
+    kept = kept_ready(time.monotonic())
+    if kept is not None:
+        return kept
+    return await _ask_database()
+
+
+async def _ask_database() -> HealthCheckResponse:
     try:
         async for session in get_session():
             try:

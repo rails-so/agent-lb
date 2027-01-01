@@ -204,7 +204,9 @@ async def lifespan(app: FastAPI):
             await asyncio.sleep(RING_HEARTBEAT_INTERVAL_SECONDS)
             try:
                 await svc.heartbeat(iid, endpoint_base_url=bridge_endpoint_base_url)
+                await health_api.keep_ready()
             except Exception:
+                health_api.forget_ready()
                 logger.warning("Ring heartbeat failed", exc_info=True)
 
     async def _register_and_heartbeat(svc: RingMembershipService, iid: str) -> None:

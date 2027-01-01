@@ -1,0 +1,1 @@
+Answer the gateway's readiness check from its regular database heartbeat, so a busy database no longer makes a healthy gateway look down. The local failover proxy takes its check limit and retry time from AGENT_LB_HEALTH_TIMEOUT and AGENT_LB_TRY_DURATION, for machines with only one gateway.
