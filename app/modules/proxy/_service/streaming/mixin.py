@@ -537,11 +537,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                             settlement.response_id = response_id
                         if event_type == "response.incomplete":
                             status = "error"
-                        elif (
-                            event_type == "response.completed"
-                            and status == "success"
-                            and (saw_tool_pause or responses_event_has_tool_pause(ev_payload))
-                        ):
+                        elif event_type == "response.completed" and status == "success" and (saw_tool_pause or responses_event_has_tool_pause(ev_payload)):
                             status = "interrupted"
                     if event_type == "response.completed" and suppressed_duplicate_tool_call:
                         (
@@ -619,9 +615,7 @@ class _StreamingMixin(_StreamingRetryMixin):
             error_message = f"Upstream proxy route unavailable: {exc.reason}"
             settlement.record_success = settlement.account_health_error = False
             settlement.error = {"message": error_message}
-            yield format_sse_event(
-                response_failed_event("upstream_proxy_unavailable", error_message, response_id=request_id)
-            )
+            yield format_sse_event(response_failed_event("upstream_proxy_unavailable", error_message, response_id=request_id))
             return
         except (asyncio.CancelledError, GeneratorExit):
             status, error_code = "canceled", "client_cancelled"
@@ -649,51 +643,27 @@ class _StreamingMixin(_StreamingRetryMixin):
             upstream_proxy_pool_id = route_trace.pool_id or (route.pool_id if route is not None else None)
             upstream_proxy_endpoint_id = route_trace.endpoint_id or (route.endpoint_id if route is not None else None)
             upstream_proxy_fallback_used = (
-                route_trace.fallback_used
-                if route_trace.endpoint_id is not None
-                else (False if route is not None else None)
+                route_trace.fallback_used if route_trace.endpoint_id is not None else (False if route is not None else None)
             )
-            observe_openai_response(
-                request_id=response_id, account_id=account_id_value, requested_model=model, metadata=obs
-            )
+            observe_openai_response(request_id=response_id, account_id=account_id_value, requested_model=model, metadata=obs)
             await proxy._write_request_log(
-                identity=request_identity,
-                account_id=account_id_value,
-                api_key=api_key,
-                request_id=response_id,
-                model=model,
-                latency_ms=int((time.monotonic() - start) * 1000),
-                status=status,
-                error_code=error_code,
-                error_message=error_message,
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cached_input_tokens=cached_input_tokens,
-                reasoning_tokens=reasoning_tokens,
-                reasoning_effort=reasoning_effort,
-                transport=request_transport,
-                service_tier=service_tier,
-                requested_service_tier=requested_service_tier,
-                actual_service_tier=actual_service_tier,
-                latency_first_token_ms=latency_first_token_ms,
-                session_id=session_id,
-                failure_phase=failure_metadata.failure_phase,
-                failure_detail=failure_metadata.failure_detail,
+                identity=request_identity, account_id=account_id_value, api_key=api_key, request_id=response_id,
+                model=model, latency_ms=int((time.monotonic() - start) * 1000), status=status, error_code=error_code,
+                error_message=error_message, input_tokens=input_tokens, output_tokens=output_tokens,
+                cached_input_tokens=cached_input_tokens, reasoning_tokens=reasoning_tokens,
+                reasoning_effort=reasoning_effort, transport=request_transport, service_tier=service_tier,
+                requested_service_tier=requested_service_tier, actual_service_tier=actual_service_tier,
+                latency_first_token_ms=latency_first_token_ms, session_id=session_id,
+                failure_phase=failure_metadata.failure_phase, failure_detail=failure_metadata.failure_detail,
                 failure_exception_type=failure_metadata.failure_exception_type,
                 upstream_status_code=failure_metadata.upstream_status_code,
-                upstream_error_code=failure_metadata.upstream_error_code,
-                bridge_stage=failure_metadata.bridge_stage,
-                upstream_proxy_route_mode=upstream_proxy_route_mode,
-                upstream_proxy_pool_id=upstream_proxy_pool_id,
+                upstream_error_code=failure_metadata.upstream_error_code, bridge_stage=failure_metadata.bridge_stage,
+                upstream_proxy_route_mode=upstream_proxy_route_mode, upstream_proxy_pool_id=upstream_proxy_pool_id,
                 upstream_proxy_endpoint_id=upstream_proxy_endpoint_id,
                 upstream_proxy_fallback_used=upstream_proxy_fallback_used,
-                upstream_proxy_fail_closed_reason=route_fail_closed_reason,
-                useragent=useragent,
-                useragent_group=useragent_group,
-                response_model=obs.response_model,
-                stop_reason=obs.stop_reason,
-                stop_details_category=obs.stop_details_category,
-                plan_type=account.plan_type,
+                upstream_proxy_fail_closed_reason=route_fail_closed_reason, useragent=useragent,
+                useragent_group=useragent_group, response_model=obs.response_model, stop_reason=obs.stop_reason,
+                stop_details_category=obs.stop_details_category, plan_type=account.plan_type,
             )
             _maybe_log_proxy_service_tier_trace(
                 "stream",

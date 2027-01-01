@@ -316,11 +316,7 @@ def account_input(summary: Any) -> Account | None:
         return None
     eligible = summary.status == "active" and not excluded(summary)
     if summary.provider == "openai":
-        other = (
-            usage.secondary_remaining_percent
-            if getattr(summary, "window_minutes_primary", None) == 10080
-            else getattr(usage, "primary_remaining_percent", None)
-        )
+        other = usage.secondary_remaining_percent if getattr(summary, "window_minutes_primary", None) == 10080 else getattr(usage, "primary_remaining_percent", None)
         eligible = eligible and remaining > 0 and (other is None or other > 0)
     return Account(
         summary.account_id,

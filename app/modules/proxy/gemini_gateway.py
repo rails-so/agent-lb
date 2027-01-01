@@ -172,7 +172,9 @@ class GeminiGateway:
             access_model=access_model,
         )
         try:
-            return await self._attempt(api_key, choice, body, effort, useragent, reservation, sticky_key, traffic_class)
+            return await self._attempt(
+                api_key, choice, body, effort, useragent, reservation, sticky_key, traffic_class
+            )
         except BaseException:
             with CancelScope(shield=True):
                 await settle_gemini_reservation(reservation, model=choice.canonical_model, usage=None)

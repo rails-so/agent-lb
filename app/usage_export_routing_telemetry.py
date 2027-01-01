@@ -328,7 +328,9 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
             "weekly_seat_pct_delta": round(p_week, 3),
         }
 
-    codex = usage_export_codex.build(cursor, now, f"agent-lb primary ({host}) accounts, usage_history", generated_at)
+    codex = usage_export_codex.build(
+        cursor, now, f"agent-lb primary ({host}) accounts, usage_history", generated_at
+    )
     logins = usage_export_gemini.load_logins(cursor, now.replace(tzinfo=timezone.utc))
     gemini = usage_export_gemini.build(generated_at, host, logins=logins)
     return {
@@ -392,7 +394,9 @@ def main(argv: list[str] | None = None) -> None:
     except Exception as exc:
         print(f"routing telemetry export: failed ({type(exc).__name__}: {str(exc)[:400]})", file=sys.stderr)
         raise SystemExit(1) from None
-    prov_summary = " ".join(f"{p}:{v['requests']}r/{v['runs']}t" for p, v in document["providers"].items())
+    prov_summary = " ".join(
+        f"{p}:{v['requests']}r/{v['runs']}t" for p, v in document["providers"].items()
+    )
     print(
         f"routing telemetry export: generated_at {document['generated_at']} cells {len(document['cells'])} "
         f"{prov_summary}; {path.name} {path.stat().st_size} B; to {args.push or args.out}; "

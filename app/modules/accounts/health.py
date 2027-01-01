@@ -26,7 +26,11 @@ def account_problems(
     now = datetime.now(UTC)
     problems: list[AccountProblem] = []
     settings = get_settings()
-    if account.owner_instance and account.owner_instance != settings.local_instance_id and account.access_expires_at:
+    if (
+        account.owner_instance
+        and account.owner_instance != settings.local_instance_id
+        and account.access_expires_at
+    ):
         expires_at = _utc(account.access_expires_at)
         if now - expires_at > OWNER_STALE_AFTER:
             rejection = recent_push_rejection(

@@ -687,19 +687,11 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     unsent = bytearray()
                                     scanned = 0
                                     stream_log_ctx: dict[str, Any] = dict(
-                                        account=account,
-                                        reservation=api_key_reservation,
-                                        provider_name=provider_name,
-                                        request_id=request_id,
-                                        model=payload.model,
-                                        reasoning_effort=reasoning_effort,
-                                        started_at=started_at,
-                                        api_key=api_key,
-                                        session_id=session_id,
-                                        useragent=useragent,
-                                        useragent_group=useragent_group,
-                                        cache_creation_tier=cache_creation_tier,
-                                        unified_headers=unified_headers,
+                                        account=account, reservation=api_key_reservation, provider_name=provider_name,
+                                        request_id=request_id, model=payload.model, reasoning_effort=reasoning_effort,
+                                        started_at=started_at, api_key=api_key, session_id=session_id,
+                                        useragent=useragent, useragent_group=useragent_group,
+                                        cache_creation_tier=cache_creation_tier, unified_headers=unified_headers,
                                         quota_observed_at=quota_observed_at,
                                         unified_5h_utilization=unified_5h_utilization,
                                         unified_7d_utilization=unified_7d_utilization,
@@ -1023,7 +1015,6 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
             provider_name=provider_name,
             quota_key=quota_key,
         )
-
 
 __all__ = [
     "AnthropicCountTokensResult",

@@ -188,9 +188,7 @@ def _clone_selection_inputs(
     accounts: list[Account] | None = None,
 ) -> SelectionInputs:
     return _SelectionInputs(
-        accounts=accounts
-        if accounts is not None
-        else [clone_account(account) for account in selection_inputs.accounts],
+        accounts=accounts if accounts is not None else [clone_account(account) for account in selection_inputs.accounts],
         latest_primary={
             account_id: clone_usage_history(entry) for account_id, entry in selection_inputs.latest_primary.items()
         },

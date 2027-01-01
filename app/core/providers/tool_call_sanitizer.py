@@ -11,7 +11,9 @@ logger = logging.getLogger(__name__)
 _SYNTHETIC_CANCELED_TEMPLATE = (
     "Tool call '{name}' (id: {call_id}) was canceled or interrupted before returning a result."
 )
-_SYNTHETIC_CANCELED_NO_ID_TEMPLATE = "Tool call '{name}' was canceled or interrupted before returning a result."
+_SYNTHETIC_CANCELED_NO_ID_TEMPLATE = (
+    "Tool call '{name}' was canceled or interrupted before returning a result."
+)
 
 _RESPONSES_TOOL_CALL_OUTPUT_TYPES: dict[str, str] = {
     "function_call": "function_call_output",
@@ -301,9 +303,7 @@ def sanitize_openai_responses_input(input_items: list[Any]) -> tuple[list[Any], 
             if isinstance(item_type, str) and item_type in _RESPONSES_TOOL_CALL_OUTPUT_TYPES:
                 call_id = _non_empty_str(item.get("call_id"))
                 if call_id is not None and call_id not in pending_ids:
-                    pending.append(
-                        (call_id, _RESPONSES_TOOL_CALL_OUTPUT_TYPES[item_type], _non_empty_str(item.get("name")))
-                    )
+                    pending.append((call_id, _RESPONSES_TOOL_CALL_OUTPUT_TYPES[item_type], _non_empty_str(item.get("name"))))
                     pending_ids.add(call_id)
                 result.append(item)
                 continue

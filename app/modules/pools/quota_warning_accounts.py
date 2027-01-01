@@ -60,7 +60,10 @@ def format_missing_data_warning_message(
             f"{label} ({subject_label}) {win_label} quota telemetry is stale; "
             f"cannot verify {win_label} headroom until usage refreshes."
         )
-    return f"{label} ({subject_label}) has no {win_label} quota reading; cannot verify {win_label} headroom."
+    return (
+        f"{label} ({subject_label}) has no {win_label} quota reading; "
+        f"cannot verify {win_label} headroom."
+    )
 
 
 def _expected_windows(provider: str, windows_by_kind: Mapping[str, Mapping[str, Any]]) -> list[str]:
@@ -173,9 +176,7 @@ def evaluate_account_quota_warnings(
                     "window_reset_epoch": prev_win.get("window_reset_epoch"),
                     "last_remaining_pct": prev_win.get("last_remaining_pct"),
                     "samples": list(prev_win.get("samples")) if isinstance(prev_win.get("samples"), list) else [],
-                    "fired_tiers": dict(prev_win.get("fired_tiers"))
-                    if isinstance(prev_win.get("fired_tiers"), dict)
-                    else {},
+                    "fired_tiers": dict(prev_win.get("fired_tiers")) if isinstance(prev_win.get("fired_tiers"), dict) else {},
                 }
                 if prev_reason == missing_reason:
                     entry = {
@@ -232,38 +233,28 @@ def evaluate_account_quota_warnings(
 
             prev_reset_epoch = prev_win.get("window_reset_epoch")
             prev_remaining = prev_win.get("last_remaining_pct")
-            rollover_tol = (
-                _FIVE_HOUR_ROLLOVER_TOLERANCE_SECONDS if win_kind == "5h" else _RESET_ROLLOVER_TOLERANCE_SECONDS
-            )
+            rollover_tol = _FIVE_HOUR_ROLLOVER_TOLERANCE_SECONDS if win_kind == "5h" else _RESET_ROLLOVER_TOLERANCE_SECONDS
             reset_rolled = (
                 resets_epoch is not None
                 and isinstance(prev_reset_epoch, int)
                 and abs(resets_epoch - prev_reset_epoch) > rollover_tol
             )
-            big_jump = (
-                isinstance(prev_remaining, (int, float)) and (remaining_pct - float(prev_remaining)) >= _RESET_JUMP_PCT
-            )
+            big_jump = isinstance(prev_remaining, (int, float)) and (remaining_pct - float(prev_remaining)) >= _RESET_JUMP_PCT
 
             if reset_rolled or big_jump:
                 fired: dict[str, dict[str, Any]] = {}
                 samples: list[dict[str, Any]] = []
             else:
                 prev_fired = prev_win.get("fired_tiers")
-                fired = (
-                    {k: dict(v) for k, v in prev_fired.items() if isinstance(v, dict)}
-                    if isinstance(prev_fired, dict)
-                    else {}
-                )
+                fired = {k: dict(v) for k, v in prev_fired.items() if isinstance(v, dict)} if isinstance(prev_fired, dict) else {}
                 prev_samples = prev_win.get("samples")
-                samples = (
-                    [dict(item) for item in prev_samples if isinstance(item, dict)]
-                    if isinstance(prev_samples, list)
-                    else []
-                )
+                samples = [dict(item) for item in prev_samples if isinstance(item, dict)] if isinstance(prev_samples, list) else []
 
             cutoff = now_utc - timedelta(seconds=_MAX_SAMPLE_AGE_SECONDS)
             samples = [
-                item for item in samples if (sample_at := parse_utc(item.get("at"))) is not None and sample_at >= cutoff
+                item
+                for item in samples
+                if (sample_at := parse_utc(item.get("at"))) is not None and sample_at >= cutoff
             ]
             samples.append({"at": iso_utc(now_utc), "remaining_pct": remaining_pct})
             if len(samples) > _MAX_SAMPLES_PER_POOL:
@@ -282,9 +273,7 @@ def evaluate_account_quota_warnings(
                 burn_rate = round(float(db_rate), 2)
             else:
                 sample_rate = compute_sample_burn_rate_pct_per_hour(samples)
-                burn_rate = (
-                    sample_rate if sample_rate is not None and sample_rate >= _MIN_BURN_RATE_PCT_PER_HOUR else db_rate
-                )
+                burn_rate = sample_rate if sample_rate is not None and sample_rate >= _MIN_BURN_RATE_PCT_PER_HOUR else db_rate
 
             eta_seconds = estimate_eta_to_floor_seconds(
                 remaining_pct,

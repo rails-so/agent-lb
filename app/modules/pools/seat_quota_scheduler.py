@@ -43,7 +43,9 @@ class SeatQuotaScheduler:
         async with self._lock:
             installed = Path.home() / ".agent-lb/bin/seat"
             binary = (
-                Path(os.environ["AGENT_LB_SEAT_BIN"]).expanduser() if os.environ.get("AGENT_LB_SEAT_BIN") else installed
+                Path(os.environ["AGENT_LB_SEAT_BIN"]).expanduser()
+                if os.environ.get("AGENT_LB_SEAT_BIN")
+                else installed
             )
             process = None
             if binary.is_file():

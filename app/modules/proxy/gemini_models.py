@@ -33,9 +33,7 @@ def humanize_gemini_model_name(model_id: str) -> str:
 
 def gemini_display_name(model: GeminiModel) -> str:
     base_name = (
-        model.display_name
-        or _DISPLAY_NAMES.get(model.canonical_model)
-        or humanize_gemini_model_name(model.canonical_model)
+        model.display_name or _DISPLAY_NAMES.get(model.canonical_model) or humanize_gemini_model_name(model.canonical_model)
     )
     if model.effort is not None and not model.auxiliary:
         return f"{base_name} ({model.effort})"
@@ -48,9 +46,7 @@ def model_visible(model: GeminiModel) -> bool:
 
 def model_resource(model: GeminiModel, *, antigravity: bool = False) -> dict[str, Any]:
     base_name = (
-        model.display_name
-        or _DISPLAY_NAMES.get(model.canonical_model)
-        or humanize_gemini_model_name(model.canonical_model)
+        model.display_name or _DISPLAY_NAMES.get(model.canonical_model) or humanize_gemini_model_name(model.canonical_model)
     )
     display_name = gemini_display_name(model)
     description = model.description or f"{base_name} served through agent-lb"

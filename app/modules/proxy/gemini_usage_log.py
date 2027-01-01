@@ -277,8 +277,7 @@ async def record_gemini_finish(
     elif cancelled:
         status = "canceled"
     elif metadata is not None and (
-        metadata.has_function_call
-        or (metadata.stop_reason or "").lower() in ("function_call", "tool_use", "pause_turn")
+        metadata.has_function_call or (metadata.stop_reason or "").lower() in ("function_call", "tool_use", "pause_turn")
     ):
         status = "interrupted"
     else:

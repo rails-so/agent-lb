@@ -287,9 +287,7 @@ async def stream_account_attempts(state: RetryState) -> AsyncIterator[str]:
                 state.current_lease = None
                 state.excluded_account_ids.add(state.account.id)
                 break
-            if not terminal and retry_facade()._should_retry_transient_stream_error(
-                state.error_code, state.error_message
-            ):
+            if not terminal and retry_facade()._should_retry_transient_stream_error(state.error_code, state.error_message):
                 state.transient_retries += 1
                 state.error_payload = state.settlement.error or {"message": state.error_message or "Upstream error"}
                 if (
