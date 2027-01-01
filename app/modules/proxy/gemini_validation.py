@@ -38,9 +38,8 @@ async def validation_cleared(account: Account, access_token: str) -> bool:
     except GeminiUpstreamError as exc:
         if exc.kind == "validation_required":
             logger.error(
-                "gemini_account_validation_pending alert=true account_id=%s validation_url=%s",
+                "gemini_account_validation_pending alert=true account_id=%s",
                 account.id,
-                exc.validation_url,
             )
             return False
         if exc.kind not in _CLEARED_KINDS:

@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import httpx
@@ -33,11 +34,17 @@ class Upstream(BaseHTTPRequestHandler):
     served: list[str] = []
     release = threading.Event()
     refusing: set[str] = set()
+    pages: Any = None
 
     def log_message(self, format: str, *args: object) -> None:
         return
 
+    def do_GET(self) -> None:
+        self.pages.answer(self)
+
     def do_POST(self) -> None:
+        if self.path.startswith("/api/frame/"):
+            return self.pages.answer(self)
         asked = self.rfile.read(int(self.headers.get("content-length", "0")))
         self.served.append(self.headers["authorization"].removeprefix("Bearer token-"))
         if b"hold this" in asked:

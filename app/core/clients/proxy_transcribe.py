@@ -192,9 +192,6 @@ async def _transcribe_audio_with_session(
         headers=upstream_headers,
         method="POST",
         payload_summary=json.dumps(metadata, ensure_ascii=True, separators=(",", ":")),
-        payload_json=json.dumps(metadata, ensure_ascii=True, separators=(",", ":"))
-        if settings.log_upstream_request_payload
-        else None,
     )
     try:
         if route is not None:

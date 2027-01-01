@@ -1326,7 +1326,6 @@ async def _stream_responses_with_session(
         headers=upstream_headers,
         method=method,
         payload_summary=_summarize_json_payload(payload_dict),
-        payload_json=payload_json if settings.log_upstream_request_payload else None,
     )
     if transport == "http":
         archive_json(
@@ -1384,7 +1383,6 @@ async def _stream_responses_with_session(
             headers=upstream_headers,
             method=method,
             payload_summary=_summarize_json_payload(payload_dict),
-            payload_json=payload_json if settings.log_upstream_request_payload else None,
         )
         archive_json(
             direction="codex_to_server",

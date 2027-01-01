@@ -354,9 +354,8 @@ async def mark_gemini_failure(
     if exc.kind == "validation_required":
         await load_balancer.mark_permanent_failure(account, validation_failure_code(exc.validation_url))
         logger.error(
-            "gemini_account_validation_required alert=true account_id=%s validation_url=%s",
+            "gemini_account_validation_required alert=true account_id=%s",
             account.id,
-            exc.validation_url,
         )
         return True
     if exc.kind == "model_ineligible":

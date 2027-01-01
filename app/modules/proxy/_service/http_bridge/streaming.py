@@ -79,7 +79,6 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _header_value_case_insensitive,
     _http_bridge_startup_keepalive_grace_seconds,
     _is_previous_response_not_found_error,
-    _maybe_log_proxy_request_payload,
     _maybe_log_proxy_request_shape,
     _normalize_service_tier_value,
     _normalize_session_id,
@@ -89,8 +88,8 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _responses_request_uses_image_generation,
     _service_get_settings,
     _service_get_settings_cache,
+    _service_note_response_create,
     _service_time,
-    _service_write_response_create_dump,
     _stream_keepalive_max_count,
     _websocket_downstream_response_id,
     _websocket_event_error_code,
@@ -165,8 +164,6 @@ class _HTTPBridgeStreamingMixin:
         retry_protocol_only_failures: bool = False,
         client_session_id: str | None = None,
     ) -> AsyncIterator[str]:
-        _maybe_log_proxy_request_payload("stream_http", payload, headers)
-
         proxy_api_authorization = select_member_key_authorization(
             _header_value_case_insensitive(headers, "authorization"),
             _header_value_case_insensitive(headers, "x-api-key"),
@@ -1297,20 +1294,12 @@ class _HTTPBridgeStreamingMixin:
                                 ),
                             )
 
-                            try:
-                                _service_write_response_create_dump(
-                                    request_state,
-                                    account_id_value=session.account.id,
-                                    error_code=timeout_code,
-                                    error_message=timeout_message,
-                                    log_prefix="first-event-timeout",
-                                )
-                            except Exception:
-                                logger.warning(
-                                    "Failed to dump first-event-timeout response.create payload request_id=%s",
-                                    request_state.request_id,
-                                    exc_info=True,
-                                )
+                            _service_note_response_create(
+                                request_state,
+                                account_id_value=session.account.id,
+                                error_code=timeout_code,
+                                reason="first-event-timeout",
+                            )
                             yield format_sse_event(
                                 cast(
                                     Mapping[str, JsonValue],

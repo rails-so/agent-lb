@@ -181,7 +181,7 @@ async def test_anthropic_messages_streams_sse_and_logs_usage(async_client, monke
 
 
 @pytest.mark.asyncio
-async def test_anthropic_upstream_stream_error_event_is_logged_as_error(async_client, monkeypatch):
+async def test_anthropic_upstream_stream_error_event_is_logged_as_error(async_client, monkeypatch, caplog):
 
     await _insert_account(
         account_id="anthropic-account",
@@ -238,4 +238,5 @@ async def test_anthropic_upstream_stream_error_event_is_logged_as_error(async_cl
     assert log.status == "error"
     assert log.error_code == "stream_error_overloaded_error"
     assert log.error_message == "Overloaded"
+    assert "message_chars=10" in caplog.text and "message=Overloaded" not in caplog.text
     assert log.input_tokens == 10

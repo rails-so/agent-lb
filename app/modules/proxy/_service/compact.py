@@ -174,14 +174,6 @@ def _call_with_supported_optional_kwargs(
     )(func, *args, optional_kwargs=optional_kwargs)
 
 
-def _maybe_log_proxy_request_payload(
-    kind: str,
-    payload: ResponsesCompactRequest,
-    headers: Mapping[str, str],
-) -> None:
-    cast(Callable[..., None], _service_global("_maybe_log_proxy_request_payload"))(kind, payload, headers)
-
-
 def _maybe_log_proxy_request_shape(
     kind: str,
     payload: ResponsesCompactRequest,
@@ -343,7 +335,6 @@ class _CompactMixin:
         api_key_reservation: ApiKeyUsageReservationData | None = None,
     ) -> CompactResponsePayload:
         proxy = cast(_CompactServiceProtocol, self)
-        _maybe_log_proxy_request_payload("compact", payload, headers)
         filtered = filter_inbound_headers(headers)
         useragent, useragent_group = _request_log_useragent_fields(headers)
         request_id = get_request_id() or ensure_request_id(None)

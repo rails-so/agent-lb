@@ -243,9 +243,6 @@ from app.modules.proxy._service.http_bridge.helpers import _record_bridge_reatta
 from app.modules.proxy._service.http_bridge.helpers import (
     _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
-)
 from app.modules.proxy._service.observability import _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape
 from app.modules.proxy._service.observability import (
     _maybe_log_proxy_service_tier_trace as _maybe_log_proxy_service_tier_trace,
@@ -303,19 +300,10 @@ from app.modules.proxy._service.response_create import (
     _slim_response_create_payload_for_upstream as _slim_response_create_payload_for_upstream,
 )
 from app.modules.proxy._service.response_create_diagnostics import (
-    _OVERSIZED_RESPONSE_CREATE_DUMP_DIR as _OVERSIZED_RESPONSE_CREATE_DUMP_DIR,
+    _note_oversized_response_create as _note_oversized_response_create,
 )
 from app.modules.proxy._service.response_create_diagnostics import (
-    _OVERSIZED_RESPONSE_CREATE_LARGEST_ITEMS as _OVERSIZED_RESPONSE_CREATE_LARGEST_ITEMS,
-)
-from app.modules.proxy._service.response_create_diagnostics import (
-    _maybe_dump_oversized_response_create_request as _maybe_dump_oversized_response_create_request,
-)
-from app.modules.proxy._service.response_create_diagnostics import (
-    _should_dump_oversized_response_create as _should_dump_oversized_response_create,
-)
-from app.modules.proxy._service.response_create_diagnostics import (
-    _write_response_create_dump as _write_response_create_dump,
+    _note_response_create as _note_response_create,
 )
 from app.modules.proxy._service.streaming import _StreamingMixin
 from app.modules.proxy._service.streaming.helpers import (
