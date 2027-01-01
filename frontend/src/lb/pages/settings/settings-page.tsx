@@ -11,8 +11,7 @@ import { AppearanceSettings } from "@/features/settings/components/appearance-se
 import { ImportSettings } from "@/features/settings/components/import-settings";
 import { PasswordSettings } from "@/features/settings/components/password-settings";
 import { SessionSettings } from "@/features/settings/components/session-settings";
-import { UpstreamProxySettings } from "@/features/settings/components/upstream-proxy-settings";
-import { useSettings, useUpstreamProxyAdmin } from "@/features/settings/hooks/use-settings";
+import { useSettings } from "@/features/settings/hooks/use-settings";
 import type { SettingsUpdateRequest } from "@/features/settings/schemas";
 import { Panel, PageHead } from "@/lb/kit/primitives";
 import { getErrorMessageOrNull } from "@/utils/errors";
@@ -25,7 +24,7 @@ const TotpSettings = lazy(() =>
   })),
 );
 
-const sections = ["general", "security", "network", "data"] as const;
+const sections = ["general", "security", "data"] as const;
 type SettingsSection = (typeof sections)[number];
 
 function SettingsPanel({
@@ -91,8 +90,6 @@ function ArchiveSettings() {
 export function SettingsPage() {
   const { section } = useParams<{ section: string }>();
   const { settingsQuery, updateSettingsMutation } = useSettings();
-  const { upstreamProxyQuery, createEndpointMutation, createPoolMutation, addPoolMemberMutation } =
-    useUpstreamProxyAdmin();
   const authMode = useAuthStore((state) => state.authMode);
   const passwordManagementEnabled = useAuthStore((state) => state.passwordManagementEnabled);
   const passwordSessionActive = useAuthStore((state) => state.passwordSessionActive);
@@ -103,25 +100,17 @@ export function SettingsPage() {
 
   const settings = settingsQuery.data;
   const ready = !settingsQuery.isPending;
-  const busy =
-    updateSettingsMutation.isPending ||
-    createEndpointMutation.isPending ||
-    createPoolMutation.isPending ||
-    addPoolMemberMutation.isPending;
+  const busy = updateSettingsMutation.isPending;
   const error =
     getErrorMessageOrNull(settingsQuery.error) ||
-    (section === "network" ? getErrorMessageOrNull(upstreamProxyQuery.error) : null) ||
-    getErrorMessageOrNull(updateSettingsMutation.error) ||
-    getErrorMessageOrNull(createEndpointMutation.error) ||
-    getErrorMessageOrNull(createPoolMutation.error) ||
-    getErrorMessageOrNull(addPoolMemberMutation.error);
+    getErrorMessageOrNull(updateSettingsMutation.error);
   const handleSave = async (payload: SettingsUpdateRequest): Promise<void> => {
     await updateSettingsMutation.mutateAsync(payload);
   };
 
   return (
     <div className="settings-page">
-      <PageHead title="Settings">Manage the dashboard, access, network and data.</PageHead>
+      <PageHead title="Settings">Manage the dashboard, access and data.</PageHead>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {sections.map((item) => (
@@ -199,27 +188,6 @@ export function SettingsPage() {
                 <FirewallSection />
               </SettingsPanel>
             </>
-          )}
-          {section === "network" && (
-            <SettingsPanel
-              title="Upstream proxy"
-              description="Configure proxy endpoints and pools for outbound traffic."
-            >
-              {upstreamProxyQuery.data ? (
-                <UpstreamProxySettings
-                  admin={upstreamProxyQuery.data}
-                  busy={busy}
-                  onSaveSettings={handleSave}
-                  onCreateEndpoint={(payload) => createEndpointMutation.mutateAsync(payload)}
-                  onCreatePool={(payload) => createPoolMutation.mutateAsync(payload)}
-                  onAddPoolMember={(poolId, payload) =>
-                    addPoolMemberMutation.mutateAsync({ poolId, payload })
-                  }
-                />
-              ) : !upstreamProxyQuery.isError ? (
-                <p>Loading upstream proxy settings…</p>
-              ) : null}
-            </SettingsPanel>
           )}
           {ready && section === "data" && (
             <>

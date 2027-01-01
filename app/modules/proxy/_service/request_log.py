@@ -56,11 +56,6 @@ class WebSocketRequestLogState(Protocol):
     skip_request_log: bool
     started_at: float
     transport: str
-    upstream_proxy_endpoint_id: str | None
-    upstream_proxy_fail_closed_reason: str | None
-    upstream_proxy_fallback_used: bool | None
-    upstream_proxy_pool_id: str | None
-    upstream_proxy_route_mode: str | None
     useragent: str | None
     useragent_group: str | None
 
@@ -128,11 +123,6 @@ class _RequestLogMixin:
         upstream_observation: UpstreamObservation | None = None,
         bridge_stage: str | None = None,
         request_kind: str = "normal",
-        upstream_proxy_route_mode: str | None = None,
-        upstream_proxy_pool_id: str | None = None,
-        upstream_proxy_endpoint_id: str | None = None,
-        upstream_proxy_fallback_used: bool | None = None,
-        upstream_proxy_fail_closed_reason: str | None = None,
         useragent: str | None = None,
         useragent_group: str | None = None,
         identity: RequestIdentity | None = None,
@@ -180,11 +170,6 @@ class _RequestLogMixin:
                 upstream_observation=upstream_observation,
                 bridge_stage=bridge_stage,
                 request_kind=request_kind,
-                upstream_proxy_route_mode=upstream_proxy_route_mode,
-                upstream_proxy_pool_id=upstream_proxy_pool_id,
-                upstream_proxy_endpoint_id=upstream_proxy_endpoint_id,
-                upstream_proxy_fallback_used=upstream_proxy_fallback_used,
-                upstream_proxy_fail_closed_reason=upstream_proxy_fail_closed_reason,
                 useragent=useragent,
                 useragent_group=useragent_group,
                 response_model=response_model,
@@ -268,11 +253,6 @@ class _RequestLogMixin:
         upstream_observation: UpstreamObservation | None = None,
         bridge_stage: str | None = None,
         request_kind: str = "normal",
-        upstream_proxy_route_mode: str | None = None,
-        upstream_proxy_pool_id: str | None = None,
-        upstream_proxy_endpoint_id: str | None = None,
-        upstream_proxy_fallback_used: bool | None = None,
-        upstream_proxy_fail_closed_reason: str | None = None,
         useragent: str | None = None,
         useragent_group: str | None = None,
         response_model: str | None = None,
@@ -316,11 +296,6 @@ class _RequestLogMixin:
                     upstream_error_code=upstream_error_code,
                     upstream_observation=upstream_observation,
                     bridge_stage=bridge_stage,
-                    upstream_proxy_route_mode=upstream_proxy_route_mode,
-                    upstream_proxy_pool_id=upstream_proxy_pool_id,
-                    upstream_proxy_endpoint_id=upstream_proxy_endpoint_id,
-                    upstream_proxy_fallback_used=upstream_proxy_fallback_used,
-                    upstream_proxy_fail_closed_reason=upstream_proxy_fail_closed_reason,
                     useragent=useragent,
                     useragent_group=useragent_group,
                     response_model=response_model,
@@ -372,13 +347,6 @@ class _RequestLogMixin:
             actual_service_tier=request_state.actual_service_tier,
             latency_first_token_ms=request_state.latency_first_token_ms,
             session_id=request_state.client_session_id or request_state.session_id,
-            upstream_proxy_route_mode=request_state.upstream_proxy_route_mode,
-            upstream_proxy_pool_id=request_state.upstream_proxy_pool_id,
-            upstream_proxy_endpoint_id=request_state.upstream_proxy_endpoint_id,
-            upstream_proxy_fallback_used=(
-                request_state.upstream_proxy_fallback_used if request_state.upstream_proxy_endpoint_id else None
-            ),
-            upstream_proxy_fail_closed_reason=request_state.upstream_proxy_fail_closed_reason,
             useragent=request_state.useragent,
             useragent_group=request_state.useragent_group,
         )
@@ -396,7 +364,6 @@ class _RequestLogMixin:
         reasoning_effort: str | None,
         service_tier: str | None,
         transport: str = _REQUEST_TRANSPORT_HTTP,
-        upstream_proxy_fail_closed_reason: str | None = None,
         useragent: str | None = None,
         useragent_group: str | None = None,
     ) -> None:
@@ -413,7 +380,6 @@ class _RequestLogMixin:
             transport=transport,
             service_tier=service_tier,
             requested_service_tier=service_tier,
-            upstream_proxy_fail_closed_reason=upstream_proxy_fail_closed_reason,
             useragent=useragent,
             useragent_group=useragent_group,
         )

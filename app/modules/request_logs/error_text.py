@@ -50,7 +50,6 @@ KEPT_ERROR_CODES = frozenset(PERMANENT_FAILURE_CODES) | frozenset(
         "subscription_refused",
         "upstream_circuit_open",
         "upstream_first_byte_timeout",
-        "upstream_proxy_unavailable",
         "upstream_request_timeout",
         "upstream_stream_broken",
         "upstream_unavailable",

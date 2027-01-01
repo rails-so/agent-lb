@@ -11,7 +11,6 @@ from app.core.auth.dependencies import set_dashboard_error_format, validate_dash
 from app.core.config.settings_cache import get_settings_cache
 from app.core.exceptions import DashboardBadRequestError
 from app.core.request_locality import resolve_request_client_host
-from app.core.upstream_proxy import invalidate_upstream_route_cache
 from app.dependencies import SettingsContext, get_settings_context
 from app.modules.accounts.service_caches import invalidate_additional_quotas_cache
 from app.modules.settings.schemas import (
@@ -20,8 +19,6 @@ from app.modules.settings.schemas import (
     DashboardSettingsUpdateRequest,
     RuntimeConnectAddressResponse,
 )
-from app.modules.settings.upstream_proxy_api import router as upstream_proxy_router
-from app.modules.settings.upstream_proxy_api import validate_proxy_pool_id
 
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "[::1]"}
 
@@ -94,17 +91,12 @@ async def update_settings(
     context: SettingsContext = Depends(get_settings_context),
 ) -> DashboardSettingsResponse:
     current = await context.service.get_settings()
-    provided = payload.model_dump(exclude_unset=True)
-    pool_id = provided.get("upstream_proxy_default_pool_id")
-    if "upstream_proxy_default_pool_id" in provided and pool_id is not None:
-        await validate_proxy_pool_id(context, pool_id)
     try:
         updated = await context.service.update_settings(payload)
     except ValueError as exc:
         raise DashboardBadRequestError(str(exc), code="invalid_totp_config") from exc
 
     await get_settings_cache().invalidate()
-    invalidate_upstream_route_cache()
     changed_fields = [
         field_name
         for field_name in MUTABLE_SETTINGS_FIELDS
@@ -118,6 +110,3 @@ async def update_settings(
         details={"changed_fields": changed_fields},
     )
     return updated
-
-
-router.include_router(upstream_proxy_router)

@@ -82,11 +82,9 @@
   "app/core/auth/refresh.py": {
     "C901": 1,
     "FBT001": 1,
-    "FBT003": 11,
-    "PLR0912": 1,
-    "PLR0913": 2,
-    "PLR0915": 1,
-    "PLR1702": 6
+    "FBT003": 7,
+    "PLR0913": 1,
+    "PLR1702": 2
   },
   "app/core/balancer/eligibility.py": {
     "C901": 1,
@@ -138,25 +136,14 @@
   "app/core/clients/code_assist.py": {
     "PLR1702": 1
   },
-  "app/core/clients/codex.py": {
-    "ANN401": 8,
-    "PLR1702": 1
-  },
-  "app/core/clients/codex_pool.py": {
-    "ANN401": 3,
-    "C901": 1,
-    "FBT001": 2
-  },
   "app/core/clients/failure_observation.py": {
     "ANN401": 1
   },
   "app/core/clients/files.py": {
-    "ANN401": 9,
+    "ANN401": 2,
     "C901": 1,
-    "PLR0912": 1,
     "PLR0913": 2,
-    "PLR0915": 1,
-    "PLR1702": 12
+    "PLR1702": 8
   },
   "app/core/clients/gemini_usage.py": {
     "C901": 1
@@ -174,47 +161,34 @@
   },
   "app/core/clients/model_fetcher.py": {
     "C901": 1,
-    "PLR0912": 1,
-    "PLR0915": 1,
-    "PLR1702": 2
+    "PLR1702": 1
   },
   "app/core/clients/oauth.py": {
-    "ANN401": 4,
-    "C901": 2,
-    "PLR0912": 1,
-    "PLR0913": 4,
-    "PLR1702": 4
+    "PLR0913": 2,
+    "PLR1702": 2
   },
   "app/core/clients/proxy.py": {
-    "ANN401": 2,
-    "C901": 9,
-    "FBT001": 4,
-    "FBT002": 4,
+    "C901": 7,
+    "FBT001": 2,
+    "FBT002": 2,
     "FBT003": 2,
-    "PLR0912": 7,
+    "PLR0912": 5,
     "PLR0913": 5,
-    "PLR0915": 4,
-    "PLR1702": 28
+    "PLR0915": 3,
+    "PLR1702": 13
   },
   "app/core/clients/proxy_codex_control.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
-    "PLR0915": 1,
-    "PLR1702": 2
+    "PLR0915": 1
   },
   "app/core/clients/proxy_compact.py": {
     "C901": 1,
-    "FBT001": 1,
-    "FBT002": 1,
-    "PLR0912": 1,
-    "PLR0913": 1,
-    "PLR0915": 1,
-    "PLR1702": 2
+    "PLR0915": 1
   },
   "app/core/clients/proxy_errors.py": {
-    "ANN401": 9,
-    "C901": 2,
+    "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR1702": 1
@@ -229,25 +203,17 @@
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR1702": 1
   },
   "app/core/clients/proxy_transcribe.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 2,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR1702": 1
   },
   "app/core/clients/proxy_transport_helpers.py": {
     "PLR0913": 1
-  },
-  "app/core/clients/proxy_websocket.py": {
-    "ANN401": 2,
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0913": 2,
-    "PLR0915": 1,
-    "PLR1702": 1
   },
   "app/core/clients/rate_limit_resets.py": {
     "PLR1702": 1
@@ -257,11 +223,8 @@
     "PLR0913": 1
   },
   "app/core/clients/usage.py": {
-    "PLR0913": 2,
-    "PLR1702": 3
-  },
-  "app/core/clients/websocket_archive.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR1702": 2
   },
   "app/core/config/settings.py": {
     "C901": 1,
@@ -459,10 +422,6 @@
     "C901": 2,
     "PLR0913": 1
   },
-  "app/core/upstream_proxy/resolver.py": {
-    "C901": 1,
-    "PLR0913": 2
-  },
   "app/core/usage/__init__.py": {
     "C901": 1
   },
@@ -561,7 +520,7 @@
     "PLR1702": 4
   },
   "app/modules/accounts/auth_manager.py": {
-    "FBT003": 2,
+    "FBT003": 1,
     "PLR0913": 2,
     "PLR1702": 1
   },
@@ -743,7 +702,6 @@
     "PLR1702": 2
   },
   "app/modules/limit_warmup/contracts.py": {
-    "FBT001": 1,
     "PLR0913": 2
   },
   "app/modules/limit_warmup/dispatch.py": {
@@ -758,7 +716,7 @@
     "PLR0913": 1
   },
   "app/modules/limit_warmup/service.py": {
-    "C901": 2,
+    "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
@@ -906,7 +864,7 @@
     "PLR0912": 1,
     "PLR0913": 2,
     "PLR0915": 1,
-    "PLR1702": 18
+    "PLR1702": 17
   },
   "app/modules/proxy/_service/file_ops.py": {
     "C901": 1
@@ -987,7 +945,7 @@
     "ANN401": 1
   },
   "app/modules/proxy/_service/streaming/helpers.py": {
-    "ANN401": 3,
+    "ANN401": 1,
     "PLR0913": 1
   },
   "app/modules/proxy/_service/streaming/mixin.py": {
@@ -1028,7 +986,7 @@
     "ANN401": 1
   },
   "app/modules/proxy/_service/transcribe.py": {
-    "ANN401": 13,
+    "ANN401": 10,
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
@@ -1434,7 +1392,6 @@
     "PLR0913": 3
   },
   "app/modules/request_logs/repository.py": {
-    "FBT001": 1,
     "PLR0913": 1
   },
   "app/modules/request_logs/service.py": {
@@ -1836,13 +1793,6 @@
   },
   "frontend/src/features/settings/components/totp-settings.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
-  },
-  "frontend/src/features/settings/components/upstream-proxy-settings.tsx": {
-    "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
-  },
-  "frontend/src/features/settings/hooks/use-settings.ts": {
     "eslint(max-lines-per-function)": 1
   },
   "frontend/src/features/settings/payload.ts": {

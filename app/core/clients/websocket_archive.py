@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING
 
 from app.core.clients.failure_observation import observe_status, observe_text
 from app.core.conversation_archive import archive_bytes, archive_text
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 
 if TYPE_CHECKING:
     from app.core.clients.proxy_websocket import UpstreamResponsesWebSocket, UpstreamWebSocketMessage
@@ -18,18 +17,11 @@ class ArchivingResponsesWebSocket:
         url: str,
         headers: dict[str, str],
         account_id: str | None,
-        route: ResolvedUpstreamRoute | None = None,
-        fallback_used: bool | None = None,
-        direct_egress: bool = False,
     ) -> None:
         self._wrapped = wrapped
         self._url = url
         self._headers = headers
         self._account_id = account_id
-        self.upstream_proxy_route_mode = route.mode if route is not None else ("direct" if direct_egress else None)
-        self.upstream_proxy_pool_id = route.pool_id if route is not None else None
-        self.upstream_proxy_endpoint_id = route.endpoint_id if route is not None else None
-        self.upstream_proxy_fallback_used = fallback_used if route is not None else None
 
     async def send_text(self, text: str) -> None:
         archive_text(

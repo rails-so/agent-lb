@@ -240,8 +240,7 @@ async def test_member_header_chatgpt_bearer_is_not_upstream_or_persisted(
             access_token,
             account_id,
             session=cast(aiohttp.ClientSession, UpstreamSession()),
-            allow_direct_egress=True,
-            **{key: value for key, value in kwargs.items() if key != "allow_direct_egress"},
+            **kwargs,
         ):
             yield event
 

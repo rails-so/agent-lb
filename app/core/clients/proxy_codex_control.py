@@ -13,19 +13,9 @@ from typing import (
 
 import aiohttp
 
-from app.core.clients.codex import (
-    CodexClient,
-    require_route_or_direct_egress_opt_in,
-)
-from app.core.clients.codex_pool import acquire_codex_client, release_codex_client
 from app.core.clients.http import acquire_http_client
 from app.core.clients.proxy_errors import (
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
-    _codex_error_payload_from_response,
-    _codex_response_body,
-    _codex_response_headers,
-    _codex_response_status,
     _error_details_from_envelope,
     _error_payload_from_raw_body,
     _service_circuit_breaker_context,
@@ -45,7 +35,6 @@ from app.core.resilience.circuit_breaker import (
     CircuitBreakerOpenError,
 )
 from app.core.types import JsonValue
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 
 
 @dataclass(frozen=True)
@@ -67,10 +56,6 @@ async def codex_control_request(
     timeout_seconds: float | None = None,
     base_url: str | None = None,
     session: aiohttp.ClientSession | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    codex_client: CodexClient | None = None,
-    route_trace: UpstreamProxyRouteTrace | None = None,
-    allow_direct_egress: bool = True,
 ) -> CodexControlResponse:
     settings = get_settings()
     upstream_base = (base_url or settings.upstream_base_url).rstrip("/")
@@ -98,17 +83,7 @@ async def codex_control_request(
         sock_connect=connect_timeout,
         sock_read=total_timeout,
     )
-    require_route_or_direct_egress_opt_in(
-        route=route,
-        allow_direct_egress=allow_direct_egress,
-        operation=f"Codex control {normalized_path}",
-    )
-    if route is None and route_trace is not None:
-        route_trace.record_direct()
-    if route is not None:
-        lease = None
-        client_session = None
-    elif session is None:
+    if session is None:
         lease = await acquire_http_client()
         client_session = lease.client.session
     else:
@@ -132,40 +107,6 @@ async def codex_control_request(
         payload_summary=_summarize_json_payload(payload_summary or {}),
     )
     try:
-        if route is not None:
-            active_codex_client = codex_client or await acquire_codex_client(account_id, route)
-            try:
-                request_kwargs = {
-                    "route": route,
-                    "params": query_params,
-                    "data": payload,
-                    "headers": upstream_headers,
-                    "timeout": total_timeout,
-                }
-                request_with_metadata = getattr(active_codex_client, "request_with_route_metadata", None)
-                if callable(request_with_metadata):
-                    result = await request_with_metadata(request_method, url, **request_kwargs)
-                    response = result.response
-                    if route_trace is not None:
-                        route_trace.record(route=result.route, fallback_used=result.fallback_used)
-                else:
-                    response = await active_codex_client.request(request_method, url, **request_kwargs)
-                    if route_trace is not None:
-                        route_trace.record(route=route, fallback_used=False)
-            finally:
-                await release_codex_client(active_codex_client)
-            status_code = _codex_response_status(response)
-            body = await _codex_response_body(response)
-            if status_code >= 400:
-                error_payload = await _codex_error_payload_from_response(response)
-                error_code, error_message = _error_details_from_envelope(error_payload)
-                raise ProxyResponseError(status_code, error_payload)
-            return CodexControlResponse(
-                status_code=status_code,
-                body=body,
-                headers=_codex_response_headers(response),
-            )
-        assert client_session is not None
         async with _service_circuit_breaker_context(
             client_session.request(
                 request_method,
@@ -214,17 +155,6 @@ async def codex_control_request(
         ) from exc
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
         message = str(exc) or "Request to upstream timed out"
-        error_code = "upstream_unavailable"
-        error_message = message
-        raise ProxyResponseError(
-            502,
-            openai_error("upstream_unavailable", message),
-            failure_phase="connect",
-        ) from exc
-    except Exception as exc:
-        if route is None:
-            raise
-        message = str(exc) or "Request to upstream failed before response"
         error_code = "upstream_unavailable"
         error_message = message
         raise ProxyResponseError(

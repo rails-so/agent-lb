@@ -16,12 +16,10 @@ from app.core.clients.kimi_usage import fetch_kimi_usage
 from app.core.clients.usage import UsageFetchError, fetch_usage
 from app.core.plan_types import account_plan_matches_allowed, coerce_account_plan_type
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, GEMINI_PROVIDER_NAME, OPENAI_PROVIDER_NAME
-from app.core.upstream_proxy import ResolvedUpstreamRoute, resolve_upstream_route
 from app.core.usage.models import AdditionalRateLimitPayload, UsagePayload, UsageWindow
 from app.core.utils.request_id import get_request_id
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import Account, AccountStatus, UsageHistory
-from app.db.session import get_background_session
 from app.modules.accounts.subscription_status import is_subscription_usable
 from app.modules.usage.additional_quota_keys import canonicalize_additional_quota_key
 from app.modules.usage.refresh_ports import AccountRefreshResult, AdditionalUsageRepositoryPort
@@ -165,12 +163,9 @@ async def fetch_usage_payload(
         return await fetch_kimi_usage(access_token=access_token)
     if account.provider == GEMINI_PROVIDER_NAME:
         return await fetch_gemini_usage(access_token=access_token, project_id=account.workspace_id)
-    route = await _resolve_upstream_route_for_account(account, operation="usage_refresh")
     return await fetch_usage(
         access_token=access_token,
         account_id=usage_account_id,
-        route=route,
-        allow_direct_egress=route is None,
     )
 
 
@@ -508,13 +503,3 @@ def should_deactivate_for_usage_error(exc: UsageFetchError) -> bool:
         return True
     lowered = exc.message.lower()
     return any(hint in lowered for hint in _DEACTIVATING_USAGE_MESSAGE_HINTS)
-
-
-async def _resolve_upstream_route_for_account(account: Account, *, operation: str) -> ResolvedUpstreamRoute | None:
-    async with get_background_session() as session:
-        return await resolve_upstream_route(
-            session,
-            account_id=account.id,
-            operation=operation,
-            scope="account",
-        )

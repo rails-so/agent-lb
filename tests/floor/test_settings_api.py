@@ -44,3 +44,21 @@ async def test_sticky_thresholds_move_together_and_conflicts_are_refused(async_c
 async def test_second_factor_cannot_be_required_before_it_exists(async_client):
     assert (await _put(async_client, totpRequiredOnLogin=True)).status_code == 400
     assert (await async_client.get("/api/settings")).json()["totpRequiredOnLogin"] is False
+
+
+async def test_removed_upstream_proxy_settings_fields_are_ignored(async_client):
+    before = (await async_client.get("/api/settings")).json()
+    assert "upstreamProxyRoutingEnabled" not in before
+    assert "upstreamProxyDefaultPoolId" not in before
+
+    saved = await _put(
+        async_client,
+        upstreamProxyRoutingEnabled=True,
+        upstreamProxyDefaultPoolId="legacy-pool",
+        routingStrategy="round_robin",
+    )
+    assert saved.status_code == 200
+    body = saved.json()
+    assert "upstreamProxyRoutingEnabled" not in body
+    assert "upstreamProxyDefaultPoolId" not in body
+    assert body == before | {"routingStrategy": "round_robin"}

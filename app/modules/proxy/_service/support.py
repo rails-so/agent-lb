@@ -20,7 +20,6 @@ from app.core.identity import RequestIdentity
 from app.core.openai.models import OpenAIEvent
 from app.core.openai.response_observability import OpenAIResponseMetadata
 from app.core.types import JsonValue
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 from app.core.utils.client_session import (
     FACTORY_ATTRIBUTION,
     FactoryAttribution,
@@ -245,11 +244,6 @@ class _WebSocketRequestState:
     api_key_reservation_last_touch_at: float = field(default_factory=time.monotonic)
     api_key_reservation_heartbeat_stop: asyncio.Event | None = None
     api_key_reservation_heartbeat_task: asyncio.Task[None] | None = None
-    upstream_proxy_route_mode: str | None = None
-    upstream_proxy_pool_id: str | None = None
-    upstream_proxy_endpoint_id: str | None = None
-    upstream_proxy_fallback_used: bool | None = None
-    upstream_proxy_fail_closed_reason: str | None = None
     useragent: str | None = None
     useragent_group: str | None = None
     downstream_visible: bool = False
@@ -318,11 +312,6 @@ class _HTTPBridgeSession:
     upstream_close_attempted: bool = False
     lane_settling: bool = False
     seen_tool_call_keys: dict[tuple[str, str, str | None, str | None, str], None] = field(default_factory=dict)
-    upstream_proxy_route_mode: str | None = None
-    upstream_proxy_pool_id: str | None = None
-    upstream_proxy_endpoint_id: str | None = None
-    upstream_proxy_fallback_used: bool | None = None
-    upstream_proxy_fail_closed_reason: str | None = None
 
 
 @dataclass(slots=True)
@@ -410,54 +399,6 @@ def _websocket_request_can_replay_before_visible_output(request_state: _WebSocke
     if precreated_pending and request_state.response_event_count > 0:
         return False
     return precreated_pending or protocol_only_pending
-
-
-def _record_websocket_route_metadata(
-    request_state: _WebSocketRequestState,
-    *,
-    upstream: UpstreamResponsesWebSocket | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    fallback_used: bool | None = None,
-) -> None:
-    request_state.upstream_proxy_route_mode = getattr(upstream, "upstream_proxy_route_mode", None) or (
-        route.mode if route is not None else None
-    )
-    request_state.upstream_proxy_pool_id = getattr(upstream, "upstream_proxy_pool_id", None) or (
-        route.pool_id if route is not None else None
-    )
-    request_state.upstream_proxy_endpoint_id = getattr(upstream, "upstream_proxy_endpoint_id", None) or (
-        route.endpoint_id if route is not None else None
-    )
-    upstream_fallback = getattr(upstream, "upstream_proxy_fallback_used", None)
-    request_state.upstream_proxy_fallback_used = upstream_fallback if upstream_fallback is not None else fallback_used
-    if request_state.upstream_proxy_endpoint_id is None:
-        request_state.upstream_proxy_fallback_used = None
-    request_state.upstream_proxy_fail_closed_reason = None
-
-
-_ROUTE_ATTRS = (
-    "upstream_proxy_route_mode",
-    "upstream_proxy_pool_id",
-    "upstream_proxy_endpoint_id",
-    "upstream_proxy_fallback_used",
-    "upstream_proxy_fail_closed_reason",
-)
-
-
-def _copy_websocket_route_metadata_to_session(
-    session: _HTTPBridgeSession,
-    request_state: _WebSocketRequestState,
-) -> None:
-    for attr in _ROUTE_ATTRS:
-        setattr(session, attr, getattr(request_state, attr))
-
-
-def _copy_websocket_route_metadata_from_session(
-    request_state: _WebSocketRequestState,
-    session: _HTTPBridgeSession,
-) -> None:
-    for attr in _ROUTE_ATTRS:
-        setattr(request_state, attr, getattr(session, attr))
 
 
 @dataclass(slots=True)

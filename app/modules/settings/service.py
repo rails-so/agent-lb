@@ -20,7 +20,6 @@ from app.modules.usage.additional_quota_keys import (
 
 _SPECIAL_UPDATE_FIELDS = frozenset(
     {
-        "upstream_proxy_default_pool_id",
         "team_public_base_url",
         "single_account_id",
         "sticky_reallocation_budget_threshold_pct",
@@ -111,10 +110,8 @@ def _sticky_threshold_changes(payload: DashboardSettingsUpdateRequest, current: 
 def _nullable_string_changes(
     payload: DashboardSettingsUpdateRequest, current: DashboardSettings
 ) -> dict[str, str | None]:
-    pool_source = payload if "upstream_proxy_default_pool_id" in payload.model_fields_set else current
     url_source = payload if "team_public_base_url" in payload.model_fields_set else current
     return {
-        "upstream_proxy_default_pool_id": pool_source.upstream_proxy_default_pool_id or None,
         "team_public_base_url": url_source.team_public_base_url or None,
     }
 

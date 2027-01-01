@@ -69,7 +69,6 @@ from app.modules.proxy._service.observability import (
 )
 from app.modules.proxy._service.streaming.helpers import _upstream_turn_state_from_socket
 from app.modules.proxy._service.support import (
-    _copy_websocket_route_metadata_to_session,
     _HTTPBridgeSession,
     _HTTPBridgeSessionKey,
     _WebSocketRequestState,
@@ -1476,6 +1475,5 @@ class _HTTPBridgeMixin(
             downstream_turn_state=None,
             account_lease=selected_account_lease,
         )
-        _copy_websocket_route_metadata_to_session(session, request_state)
         session.upstream_reader = asyncio.create_task(self._relay_http_bridge_upstream_messages(session))
         return session

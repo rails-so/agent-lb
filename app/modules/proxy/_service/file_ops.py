@@ -182,16 +182,11 @@ class _FileOpsMixin(_FileTransferMixin):
             kind="files-create",
             api_key=api_key,
             headers=headers,
-            invoke=lambda access_token, upstream_account_id, filtered_headers, route, route_trace: (
-                _service_core_create_file()(
-                    payload=payload,
-                    headers=filtered_headers,
-                    access_token=access_token,
-                    account_id=upstream_account_id,
-                    route=route,
-                    allow_direct_egress=route is None,
-                    route_trace=route_trace,
-                )
+            invoke=lambda access_token, upstream_account_id, filtered_headers: _service_core_create_file()(
+                payload=payload,
+                headers=filtered_headers,
+                access_token=access_token,
+                account_id=upstream_account_id,
             ),
         )
 
@@ -217,16 +212,11 @@ class _FileOpsMixin(_FileTransferMixin):
             api_key=api_key,
             headers=headers,
             preferred_account_id=pinned_account_id,
-            invoke=lambda access_token, upstream_account_id, filtered_headers, route, route_trace: (
-                _service_core_finalize_file()(
-                    file_id=file_id,
-                    headers=filtered_headers,
-                    access_token=access_token,
-                    account_id=upstream_account_id,
-                    route=route,
-                    allow_direct_egress=route is None,
-                    route_trace=route_trace,
-                )
+            invoke=lambda access_token, upstream_account_id, filtered_headers: _service_core_finalize_file()(
+                file_id=file_id,
+                headers=filtered_headers,
+                access_token=access_token,
+                account_id=upstream_account_id,
             ),
         )
         if isinstance(result, dict) and account_id:

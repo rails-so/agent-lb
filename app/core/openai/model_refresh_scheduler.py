@@ -16,7 +16,6 @@ from app.core.crypto import TokenEncryptor
 from app.core.openai.model_registry import UpstreamModel, get_model_registry
 from app.core.providers import OPENAI_PROVIDER_NAME, normalize_provider_name
 from app.core.providers.gemini_discovery import ensure_gemini_models_loaded
-from app.core.upstream_proxy import ResolvedUpstreamRoute, resolve_upstream_route
 from app.db.models import Account, AccountStatus
 from app.db.session import get_background_session
 from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager, access_token_hard_expired
@@ -152,8 +151,7 @@ def _active_openai_accounts(accounts: list[Account]) -> list[Account]:
     return [
         account
         for account in accounts
-        if normalize_provider_name(account.provider) == OPENAI_PROVIDER_NAME
-        and account.status == AccountStatus.ACTIVE
+        if normalize_provider_name(account.provider) == OPENAI_PROVIDER_NAME and account.status == AccountStatus.ACTIVE
     ]
 
 
@@ -289,14 +287,11 @@ async def _fetch_models_with_transport_recovery(
 ) -> list[UpstreamModel]:
     access_token = encryptor.decrypt(account.access_token_encrypted)
     account_id = account.chatgpt_account_id
-    route = await _resolve_upstream_route_for_account(account, operation="model_discovery")
 
     try:
         return await fetch_models_for_plan(
             access_token,
             account_id,
-            route=route,
-            allow_direct_egress=route is None,
         )
     except ModelFetchError as exc:
         if not exc.transport_error or transport_recovery.attempted:
@@ -306,22 +301,9 @@ async def _fetch_models_with_transport_recovery(
         transport_recovery.attempted = True
         access_token = encryptor.decrypt(account.access_token_encrypted)
         account_id = account.chatgpt_account_id
-        route = await _resolve_upstream_route_for_account(account, operation="model_discovery")
         return await fetch_models_for_plan(
             access_token,
             account_id,
-            route=route,
-            allow_direct_egress=route is None,
-        )
-
-
-async def _resolve_upstream_route_for_account(account: Account, *, operation: str) -> ResolvedUpstreamRoute | None:
-    async with get_background_session() as session:
-        return await resolve_upstream_route(
-            session,
-            account_id=account.id,
-            operation=operation,
-            scope="account",
         )
 
 

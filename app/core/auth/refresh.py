@@ -19,16 +19,9 @@ from app.core.auth import (
 from app.core.auth.exchange_phase import ExchangePhase, aiohttp_exchange_phase
 from app.core.auth.models import OAuthTokenPayload
 from app.core.balancer import PERMANENT_FAILURE_CODES, canonical_permanent_failure_code
-from app.core.clients.codex import (
-    CodexClient,
-    CodexTransportError,
-    create_codex_session,
-    require_route_or_direct_egress_opt_in,
-)
 from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
 from app.core.types import JsonObject
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 from app.core.utils.request_id import get_request_id
 from app.core.utils.time import to_utc_naive, utcnow
 
@@ -63,7 +56,6 @@ class RefreshError(Exception):
         is_permanent: bool,
         *,
         transport_error: bool = False,
-        upstream_proxy_fail_closed_reason: str | None = None,
         phase: ExchangePhase = ExchangePhase.AMBIGUOUS,
         status_code: int | None = None,
     ) -> None:
@@ -73,7 +65,6 @@ class RefreshError(Exception):
         self.status_code = status_code
         self.is_permanent = bool(is_permanent or _is_permanent_refresh_error_code(code))
         self.transport_error = transport_error
-        self.upstream_proxy_fail_closed_reason = upstream_proxy_fail_closed_reason
         self.phase = phase
 
 
@@ -98,9 +89,6 @@ async def refresh_access_token(
     refresh_token: str,
     *,
     session: aiohttp.ClientSession | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    codex_client: CodexClient | None = None,
-    allow_direct_egress: bool = False,
     on_exchange_start: Callable[[], None] | None = None,
 ) -> TokenRefreshResult:
     settings = get_settings()
@@ -117,11 +105,6 @@ async def refresh_access_token(
     request_id = get_request_id()
     if request_id:
         headers["x-request-id"] = request_id
-    require_route_or_direct_egress_opt_in(
-        route=route,
-        allow_direct_egress=allow_direct_egress,
-        operation="token refresh",
-    )
     exchange_started = False
 
     def start_exchange() -> None:
@@ -131,84 +114,41 @@ async def refresh_access_token(
             on_exchange_start()
 
     try:
-        if route is not None:
-            owns_codex_client = codex_client is None
-            active_codex_client = codex_client or CodexClient(create_codex_session())
-            try:
+        try:
+            async with lease_http_session(session) as client_session:
                 start_exchange()
-                resp = await active_codex_client.request(
-                    "POST",
-                    url,
-                    route=route,
-                    json=payload,
-                    headers=headers,
-                    timeout=_effective_token_refresh_timeout(settings.token_refresh_timeout_seconds),
-                )
-                status = int(getattr(resp, "status_code", getattr(resp, "status", 0)))
-                try:
-                    data = await _safe_codex_json(resp)
-                except Exception as exc:
-                    if status >= 400:
-                        raise RefreshError(
-                            f"http_{status}",
-                            f"Token refresh failed ({status})",
-                            False,
-                            phase=ExchangePhase.ANSWERED,
-                            status_code=status,
-                        ) from exc
-                    raise RefreshError("invalid_response", "Refresh response unreadable", False) from exc
-                if status >= 400:
-                    raise _refresh_error_from_data(data, status)
-                payload_data = _validate_token_payload(data)
-            finally:
-                if owns_codex_client:
-                    await active_codex_client.close()
-        else:
-            try:
-                async with lease_http_session(session) as client_session:
-                    start_exchange()
-                    async with client_session.post(url, json=payload, headers=headers, timeout=timeout) as resp:
-                        try:
-                            data = await _safe_json(resp)
-                        except Exception as exc:
-                            if resp.status >= 400:
-                                raise RefreshError(
-                                    f"http_{resp.status}",
-                                    f"Token refresh failed ({resp.status})",
-                                    False,
-                                    phase=ExchangePhase.ANSWERED,
-                                    status_code=resp.status,
-                                ) from exc
-                            raise RefreshError("invalid_response", "Refresh response unreadable", False) from exc
+                async with client_session.post(url, json=payload, headers=headers, timeout=timeout) as resp:
+                    try:
+                        data = await _safe_json(resp)
+                    except Exception as exc:
                         if resp.status >= 400:
-                            raise _refresh_error_from_data(data, resp.status)
-                        payload_data = _validate_token_payload(data)
-            except RuntimeError as exc:
-                if not exchange_started:
-                    raise RefreshError(
-                        "transport_error", "HTTP client unavailable", False, phase=ExchangePhase.PRE_SEND
-                    ) from exc
-                raise
+                            raise RefreshError(
+                                f"http_{resp.status}",
+                                f"Token refresh failed ({resp.status})",
+                                False,
+                                phase=ExchangePhase.ANSWERED,
+                                status_code=resp.status,
+                            ) from exc
+                        raise RefreshError("invalid_response", "Refresh response unreadable", False) from exc
+                    if resp.status >= 400:
+                        raise _refresh_error_from_data(data, resp.status)
+                    payload_data = _validate_token_payload(data)
+        except RuntimeError as exc:
+            if not exchange_started:
+                raise RefreshError(
+                    "transport_error", "HTTP client unavailable", False, phase=ExchangePhase.PRE_SEND
+                ) from exc
+            raise
     except RefreshError:
         raise
-    except (aiohttp.ClientError, asyncio.TimeoutError, OSError, CodexTransportError) as exc:
-        if isinstance(exc, CodexTransportError) and exc.status_code is not None and exc.status_code >= 200:
-            if exc.status_code < 400:
-                raise RefreshError("invalid_response", "Refresh response unreadable", False) from exc
-            raise RefreshError(
-                f"http_{exc.status_code}",
-                f"Token refresh failed ({exc.status_code})",
-                False,
-                phase=ExchangePhase.ANSWERED,
-                status_code=exc.status_code,
-            ) from exc
+    except (aiohttp.ClientError, asyncio.TimeoutError, OSError) as exc:
         message = str(exc) or exc.__class__.__name__
         raise RefreshError(
             "transport_error",
             f"Transport error during token refresh: {message}",
             False,
             transport_error=True,
-            phase=exc.phase if isinstance(exc, CodexTransportError) else aiohttp_exchange_phase(exc),
+            phase=aiohttp_exchange_phase(exc),
         ) from exc
 
     if not payload_data.access_token or not payload_data.refresh_token or not payload_data.id_token:
@@ -249,26 +189,6 @@ async def _safe_json(resp: aiohttp.ClientResponse) -> JsonObject:
         data = await resp.json(content_type=None)
     except (aiohttp.ClientError, asyncio.TimeoutError):
         raise
-    except Exception as exc:
-        raise ValueError("Token response could not be parsed") from exc
-    return data if isinstance(data, dict) else {"error": {"message": str(data)}}
-
-
-async def _safe_codex_json(resp: object) -> JsonObject:
-    json_method = getattr(resp, "json", None)
-    try:
-        if callable(json_method):
-            data = json_method()
-            if asyncio.iscoroutine(data):
-                data = await data
-        else:
-            text_value = getattr(resp, "text", None)
-            if not isinstance(text_value, str):
-                content = getattr(resp, "content", b"")
-                text_value = content.decode("utf-8", errors="replace") if isinstance(content, bytes) else str(content)
-            import json
-
-            data = json.loads(text_value)
     except Exception as exc:
         raise ValueError("Token response could not be parsed") from exc
     return data if isinstance(data, dict) else {"error": {"message": str(data)}}

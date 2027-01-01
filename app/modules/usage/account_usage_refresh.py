@@ -6,7 +6,6 @@ from app.core import usage as usage_core
 from app.core.auth.refresh import RefreshError
 from app.core.clients.usage import UsageFetchError
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, GEMINI_PROVIDER_NAME, OPENAI_PROVIDER_NAME
-from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.core.usage.models import UsagePayload
 from app.core.utils.request_id import get_request_id
 from app.core.utils.time import utcnow
@@ -62,14 +61,6 @@ class UsageAccountRefresh(UsageAccountSync):
                 access_token=access_token,
                 usage_account_id=usage_account_id,
             )
-        except UpstreamProxyRouteError as exc:
-            logger.warning(
-                "Usage refresh upstream proxy route unavailable account_id=%s reason=%s",
-                account.id,
-                exc.reason,
-            )
-            mark_usage_refresh_auth_cooldown(account.id, 0)
-            return AccountRefreshResult(usage_written=False, fetch_succeeded=False)
         except UsageFetchError as exc:
             if account.provider not in ("kimi", GEMINI_PROVIDER_NAME) and should_deactivate_for_usage_error(exc):
                 await self._deactivate_for_client_error(account, exc)
@@ -91,14 +82,6 @@ class UsageAccountRefresh(UsageAccountSync):
                     access_token=access_token,
                     usage_account_id=usage_account_id,
                 )
-            except UpstreamProxyRouteError as route_exc:
-                logger.warning(
-                    "Usage refresh retry upstream proxy route unavailable account_id=%s reason=%s",
-                    account.id,
-                    route_exc.reason,
-                )
-                mark_usage_refresh_auth_cooldown(account.id, 0)
-                return AccountRefreshResult(usage_written=False, fetch_succeeded=False)
             except UsageFetchError as retry_exc:
                 if account.provider not in ("kimi", GEMINI_PROVIDER_NAME) and should_deactivate_for_usage_error(
                     retry_exc

@@ -26,11 +26,9 @@ from app.core.providers import (
     ProviderLookupError,
     get_provider,
 )
-from app.core.upstream_proxy import UpstreamProxyRouteError, resolve_upstream_route
 from app.core.utils.time import naive_utc_to_epoch, to_utc_naive, utcnow
 from app.db import session as db_session
 from app.db.models import Account, AccountStatus
-from app.db.session import get_background_session
 from app.modules.accounts import refresh_lock
 from app.modules.accounts.repository import EXCHANGE_RESET_REASONS
 from app.modules.proxy.account_cache import get_account_selection_cache
@@ -333,29 +331,10 @@ class AuthManager:
                     refresh_token,
                     optional_kwargs={"on_exchange_start": on_exchange_start},
                 )
-            async with get_background_session() as session:
-                try:
-                    route = await resolve_upstream_route(
-                        session,
-                        account_id=account.id,
-                        operation="token_refresh",
-                        scope="account",
-                        encryptor=self._encryptor,
-                    )
-                except UpstreamProxyRouteError as exc:
-                    raise RefreshError(
-                        "upstream_proxy_unavailable",
-                        f"Upstream proxy route unavailable: {exc.reason}",
-                        False,
-                        transport_error=True,
-                        upstream_proxy_fail_closed_reason=exc.reason,
-                    ) from exc
             return await call_with_supported_optional_kwargs(
                 refresh_access_token,
                 refresh_token,
                 optional_kwargs={
-                    "route": route,
-                    "allow_direct_egress": route is None,
                     "on_exchange_start": on_exchange_start,
                 },
             )

@@ -10,7 +10,6 @@ from fastapi import FastAPI
 from app.bridge_startup import ensure_bridge_durable_schema_ready
 from app.core import upload_throttle
 from app.core.bootstrap import ensure_auto_bootstrap_token, log_bootstrap_token
-from app.core.clients.codex_pool import close_codex_pool
 from app.core.clients.http import close_http_client, init_http_client
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
@@ -233,7 +232,6 @@ async def lifespan(app: FastAPI):
         if not await shutdown_state.settle_exchanges(shutdown_state.EXCHANGE_SETTLE_S):
             logger.warning("Shutdown timed out with %d token exchanges pending", shutdown_state.get_exchanges())
         try:
-            await close_codex_pool()
             await close_federation_http_session()
             await close_meta_http_client()
             await close_http_client()

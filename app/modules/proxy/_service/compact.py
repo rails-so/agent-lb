@@ -13,7 +13,6 @@ from app.core.auth.refresh import RefreshError
 from app.core.balancer import ResetPreferenceWindow, RoutingStrategy, failover_decision
 from app.core.clients.proxy import (
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
     filter_inbound_headers,
     pop_compact_timeout_overrides,
     push_compact_timeout_overrides,
@@ -26,7 +25,6 @@ from app.core.openai.models import CompactResponsePayload
 from app.core.openai.requests import ResponsesCompactRequest
 from app.core.openai.response_observability import extract_openai_response_metadata, observe_openai_response
 from app.core.types import JsonValue
-from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError
 from app.core.utils.request_id import ensure_request_id, get_request_id
 from app.core.utils.retry import backoff_seconds
 from app.db.models import Account, DashboardSettings, StickySessionKind
@@ -69,10 +67,6 @@ class _CompactServiceProtocol(Protocol):
     async def _acquire_account_response_create_lease_or_overload(
         self, *, account_id: str, request_id: str, surface: str
     ) -> AccountLease: ...
-
-    async def _resolve_upstream_route_for_account(
-        self, account: Account, *, operation: str
-    ) -> ResolvedUpstreamRoute | None: ...
 
     async def _select_account_with_budget_compatible(self, deadline: float, **kwargs: object) -> AccountSelection: ...
 
@@ -162,16 +156,6 @@ def _prefer_earlier_reset_window(settings: DashboardSettings) -> ResetPreference
 
 def _routing_strategy(settings: DashboardSettings) -> RoutingStrategy:
     return cast(Callable[[DashboardSettings], RoutingStrategy], _service_global("_routing_strategy"))(settings)
-
-
-def _call_with_supported_optional_kwargs(
-    func: Callable[..., Awaitable[CompactResponsePayload]],
-    *args: object,
-    optional_kwargs: Mapping[str, object],
-) -> Awaitable[CompactResponsePayload]:
-    return cast(
-        Callable[..., Awaitable[CompactResponsePayload]], _service_global("_call_with_supported_optional_kwargs")
-    )(func, *args, optional_kwargs=optional_kwargs)
 
 
 def _maybe_log_proxy_request_shape(
@@ -349,11 +333,6 @@ class _CompactMixin:
         response: CompactResponsePayload | None = None
         request_service_tier: str | None = None
         actual_service_tier: str | None = None
-        route_mode: str | None = None
-        route_pool_id: str | None = None
-        route_endpoint_id: str | None = None
-        route_fallback_used: bool | None = None
-        route_fail_closed_reason: str | None = None
         proxy._raise_for_unsupported_input_image_references(payload)
         rewritten_file_account_id = await proxy._resolve_file_account_for_responses(payload, headers)
         settings = await _service_get_settings_cache().get()
@@ -401,7 +380,6 @@ class _CompactMixin:
                 target: Account,
                 account_response_create_lease: AccountLease | None = None,
             ) -> CompactResponsePayload:
-                nonlocal route_fallback_used, route_mode, route_pool_id, route_endpoint_id
                 access_token = proxy._encryptor.decrypt(target.access_token_encrypted)
                 account_id = _header_account_id(target.chatgpt_account_id)
                 remaining_budget = _remaining_budget_seconds(deadline)
@@ -430,31 +408,12 @@ class _CompactMixin:
                             surface="compact",
                         )
                     create_lease = await proxy._get_work_admission().acquire_response_create(compact=True)
-                    route = await proxy._resolve_upstream_route_for_account(target, operation="compact")
-                    if route is not None:
-                        route_mode = route.mode
-                        route_pool_id = route.pool_id
-                        route_endpoint_id = route.endpoint_id
-                    route_trace = UpstreamProxyRouteTrace()
-                    try:
-                        return await _call_with_supported_optional_kwargs(
-                            _service_core_compact_responses(),
-                            payload,
-                            filtered,
-                            access_token,
-                            account_id,
-                            optional_kwargs={
-                                "route": route,
-                                "allow_direct_egress": route is None,
-                                "route_trace": route_trace,
-                            },
-                        )
-                    finally:
-                        if route_trace.mode is not None:
-                            route_mode = route_trace.mode
-                            route_pool_id = route_trace.pool_id
-                            route_endpoint_id = route_trace.endpoint_id
-                            route_fallback_used = route_trace.fallback_used
+                    return await _service_core_compact_responses()(
+                        payload,
+                        filtered,
+                        access_token,
+                        account_id,
+                    )
                 finally:
                     if create_lease is not None:
                         create_lease.release()
@@ -775,15 +734,6 @@ class _CompactMixin:
             )
             log_error_message = log_error_message or (error.message if error else None)
             raise
-        except UpstreamProxyRouteError as exc:
-            route_fail_closed_reason = exc.reason
-            log_error_code = "upstream_proxy_unavailable"
-            log_error_message = exc.reason
-            await _release_compact_usage()
-            raise ProxyResponseError(
-                502,
-                openai_error("upstream_proxy_unavailable", f"Upstream proxy route unavailable: {exc.reason}"),
-            ) from exc
         finally:
             usage = response.usage if response else None
             reasoning_effort = payload.reasoning.effort if payload.reasoning else None
@@ -822,11 +772,6 @@ class _CompactMixin:
                 upstream_status_code=failure_metadata.upstream_status_code,
                 upstream_error_code=failure_metadata.upstream_error_code,
                 bridge_stage=failure_metadata.bridge_stage,
-                upstream_proxy_route_mode=route_mode,
-                upstream_proxy_pool_id=route_pool_id,
-                upstream_proxy_endpoint_id=route_endpoint_id,
-                upstream_proxy_fallback_used=route_fallback_used if route_endpoint_id else None,
-                upstream_proxy_fail_closed_reason=route_fail_closed_reason,
                 useragent=useragent,
                 useragent_group=useragent_group,
                 response_model=obs.response_model,

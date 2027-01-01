@@ -25,7 +25,6 @@ from app.core.providers import (
     ProviderLookupError,
     get_provider,
 )
-from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError, resolve_upstream_route
 from app.db.session import get_background_session
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.gemini_pool_scope import attach_gemini_pool_to_scoped_keys
@@ -57,20 +56,6 @@ from app.modules.proxy.account_cache import get_account_selection_cache
 logger = logging.getLogger(__name__)
 _CALLBACK_PORT_RELEASE_GRACE_SECONDS = 1.0
 _PRUNE_INTERVAL_SECONDS = 60
-
-
-async def _oauth_route() -> ResolvedUpstreamRoute | None:
-    async with get_background_session() as session:
-        try:
-            return await resolve_upstream_route(
-                session,
-                account_id=None,
-                operation="oauth",
-                scope="bootstrap",
-            )
-        except UpstreamProxyRouteError as exc:
-            raise OAuthError(exc.reason, str(exc), status_code=502) from exc
-
 
 _OAUTH_STORE = OAuthStateStore()
 _prune_task: asyncio.Task[None] | None = None
@@ -338,8 +323,6 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         if callback_server is not None:
             await self._stop_callback_server_if_idle()
 
-    _oauth_route = staticmethod(_oauth_route)
-
     async def _exchange_authorization_code(
         self,
         provider_name: str,
@@ -354,15 +337,12 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         flow = PROVIDER_OAUTH_FLOWS.get(provider.name)
         if flow is not None:
             return await flow.exchange_code(oauth_config, code=code, code_verifier=code_verifier, state=state)
-        route = await _oauth_route()
         return await exchange_authorization_code(
             code=code,
             code_verifier=code_verifier,
             redirect_uri=redirect_uri or oauth_config.redirect_uri,
             base_url=oauth_config.auth_base_url,
             client_id=oauth_config.client_id,
-            route=route,
-            allow_direct_egress=route is None,
         )
 
     async def _persist_tokens(self, tokens: OAuthTokens, flow: OAuthState) -> int | None:

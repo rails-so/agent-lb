@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 import json
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import (
-    Any,
     AsyncContextManager,
     AsyncIterator,
     Awaitable,
@@ -18,9 +15,6 @@ from typing import (
 
 import aiohttp
 
-from app.core.clients.codex import (
-    codex_transport_error_message,
-)
 from app.core.config.settings import Settings, get_settings
 from app.core.errors import (
     OpenAIErrorDetail,
@@ -40,7 +34,6 @@ from app.core.resilience.circuit_breaker import (
     get_circuit_breaker_for_account,
 )
 from app.core.types import JsonValue
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 from app.core.utils.json_guards import is_json_mapping
 from app.core.utils.request_id import get_request_id
 
@@ -53,39 +46,6 @@ _ERROR_TYPE_CODE_MAP = {
 
 
 R = TypeVar("R")
-
-
-@dataclass(slots=True)
-class UpstreamProxyRouteTrace:
-    mode: str | None = None
-    pool_id: str | None = None
-    endpoint_id: str | None = None
-    fallback_used: bool | None = None
-
-    def record(self, *, route: ResolvedUpstreamRoute, fallback_used: bool) -> None:
-        self.mode = route.mode
-        self.pool_id = route.pool_id
-        self.endpoint_id = route.endpoint_id
-        self.fallback_used = fallback_used
-
-    def record_direct(self) -> None:
-        self.mode = "direct"
-        self.pool_id = None
-        self.endpoint_id = None
-        self.fallback_used = None
-
-
-def _codex_route_transport_error_message(
-    *,
-    route: ResolvedUpstreamRoute | None,
-    route_trace: UpstreamProxyRouteTrace | None,
-    operation: str,
-    exc: Exception,
-) -> str:
-    if route is None:
-        return str(exc) or "Request to upstream failed"
-    endpoint_id = route_trace.endpoint_id if route_trace is not None and route_trace.endpoint_id else route.endpoint_id
-    return codex_transport_error_message(operation, endpoint_id, exc)
 
 
 @asynccontextmanager
@@ -195,35 +155,6 @@ class SSEResponseProtocol(Protocol):
 
 ErrorResponse: TypeAlias = aiohttp.ClientResponse | ErrorResponseProtocol
 SSEResponse: TypeAlias = aiohttp.ClientResponse | SSEResponseProtocol
-
-
-class _CodexSSEContent:
-    def __init__(self, response: Any) -> None:
-        self._response = response
-
-    def iter_any(self) -> "SSEChunkIteratorProtocol":
-        return cast(SSEChunkIteratorProtocol, self._response.aiter_content())
-
-    def iter_chunked(self, size: int) -> "SSEChunkIteratorProtocol":
-        del size
-        return cast(SSEChunkIteratorProtocol, self._response.aiter_content())
-
-
-class _CodexSSEResponse:
-    reason: str | None = None
-
-    def __init__(self, response: Any) -> None:
-        self._response = response
-        self.status = _codex_response_status(response)
-        self.content = _CodexSSEContent(response)
-
-    async def json(self, *, content_type: str | None = None) -> JsonValue:
-        del content_type
-        return cast(JsonValue, await _codex_response_json(self._response))
-
-    async def text(self, *, encoding: str | None = None, errors: str = "strict") -> str:
-        del encoding, errors
-        return await _codex_response_text(self._response)
 
 
 class ProxyResponseError(Exception):
@@ -412,82 +343,3 @@ async def _error_payload_from_raw_body(resp: ErrorResponse, body: bytes) -> Open
         data = None
         text = body.decode("utf-8", errors="replace")
     return _error_payload_from_response_body(resp, data=data, text=text)
-
-
-def _codex_response_status(response: Any) -> int:
-    value = getattr(response, "status_code", getattr(response, "status", None))
-    if value is None:
-        return 0
-    return int(value)
-
-
-async def _codex_response_json(response: Any) -> Any:
-    json_method = getattr(response, "json", None)
-    if callable(json_method):
-        result = json_method()
-        if asyncio.iscoroutine(result):
-            return await result
-        return result
-    text = await _codex_response_text(response)
-    return json.loads(text)
-
-
-async def _codex_response_text(response: Any) -> str:
-    text_value = getattr(response, "text", None)
-    if isinstance(text_value, str):
-        return text_value
-    content = await _codex_response_body(response)
-    return content.decode("utf-8", errors="replace")
-
-
-async def _codex_response_body(response: Any) -> bytes:
-    content = getattr(response, "content", None)
-    if isinstance(content, bytes):
-        return content
-    if isinstance(content, str):
-        return content.encode()
-    acontent = getattr(response, "acontent", None)
-    if callable(acontent):
-        result = acontent()
-        if asyncio.iscoroutine(result):
-            result = await result
-        if isinstance(result, bytes):
-            return result
-        if isinstance(result, str):
-            return result.encode()
-    read = getattr(response, "read", None)
-    if callable(read):
-        result = read()
-        if asyncio.iscoroutine(result):
-            result = await result
-        if isinstance(result, bytes):
-            return result
-        if isinstance(result, str):
-            return result.encode()
-    return b""
-
-
-def _codex_response_headers(response: Any) -> dict[str, str]:
-    headers = getattr(response, "headers", {}) or {}
-    return {str(key): str(value) for key, value in headers.items()}
-
-
-async def _codex_error_payload_from_response(response: Any) -> OpenAIErrorEnvelope:
-    body = await _codex_response_body(response)
-    status = _codex_response_status(response)
-    try:
-        data: object | None = json.loads(body)
-        text = None
-    except Exception:
-        data = None
-        text = body.decode("utf-8", errors="replace")
-    if is_json_mapping(data):
-        payload_data = cast(dict[str, JsonValue], data)
-        error = parse_error_payload(payload_data)
-        if error:
-            return {"error": _openai_error_detail(error)}
-        message = _extract_upstream_message(payload_data)
-        if message:
-            return openai_error("upstream_error", message)
-    message = (text or "").strip() or f"Upstream error: HTTP {status}"
-    return openai_error("upstream_error", message)

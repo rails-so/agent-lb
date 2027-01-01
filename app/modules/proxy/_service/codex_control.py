@@ -15,11 +15,9 @@ from app.core.balancer import (
 from app.core.clients.proxy import (
     CodexControlResponse,
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
     filter_inbound_headers,
 )
 from app.core.errors import openai_error
-from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.core.utils.request_id import ensure_request_id, get_request_id
 from app.db.models import Account
 from app.modules.api_keys.service_data import ApiKeyData
@@ -83,11 +81,6 @@ class _CodexControlMixin:
         log_error_code: str | None = None
         log_error_message: str | None = None
         failure_metadata = _RequestLogFailureMetadata()
-        route_mode: str | None = None
-        route_pool_id: str | None = None
-        route_endpoint_id: str | None = None
-        route_fallback_used: bool | None = None
-        route_fail_closed_reason: str | None = None
         request_kind = f"codex_control_{path.strip('/').replace('/', '_')}"
         observed_usage = CodexControlUsage()
         observed_usage.observe(payload, request=True)
@@ -127,7 +120,6 @@ class _CodexControlMixin:
             account_id_value = account.id
 
             async def _call_control(target: Account) -> CodexControlResponse:
-                nonlocal route_fallback_used, route_mode, route_pool_id, route_endpoint_id
                 access_token = proxy._encryptor.decrypt(target.access_token_encrypted)
                 upstream_account_id = _header_account_id(target.chatgpt_account_id)
                 remaining_budget = _remaining_budget_seconds(deadline)
@@ -140,34 +132,18 @@ class _CodexControlMixin:
                         target.id,
                     )
                     _raise_proxy_budget_exhausted()
-                route = await proxy._resolve_upstream_route_for_account(target, operation=request_kind)
-                if route is not None:
-                    route_mode = route.mode
-                    route_pool_id = route.pool_id
-                    route_endpoint_id = route.endpoint_id
-                route_trace = UpstreamProxyRouteTrace()
-                try:
-                    result = await _service_core_codex_control_request()(
-                        path,
-                        method=method,
-                        payload=payload,
-                        query_params=query_params,
-                        headers=filtered,
-                        access_token=access_token,
-                        account_id=upstream_account_id,
-                        timeout_seconds=remaining_budget,
-                        route=route,
-                        allow_direct_egress=route is None,
-                        route_trace=route_trace,
-                    )
-                    observed_usage.observe(result.body)
-                    return result
-                finally:
-                    if route_trace.mode is not None:
-                        route_mode = route_trace.mode
-                        route_pool_id = route_trace.pool_id
-                        route_endpoint_id = route_trace.endpoint_id
-                        route_fallback_used = route_trace.fallback_used
+                result = await _service_core_codex_control_request()(
+                    path,
+                    method=method,
+                    payload=payload,
+                    query_params=query_params,
+                    headers=filtered,
+                    access_token=access_token,
+                    account_id=upstream_account_id,
+                    timeout_seconds=remaining_budget,
+                )
+                observed_usage.observe(result.body)
+                return result
 
             async def _select_control_failover(excluded_account_ids: set[str]) -> AccountSelection:
                 return await proxy._select_account_with_budget(
@@ -322,14 +298,6 @@ class _CodexControlMixin:
             )
             log_error_message = log_error_message or (error.message if error else None)
             raise
-        except UpstreamProxyRouteError as exc:
-            route_fail_closed_reason = exc.reason
-            log_error_code = "upstream_proxy_unavailable"
-            log_error_message = exc.reason
-            raise ProxyResponseError(
-                502,
-                openai_error("upstream_proxy_unavailable", f"Upstream proxy route unavailable: {exc.reason}"),
-            ) from exc
         finally:
             await proxy._write_request_log(
                 account_id=account_id_value,
@@ -352,11 +320,6 @@ class _CodexControlMixin:
                 upstream_status_code=failure_metadata.upstream_status_code,
                 upstream_error_code=failure_metadata.upstream_error_code,
                 bridge_stage=failure_metadata.bridge_stage,
-                upstream_proxy_route_mode=route_mode,
-                upstream_proxy_pool_id=route_pool_id,
-                upstream_proxy_endpoint_id=route_endpoint_id,
-                upstream_proxy_fallback_used=route_fallback_used if route_endpoint_id else None,
-                upstream_proxy_fail_closed_reason=route_fail_closed_reason,
                 useragent=useragent,
                 useragent_group=useragent_group,
             )

@@ -233,11 +233,6 @@ class FederationUsageRepository:
                     upstream_status_code=row.upstream_status_code,
                     upstream_error_code=row.upstream_error_code,
                     bridge_stage=row.bridge_stage,
-                    upstream_proxy_route_mode=row.upstream_proxy_route_mode,
-                    upstream_proxy_pool_id=row.upstream_proxy_pool_id,
-                    upstream_proxy_endpoint_id=row.upstream_proxy_endpoint_id,
-                    upstream_proxy_fallback_used=row.upstream_proxy_fallback_used,
-                    upstream_proxy_fail_closed_reason=row.upstream_proxy_fail_closed_reason,
                 )
             )
             accepted += 1

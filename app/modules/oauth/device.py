@@ -8,7 +8,6 @@ from abc import ABC, abstractmethod
 
 from app.core.clients.oauth import OAuthError, OAuthTokens, exchange_device_token, request_device_code
 from app.core.config.settings import get_settings
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 from app.modules.accounts.identity_repository import AccountIdentityConflictError
 from app.modules.oauth.account_bind import ACCOUNT_IDENTITY_CONFLICT_MESSAGE
 from app.modules.oauth.durable import DurableOAuthFlows
@@ -22,10 +21,6 @@ class DeviceOAuthHandlers(ABC):
     _flows: DurableOAuthFlows
     _store: OAuthStateStore
 
-    @staticmethod
-    @abstractmethod
-    async def _oauth_route() -> ResolvedUpstreamRoute | None: ...
-
     @abstractmethod
     async def _persist_tokens(self, tokens: OAuthTokens, flow: OAuthState) -> int | None: ...
 
@@ -34,8 +29,7 @@ class DeviceOAuthHandlers(ABC):
         request: OauthStartRequest,
         expected: ExpectedAccount | None,
     ) -> OauthStartResponse:
-        route = await self._oauth_route()
-        device = await request_device_code(route=route, allow_direct_egress=route is None)
+        device = await request_device_code()
         started = time.time()
         expires_in = min(device.expires_in_seconds, OAUTH_FLOW_TTL_SECONDS)
         flow = OAuthState(
@@ -117,12 +111,9 @@ class DeviceOAuthHandlers(ABC):
         claimed = False
         try:
             async with asyncio.timeout(poll_timeout):
-                route = await self._oauth_route()
                 tokens = await exchange_device_token(
                     device_auth_id=flow.device_auth_id,
                     user_code=flow.user_code,
-                    route=route,
-                    allow_direct_egress=route is None,
                 )
             if tokens is None:
                 poll_after = time.time() + max(flow.interval_seconds or 0, 1)
