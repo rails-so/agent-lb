@@ -1,0 +1,1 @@
+Fix false 409 `bridge_instance_mismatch` errors when parallel HTTP bridge requests claim a session while an earlier connection for the same key is closing.
