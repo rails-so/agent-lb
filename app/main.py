@@ -9,7 +9,6 @@ from fastapi import FastAPI
 
 from app.bridge_startup import ensure_bridge_durable_schema_ready
 from app.core import upload_throttle
-from app.core.auth.guardian import build_auth_guardian_scheduler
 from app.core.bootstrap import ensure_auto_bootstrap_token, log_bootstrap_token
 from app.core.clients.codex_pool import close_codex_pool
 from app.core.clients.http import close_http_client, init_http_client
@@ -142,7 +141,6 @@ async def lifespan(app: FastAPI):
         model_scheduler = build_model_refresh_scheduler()
         sticky_session_cleanup_scheduler = build_sticky_session_cleanup_scheduler()
         quota_planner_scheduler = build_quota_planner_scheduler()
-        auth_guardian_scheduler = build_auth_guardian_scheduler()
         account_pulse_scheduler = build_account_pulse_scheduler()
         stale_auth_alert_scheduler = build_stale_auth_alert_scheduler()
         quota_warning_alert_scheduler = build_quota_warning_alert_scheduler()
@@ -166,7 +164,6 @@ async def lifespan(app: FastAPI):
         await model_scheduler.start()
         await sticky_session_cleanup_scheduler.start()
         await quota_planner_scheduler.start()
-        await auth_guardian_scheduler.start()
         await account_pulse_scheduler.start()
         await stale_auth_alert_scheduler.start()
         await quota_warning_alert_scheduler.start()
@@ -318,7 +315,6 @@ async def lifespan(app: FastAPI):
         await account_resume_scheduler.stop()
         await reset_credit_auto_redeem_scheduler.stop()
         await quota_planner_scheduler.stop()
-        await auth_guardian_scheduler.stop()
         await sticky_session_cleanup_scheduler.stop()
         await model_scheduler.stop()
         await api_key_limit_reset_scheduler.stop()
