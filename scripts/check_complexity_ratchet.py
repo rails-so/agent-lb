@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -27,7 +27,16 @@ SCRIPT_REL = "scripts/check_complexity_ratchet.py"
 PYTHON_ROOTS = ("app", "clients", "config", "scripts")
 TS_ROOT = "frontend/src"
 FRONTEND_DIR = ROOT / "frontend"
-RUFF_RULES = "C901,PLR1702,PLR0912,PLR0913,PLR0915,ANN401,FBT,PGH003"
+RUFF_RULES = (
+    "C901,PLR1702,PLR0912,PLR0913,PLR0915,PLR0916,PLR0917,"
+    "PLR0124,PLR0133,PLR0206,PLR1704,PLR1711,PLR1714,PLR1716,PLR1722,PLR1733,PLR1736,PLR5501,"
+    "ANN401,FBT,PGH003,"
+    "BLE001,SIM105,TRY002,TRY201,TRY203,TRY401,"
+    "RET501,RET502,RET503,RET505,RET506,RET507,RET508,"
+    "PIE,"
+    "C400,C401,C402,C403,C404,C405,C406,C409,C410,C411,C413,C414,C415,C416,C417,C418,C419,C420,"
+    "UP006,UP007,UP012,UP017,UP022,UP033,UP034,UP035,UP040,UP041,UP042,UP043,UP045,UP046,UP047"
+)
 Baseline = dict[str, dict[str, int]]
 Row = tuple[str, str, int, str]
 
@@ -77,6 +86,15 @@ def _load_baselines(mode: str, base: str) -> tuple[Baseline, Baseline | None, st
     return disk, head, ("HEAD" if head is not None else None)
 
 
+def _extract_ruff_rules(script_src: str) -> set[str]:
+    tree = ast.parse(script_src)
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            if any(isinstance(t, ast.Name) and t.id == "RUFF_RULES" for t in node.targets):
+                return {code.strip() for code in node.value.value.split(",") if code.strip()}
+    return set()
+
+
 def _prior_rule_universe(ref: str | None, prior: Baseline) -> tuple[set[str], set[str], bool]:
     exact_rules: set[str] = {rule for rules in prior.values() for rule in rules}
     ruff_prefixes: set[str] = set()
@@ -84,8 +102,7 @@ def _prior_rule_universe(ref: str | None, prior: Baseline) -> tuple[set[str], se
     if ref is None:
         return exact_rules, ruff_prefixes, has_pyrefly
     if script_src := _git_text(f"{ref}:{SCRIPT_REL}"):
-        if match := re.search(r'^RUFF_RULES\s*=\s*"([^"]+)"', script_src, re.MULTILINE):
-            ruff_prefixes.update(code.strip() for code in match.group(1).split(",") if code.strip())
+        ruff_prefixes.update(_extract_ruff_rules(script_src))
         has_pyrefly = '"pyrefly:"' in script_src or 'f"pyrefly:' in script_src
     if oxlint_src := _git_text(f"{ref}:{OXLINT_CONFIG_REL}"):
         cfg = json.loads(oxlint_src)
