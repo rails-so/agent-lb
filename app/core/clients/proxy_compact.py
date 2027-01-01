@@ -31,7 +31,6 @@ from app.core.clients.proxy_transport_helpers import (
     _summarize_json_payload,
 )
 from app.core.config.settings import get_settings
-from app.core.conversation_archive import archive_json
 from app.core.errors import (
     openai_error,
 )
@@ -144,16 +143,6 @@ class _CompactCommandTransport:
             method="POST",
             payload_summary=_summarize_json_payload(payload_dict),
         )
-        archive_json(
-            direction="codex_to_server",
-            kind="compact",
-            transport="http",
-            payload=payload_dict,
-            account_id=self.account_id,
-            method="POST",
-            url=url,
-            headers=upstream_headers,
-        )
         body_kwargs = _json_body_kwargs(payload_dict, gzipped_payload, upstream_headers)
         try:
             async with _service_circuit_breaker_context(
@@ -168,17 +157,6 @@ class _CompactCommandTransport:
                 status_code = resp.status
                 if resp.status >= 400:
                     error_payload = await _error_payload_from_response(resp)
-                    archive_json(
-                        direction="server_to_codex",
-                        kind="compact",
-                        transport="http",
-                        payload=error_payload,
-                        account_id=self.account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=upstream_headers,
-                    )
                     error_code, error_message = _error_details_from_envelope(error_payload)
                     failure_phase = "status"
                     failure_detail = error_message
@@ -225,17 +203,6 @@ class _CompactCommandTransport:
                         upstream_status_code=resp.status,
                     ) from exc
                 parsed = parse_compact_response_payload(data)
-                archive_json(
-                    direction="server_to_codex",
-                    kind="compact",
-                    transport="http",
-                    payload=data,
-                    account_id=self.account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=upstream_headers,
-                )
                 if parsed:
                     payload_object = parsed.object
                     return parsed

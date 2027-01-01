@@ -81,7 +81,6 @@ async def _bridge_server(
         AGENT_LB_HTTP_BRIDGE_FIRST_EVENT_TIMEOUT_SECONDS="4",
         AGENT_LB_PROXY_UNAUTHENTICATED_PLUS_CONCURRENCY_LIMIT="0",
         AGENT_LB_SSE_KEEPALIVE_INTERVAL_SECONDS="0.1",
-        AGENT_LB_CONVERSATION_ARCHIVE_DIR=str(tmp_path / "archive"),
     )
     root = Path(__file__).resolve().parents[2]
     with (tmp_path / "server.log").open("w+") as log:

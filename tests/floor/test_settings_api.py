@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from app.core.config.settings import Settings
+
 pytestmark = pytest.mark.integration
 
 
@@ -62,3 +64,14 @@ async def test_removed_upstream_proxy_settings_fields_are_ignored(async_client):
     assert "upstreamProxyRoutingEnabled" not in body
     assert "upstreamProxyDefaultPoolId" not in body
     assert body == before | {"routingStrategy": "round_robin"}
+
+
+def test_removed_conversation_archive_env_vars_are_ignored(monkeypatch, tmp_path):
+    monkeypatch.setenv("AGENT_LB_CONVERSATION_ARCHIVE_ENABLED", "true")
+    monkeypatch.setenv("AGENT_LB_CONVERSATION_ARCHIVE_DIR", str(tmp_path / "archive"))
+    monkeypatch.setenv("AGENT_LB_CONVERSATION_ARCHIVE_QUEUE_MAX_BYTES", "1048576")
+
+    loaded = Settings()
+    assert not hasattr(loaded, "conversation_archive_enabled")
+    assert not hasattr(loaded, "conversation_archive_dir")
+    assert not hasattr(loaded, "conversation_archive_queue_max_bytes")

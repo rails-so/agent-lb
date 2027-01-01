@@ -1,11 +1,9 @@
-import { Suspense, lazy, useState, type ReactNode } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { AlertMessage } from "@/components/alert-message";
 import { LoadingOverlay } from "@/components/layout/loading-overlay";
 import { useAuthStore } from "@/features/auth/hooks/use-auth";
-import { RequestArchivePanel } from "@/features/conversation-archive/components/request-archive-panel";
-import { useConversationArchiveFiles } from "@/features/conversation-archive/hooks/use-conversation-archive";
 import { FirewallSection } from "@/features/firewall/components/firewall-section";
 import { AppearanceSettings } from "@/features/settings/components/appearance-settings";
 import { ImportSettings } from "@/features/settings/components/import-settings";
@@ -46,44 +44,6 @@ function SettingsPanel({
       </div>
       {children}
     </Panel>
-  );
-}
-
-function ArchiveSettings() {
-  const files = useConversationArchiveFiles();
-  const [requestIdInput, setRequestIdInput] = useState("");
-  const [requestId, setRequestId] = useState<string | null>(null);
-
-  return (
-    <div className="settings-archive">
-      <p>
-        {files.isPending
-          ? "Checking archived request files…"
-          : files.isError
-            ? "Archived request files could not be loaded."
-            : `${files.data.length} archived request ${files.data.length === 1 ? "file" : "files"} available.`}
-      </p>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          setRequestId(requestIdInput.trim() || null);
-        }}
-      >
-        <label htmlFor="archive-request-id">Request ID</label>
-        <div className="settings-archive-search">
-          <input
-            id="archive-request-id"
-            value={requestIdInput}
-            onChange={(event) => setRequestIdInput(event.target.value)}
-            placeholder="Enter a request ID"
-          />
-          <button className="btn" type="submit" disabled={!requestIdInput.trim()}>
-            Find request
-          </button>
-        </div>
-      </form>
-      {requestId && <RequestArchivePanel requestId={requestId} />}
-    </div>
   );
 }
 
@@ -212,12 +172,6 @@ export function SettingsPage() {
                   </Link>{" "}
                   to export it.
                 </p>
-              </SettingsPanel>
-              <SettingsPanel
-                title="Request archive"
-                description="Find archived records for a request ID."
-              >
-                <ArchiveSettings />
               </SettingsPanel>
             </>
           )}

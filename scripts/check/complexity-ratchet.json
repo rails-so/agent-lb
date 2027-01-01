@@ -236,12 +236,6 @@
     "PLR0915": 1,
     "PLR1702": 4
   },
-  "app/core/conversation_archive.py": {
-    "ANN401": 2,
-    "C901": 1,
-    "PLR0913": 3,
-    "PLR1702": 7
-  },
   "app/core/errors.py": {
     "PLR0913": 1
   },
@@ -651,13 +645,6 @@
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1
-  },
-  "app/modules/conversation_archive/api.py": {
-    "PLR0913": 1
-  },
-  "app/modules/conversation_archive/service.py": {
-    "PLR0913": 1,
-    "PLR1702": 3
   },
   "app/modules/dashboard/service.py": {
     "C901": 1,
@@ -1745,16 +1732,6 @@
   },
   "frontend/src/features/auth/hooks/use-auth.ts": {
     "eslint(max-lines-per-function)": 1
-  },
-  "frontend/src/features/conversation-archive/api.ts": {
-    "eslint(complexity)": 1
-  },
-  "frontend/src/features/conversation-archive/components/request-archive-panel.tsx": {
-    "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
-  },
-  "frontend/src/features/conversation-archive/hooks/use-conversation-archive.ts": {
-    "typescript(no-non-null-assertion)": 1
   },
   "frontend/src/features/dashboard/components/account-plan-card.tsx": {
     "eslint(max-lines-per-function)": 1

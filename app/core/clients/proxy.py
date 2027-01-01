@@ -92,7 +92,6 @@ from app.core.clients.proxy_transport_helpers import (
     push_transcribe_timeout_overrides,
 )
 from app.core.config.settings import Settings, get_settings
-from app.core.conversation_archive import archive_json, archive_text
 from app.core.errors import (
     OpenAIErrorEnvelope,
     openai_error,
@@ -778,17 +777,6 @@ async def _stream_responses_via_websocket(
             request_started_at,
             time.monotonic(),
         )
-        archive_json(
-            direction="codex_to_server",
-            kind="responses",
-            transport="websocket",
-            payload=request_payload,
-            account_id=account_id,
-            method="GET",
-            url=websocket_url,
-            headers=headers,
-            extra={"frame_type": "text"},
-        )
         if callable(send_json):
             await asyncio.wait_for(
                 cast(Callable[[JsonObject], Awaitable[None]], send_json)(request_payload),
@@ -811,17 +799,6 @@ async def _stream_responses_via_websocket(
             max_event_bytes=max_event_bytes,
         )
         async for event in event_iter:
-            archive_text(
-                direction="server_to_codex",
-                kind="responses",
-                transport="websocket",
-                text=event,
-                account_id=account_id,
-                method="GET",
-                url=websocket_url,
-                headers=headers,
-                extra={"event_format": "sse"},
-            )
             parsed_event = parse_sse_event(event)
             if parsed_event and parsed_event.type in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES:
                 seen_terminal = True
@@ -970,33 +947,10 @@ async def _stream_responses_with_session(
                 if raise_for_status:
                     error_payload = await _error_payload_from_response(resp)
                     error_code, error_message = _error_details_from_envelope(error_payload)
-                    archive_json(
-                        direction="server_to_codex",
-                        kind="responses",
-                        transport="http",
-                        payload=error_payload,
-                        account_id=account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=current_headers,
-                    )
                     raise ProxyResponseError(resp.status, error_payload)
                 event = await _error_event_from_response(resp)
                 error_code, error_message = _error_details_from_failed_event(event)
                 event_block = format_sse_event(event)
-                archive_text(
-                    direction="server_to_codex",
-                    kind="responses",
-                    transport="http",
-                    text=event_block,
-                    account_id=account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=current_headers,
-                    extra={"event_format": "sse"},
-                )
                 yield event_block
                 return
 
@@ -1011,18 +965,6 @@ async def _stream_responses_with_session(
                     event = parse_sse_event(event_block)
                     if event and event.type in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES:
                         seen_terminal = True
-                archive_text(
-                    direction="server_to_codex",
-                    kind="responses",
-                    transport="http",
-                    text=event_block,
-                    account_id=account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=current_headers,
-                    extra={"event_format": "sse"},
-                )
                 yield event_block
                 if seen_terminal:
                     break
@@ -1034,17 +976,6 @@ async def _stream_responses_with_session(
         method=method,
         payload_summary=_summarize_json_payload(payload_dict),
     )
-    if transport == "http":
-        archive_json(
-            direction="codex_to_server",
-            kind="responses",
-            transport="http",
-            payload=payload_dict,
-            account_id=account_id,
-            method=method,
-            url=url,
-            headers=upstream_headers,
-        )
 
     async def _stream_via_http_after_websocket_rejection(
         *,
@@ -1090,16 +1021,6 @@ async def _stream_responses_with_session(
             headers=upstream_headers,
             method=method,
             payload_summary=_summarize_json_payload(payload_dict),
-        )
-        archive_json(
-            direction="codex_to_server",
-            kind="responses",
-            transport="http",
-            payload=payload_dict,
-            account_id=account_id,
-            method=method,
-            url=url,
-            headers=upstream_headers,
         )
         async for event_block in _stream_via_http(upstream_headers, timeout):
             yield event_block

@@ -22,8 +22,8 @@ from websockets.exceptions import (
 )
 from websockets.typing import Origin
 
+from app.core.clients.failure_observation import observe_status, observe_text
 from app.core.clients.proxy import ProxyResponseError, edge_rejection_retry_delay, filter_inbound_headers
-from app.core.clients.websocket_archive import ArchivingResponsesWebSocket
 from app.core.config.settings import get_settings
 from app.core.errors import OpenAIErrorDetail, OpenAIErrorEnvelope, openai_error
 from app.core.openai.models import OpenAIError
@@ -73,6 +73,7 @@ class WebsocketsResponsesWebSocket:
         self._connection = connection
 
     async def send_text(self, text: str) -> None:
+        observe_status(101)
         await self._connection.send(text)
 
     async def send_bytes(self, data: bytes) -> None:
@@ -91,6 +92,7 @@ class WebsocketsResponsesWebSocket:
             )
 
         if isinstance(message, str):
+            observe_text(message)
             return UpstreamWebSocketMessage(kind="text", text=message)
         if isinstance(message, bytes):
             return UpstreamWebSocketMessage(kind="binary", data=message)
@@ -235,12 +237,7 @@ async def connect_responses_websocket(
             openai_error("upstream_unavailable", str(exc)),
         ) from exc
 
-    return ArchivingResponsesWebSocket(
-        WebsocketsResponsesWebSocket(response),
-        url=url,
-        headers=upstream_headers,
-        account_id=account_id,
-    )
+    return WebsocketsResponsesWebSocket(response)
 
 
 async def _websocket_connect_through_edge_rejections(url: str, connect_kwargs: dict[str, Any]) -> ClientConnection:

@@ -37,7 +37,6 @@ from app.modules.api_keys import api as api_keys_api
 from app.modules.api_keys.gemini_pool_scope import attach_gemini_pool_to_scoped_keys
 from app.modules.api_keys.reset_scheduler import build_api_key_limit_reset_scheduler
 from app.modules.audit import api as audit_api
-from app.modules.conversation_archive import api as conversation_archive_api
 from app.modules.dashboard import api as dashboard_api
 from app.modules.dashboard_auth import api as dashboard_auth_api
 from app.modules.federation import api as federation_api
@@ -136,8 +135,6 @@ async def lifespan(app: FastAPI):
         reset_credit_auto_redeem_scheduler = build_reset_credit_auto_redeem_scheduler()
         if settings.federation_token and not settings.federation_transfer_inbound_sha256:
             logger.warning("Federation transfer routes are disabled until a transfer token is set")
-        if settings.conversation_archive_enabled:
-            logger.warning("Conversation archive is on: whole requests and answers are written to disk")
         federation_mirror_scheduler = build_federation_mirror_scheduler()
         app.state.federation_mirror_scheduler = federation_mirror_scheduler
         federation_push_scheduler = build_federation_push_scheduler()
@@ -307,7 +304,6 @@ def configure_app(app: FastAPI, settings) -> None:
         pools_api.router,
         quota_planner_api.router,
         reports_api.router,
-        conversation_archive_api.router,
         runtime_api.router,
         oauth_api.router,
         reauth_browser_router,

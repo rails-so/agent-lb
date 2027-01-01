@@ -11,7 +11,6 @@ from app.core.auth.dashboard_mode import DashboardAuthMode
 from app.core.config.error_rule_schema import ErrorRule
 from app.core.config.reserve_floors import valid_reserve_floors
 from app.core.config.settings_defaults import (
-    DEFAULT_CONVERSATION_ARCHIVE_DIR,
     DEFAULT_DATABASE_URL,
     DEFAULT_ENCRYPTION_KEY_FILE,
     DEFAULT_HOME_DIR,
@@ -233,9 +232,6 @@ class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     log_proxy_request_shape_raw_cache_key: bool = False
     log_proxy_service_tier_trace: bool = False
     log_upstream_request_summary: bool = False
-    conversation_archive_enabled: bool = False
-    conversation_archive_dir: Path = DEFAULT_CONVERSATION_ARCHIVE_DIR
-    conversation_archive_queue_max_bytes: int = Field(default=256 * 1024 * 1024, gt=0)
     max_decompressed_body_bytes: int = Field(default=32 * 1024 * 1024, gt=0)
     max_decompressed_responses_body_bytes: int = Field(default=128 * 1024 * 1024, gt=0)
     image_inline_fetch_enabled: bool = True

@@ -105,7 +105,6 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity, reserv
             "AGENT_LB_ACCOUNTS_CACHE_WARMER_ENABLED": "false",
             "AGENT_LB_RESET_CREDIT_AUTO_REDEEM_ENABLED": "false",
             "AGENT_LB_HTTP_RESPONSES_SESSION_BRIDGE_ENABLED": "true",
-            "AGENT_LB_CONVERSATION_ARCHIVE_DIR": str(tmp_path / "archive"),
         }
     )
     accounts = ("seat-normal-a", "seat-reserve") if reserve else ("fixture_turn_a", "fixture_turn_b")

@@ -16,7 +16,6 @@ from pydantic import field_validator, model_validator
 
 from app.core.auth.dashboard_mode import DashboardAuthMode, normalize_dashboard_auth_proxy_header
 from app.core.config.settings_defaults import (
-    DEFAULT_CONVERSATION_ARCHIVE_DIR,
     DEFAULT_DATABASE_URL,
     DEFAULT_ENCRYPTION_KEY_FILE,
     DEFAULT_HOME_DIR,
@@ -149,15 +148,6 @@ class Settings(SettingsFields):
             stripped = value.strip()
             return stripped or None
         raise TypeError("federation_tailscale_bin must be a string")
-
-    @field_validator("conversation_archive_dir", mode="before")
-    @classmethod
-    def _expand_conversation_archive_dir(cls, value: str | Path) -> Path:
-        if isinstance(value, Path):
-            return value.expanduser()
-        if isinstance(value, str):
-            return Path(value).expanduser()
-        raise TypeError("conversation_archive_dir must be a path")
 
     @field_validator("image_inline_allowed_hosts", mode="before")
     @classmethod
@@ -349,11 +339,6 @@ class Settings(SettingsFields):
             self.database_url = f"sqlite+aiosqlite:///{self.data_dir / 'store.db'}"
         if "encryption_key_file" not in explicitly_set and self.encryption_key_file == DEFAULT_ENCRYPTION_KEY_FILE:
             self.encryption_key_file = self.data_dir / "encryption.key"
-        if (
-            "conversation_archive_dir" not in explicitly_set
-            and self.conversation_archive_dir == DEFAULT_CONVERSATION_ARCHIVE_DIR
-        ):
-            self.conversation_archive_dir = self.data_dir / "conversation-archive"
         return self
 
     @model_validator(mode="after")
