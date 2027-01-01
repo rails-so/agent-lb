@@ -73,13 +73,6 @@ jobs:
           fi
       - name: Zero-comment hygiene guard
         run: python3 scripts/check_no_comments.py
-      - name: Complexity and typing ratchet baseline
-        run: |
-          if [ -n "$CHECK_BASE" ]; then
-            python3 scripts/check_complexity_ratchet.py --baseline-only --base "$CHECK_BASE"
-          else
-            python3 scripts/check_complexity_ratchet.py --baseline-only
-          fi
       - name: AGENTS.md context budget (<= 50 lines)
         run: |
           lines="$(wc -l < AGENTS.md | tr -d ' ')"
@@ -105,6 +98,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: astral-sh/setup-uv@v5
         with:
@@ -118,7 +113,7 @@ jobs:
       - name: Ruff lint
         run: uv run ruff check app clients config scripts tests
       - name: Complexity and typing ratchet (Python)
-        run: uv run python scripts/check_complexity_ratchet.py --all --only python
+        run: uv run python scripts/check_complexity_ratchet.py --all --only python --base "${{ needs.plan.outputs.base || 'origin/main' }}"
       - name: Architecture check
         run: make architecture-check
       - name: Migration check (SQLite)
@@ -184,6 +179,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
@@ -193,7 +190,7 @@ jobs:
       - name: Lint and typecheck
         run: bun run lint
       - name: Complexity and typing ratchet (frontend)
-        run: python3 ../scripts/check_complexity_ratchet.py --all --only ts
+        run: python3 ../scripts/check_complexity_ratchet.py --all --only ts --base "${{ needs.plan.outputs.base || 'origin/main' }}"
       - name: Build bundle
         run: bun run build
 

@@ -61,6 +61,16 @@ def _find_ruff() -> list[str]:
     raise RuntimeError("ruff not found (expected .venv/bin/ruff, ruff on PATH, or uv)")
 
 
+def _find_oxlint() -> str:
+    for root in _venv_roots():
+        oxlint = root / "frontend" / "node_modules" / ".bin" / "oxlint"
+        if oxlint.is_file() and os.access(oxlint, os.X_OK):
+            return str(oxlint)
+    if found := shutil.which("oxlint"):
+        return found
+    raise RuntimeError("oxlint not found (expected frontend/node_modules/.bin/oxlint or oxlint on PATH)")
+
+
 def _find_python() -> str:
     for root in _venv_roots():
         venv_python = root / ".venv" / "bin" / "python"
@@ -117,10 +127,14 @@ def main(argv: list[str] | None = None) -> int:
 
     frontend_dir = ROOT / "frontend"
     frontend_touched = mode == "all" or any(rel.startswith("frontend/") for rel in changed)
-    if frontend_touched and (frontend_dir / "node_modules").is_dir():
-        oxlint = frontend_dir / "node_modules" / ".bin" / "oxlint"
-        if oxlint.is_file():
-            rc |= _run("oxlint", [str(oxlint), "src"], cwd=frontend_dir)
+    if frontend_touched:
+        try:
+            oxlint = _find_oxlint()
+        except RuntimeError as exc:
+            print(f"lint: {exc}", file=sys.stderr)
+            rc |= 1
+        else:
+            rc |= _run("oxlint", [oxlint, "--type-aware", "src"], cwd=frontend_dir)
         if bun := shutil.which("bun"):
             rc |= _run("frontend typecheck", [bun, "run", "typecheck"], cwd=frontend_dir)
 
