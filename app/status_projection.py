@@ -68,7 +68,7 @@ def _window_from_used(used: Any, reset_at: Any) -> dict[str, Any]:
 
 def _fable_observation(account: dict[str, Any], quotas: list[dict[str, Any]]) -> dict[str, Any]:
     raw_scoped = account.get("fableScopedWeekly")
-    if not isinstance(raw_scoped, dict):
+    if not isinstance(raw_scoped, dict) or not raw_scoped:
         raw_scoped = None
     quota = next((item for item in quotas if item["quota_key"] == "anthropic_fable_scoped_weekly"), None)
     policy = account.get("fableEligible")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -26,6 +27,10 @@ FRONTEND_DIR = ROOT / "frontend"
 PYREFLY_SPEC = "pyrefly@1.5.3"
 RUFF_RULES = "C901,PLR1702,PLR0912,PLR0913,PLR0915,PLR0916,PLR0917,ANN401,FBT,BLE001,SIM105"
 RUFF_ARGS = ("check", "--preview", "--no-fix", "--output-format=json", f"--select={RUFF_RULES}")
+PYREFLY_ARGS = ("check", "--output-format=json", "--python-platform=linux", "--python-interpreter-path")
+SUPPRESSION = re.compile(
+    r"#\s*(?:type|pyrefly|pyright|ty):\s*ignore|#\s*noqa|(?:eslint|oxlint)-disable|@ts-(?:ignore|expect-error|nocheck)"
+)
 Baseline = dict[str, dict[str, int]]
 Row = tuple[str, str, int, str]
 _EMPTY: dict[str, int] = {}
@@ -39,18 +44,18 @@ def _find_pyrefly() -> list[str]:
     raise RuntimeError(f"uvx/uv not found to run {PYREFLY_SPEC}")
 
 
-def _git_json(spec: str) -> Baseline | None:
-    res = subprocess.run(["git", "-C", str(ROOT), "show", spec], capture_output=True, text=True, check=False)
-    return json.loads(res.stdout) if res.returncode == 0 else None
+def _git(*args: str) -> str:
+    return subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True).stdout
+
+
+def _baseline_at(ref: str) -> Baseline | None:
+    return json.loads(_git("show", f"{ref}:{BASELINE_REL}")) if _git("ls-tree", ref, BASELINE_REL) else None
 
 
 def _load_baselines(mode: str, base: str) -> tuple[Baseline, Baseline | None]:
-    disk: Baseline = json.loads(BASELINE_PATH.read_text("utf-8")) if BASELINE_PATH.is_file() else {}
     if mode == "staged":
-        staged = _git_json(f":{BASELINE_REL}")
-        return (disk if staged is None else staged), _git_json(f"HEAD:{BASELINE_REL}")
-    prior = _git_json(f"{base}:{BASELINE_REL}")
-    return disk, (_git_json(f"HEAD:{BASELINE_REL}") if prior is None else prior)
+        return json.loads(_git("show", f":{BASELINE_REL}")), _baseline_at("HEAD")
+    return json.loads(BASELINE_PATH.read_text("utf-8")), _baseline_at(base) or _baseline_at("HEAD")
 
 
 def _family(rule: str) -> str:
@@ -80,8 +85,8 @@ def _check_monotonic(current: Baseline, prior: Baseline | None) -> tuple[list[st
 
 def _run_json(cmd: list[str], *, cwd: Path = ROOT) -> str:
     res = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
-    if res.returncode not in (0, 1) or not res.stdout.strip():
-        raise RuntimeError(res.stderr.strip() or f"{cmd[0]} failed (exit {res.returncode})")
+    if res.returncode not in (0, 1) or not res.stdout.lstrip().startswith(("{", "[")):
+        raise RuntimeError(res.stderr.strip() or res.stdout.strip() or f"{cmd[0]} failed (exit {res.returncode})")
     return res.stdout
 
 
@@ -100,7 +105,7 @@ def _scan_ruff(targets: list[str]) -> list[Row]:
 
 
 def _scan_pyrefly(targets: list[str]) -> list[Row]:
-    cmd = [*_find_pyrefly(), "check", "--output-format=json", "--python-interpreter-path", _find_python(), *targets]
+    cmd = [*_find_pyrefly(), *PYREFLY_ARGS, _find_python(), *targets]
     selected = {p for p in targets if p.endswith(".py")}
     return [
         (rel, f"pyrefly:{name}", int(d.get("line", 0)), str(d.get("concise_description") or ""))
@@ -129,10 +134,22 @@ def _scan_oxlint(targets: list[str]) -> list[Row]:
     ]
 
 
+def _scan_suppressions(targets: list[str]) -> list[Row]:
+    files = (f for t in targets for f in ([ROOT / t] if (ROOT / t).is_file() else (ROOT / t).rglob("*.[pt][ys]*")))
+    return [
+        (path.relative_to(ROOT).as_posix(), "suppression", number, line.strip())
+        for path in files
+        if path.suffix in {".py", ".ts", ".tsx"}
+        for number, line in enumerate(path.read_text("utf-8").splitlines(), 1)
+        if SUPPRESSION.search(line)
+    ]
+
+
 def _scan(py_targets: list[str], ts_targets: list[str]) -> list[Row]:
     tasks: list[tuple[Callable[[list[str]], list[Row]], list[str]]] = [
         *([(_scan_ruff, py_targets), (_scan_pyrefly, py_targets)] if py_targets else []),
         *([(_scan_oxlint, ts_targets)] if ts_targets else []),
+        *([(_scan_suppressions, [*py_targets, *ts_targets])] if py_targets or ts_targets else []),
     ]
     if not tasks:
         return []

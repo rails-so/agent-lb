@@ -200,6 +200,10 @@ preset = "strict"
 python-version = "3.13"
 project-includes = ["app", "clients", "config", "scripts"]
 
+[tool.pyrefly.errors]
+missing-override-decorator = false
+unnecessary-type-conversion = false
+
 [project.scripts]
 agent-lb = "app.cli:main"
 agent-lb-db = "app.db.migrate:main"

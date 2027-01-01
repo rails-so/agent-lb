@@ -19,7 +19,6 @@ def test_project_account_handles_empty_fable_scoped_weekly_dict() -> None:
     )
     assert projected["fable"] == {
         "routing_policy_eligible": True,
-        "scoped_weekly": {"remaining_percent": None, "reset_at": None},
+        "scoped_weekly": None,
         "freshness": "unknown",
-        "recorded_at": None,
     }
