@@ -122,6 +122,9 @@ class DashboardSettingsUpdateRequest(DashboardModel):
         return _normalize_weekly_pace_working_days(value)
 
 
+MUTABLE_SETTINGS_FIELDS = tuple(DashboardSettingsUpdateRequest.model_fields)
+
+
 class RuntimeConnectAddressResponse(DashboardModel):
     connect_address: str
 
