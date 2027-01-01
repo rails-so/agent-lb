@@ -1,0 +1,2111 @@
+{
+  "app/audit_forwarded.py": {
+    "C901": 1
+  },
+  "app/audit_pricing.py": {
+    "FBT002": 1
+  },
+  "app/audit_quota.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 7
+  },
+  "app/audit_routing.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/audit_routing_units.py": {
+    "C901": 1,
+    "PLR1702": 4
+  },
+  "app/audit_tabs.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/audit_token_report.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/audit_tokens.py": {
+    "C901": 1,
+    "PLR0912": 1
+  },
+  "app/audit_transcripts.py": {
+    "C901": 3,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/bridge_startup.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/claude_signin.py": {
+    "ANN401": 1
+  },
+  "app/cli.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "PLR0912": 1,
+    "PLR0915": 2
+  },
+  "app/codex_sessions_retag.py": {
+    "C901": 3,
+    "PLR1702": 6
+  },
+  "app/core/anthropic/model_discovery.py": {
+    "C901": 3,
+    "PLR1702": 5
+  },
+  "app/core/anthropic/model_registry.py": {
+    "C901": 1
+  },
+  "app/core/anthropic/oauth.py": {
+    "C901": 1,
+    "FBT003": 1,
+    "PLR0913": 4,
+    "PLR1702": 3
+  },
+  "app/core/anthropic/parsing.py": {
+    "C901": 1
+  },
+  "app/core/anthropic/response_observability.py": {
+    "PLR0913": 1
+  },
+  "app/core/auth/dependencies.py": {
+    "C901": 2
+  },
+  "app/core/auth/guardian.py": {
+    "PLR1702": 2
+  },
+  "app/core/auth/refresh.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "FBT003": 11,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/core/balancer/eligibility.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1
+  },
+  "app/core/balancer/error_rules.py": {
+    "ANN401": 1
+  },
+  "app/core/balancer/failures.py": {
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/core/balancer/logic.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 8
+  },
+  "app/core/balancer/opportunistic.py": {
+    "C901": 1
+  },
+  "app/core/browser_profiles.py": {
+    "PLR0913": 1
+  },
+  "app/core/cache/invalidation.py": {
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "app/core/cdp_page.py": {
+    "ANN401": 3,
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/core/claude_billing.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/core/clients/anthropic_resets.py": {
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "app/core/clients/anthropic_usage.py": {
+    "ANN401": 1,
+    "PLR0913": 1
+  },
+  "app/core/clients/code_assist.py": {
+    "PLR1702": 1
+  },
+  "app/core/clients/codex.py": {
+    "ANN401": 8,
+    "PLR1702": 1
+  },
+  "app/core/clients/codex_pool.py": {
+    "ANN401": 3,
+    "C901": 1,
+    "FBT001": 2
+  },
+  "app/core/clients/failure_observation.py": {
+    "ANN401": 1
+  },
+  "app/core/clients/files.py": {
+    "ANN401": 9,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 12
+  },
+  "app/core/clients/gemini_usage.py": {
+    "C901": 1
+  },
+  "app/core/clients/google_oauth.py": {
+    "C901": 1,
+    "FBT003": 1,
+    "PLR0913": 2,
+    "PLR1702": 3
+  },
+  "app/core/clients/kimi_usage.py": {
+    "ANN401": 3,
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "app/core/clients/model_fetcher.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 2
+  },
+  "app/core/clients/oauth.py": {
+    "ANN401": 4,
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 4,
+    "PLR1702": 4
+  },
+  "app/core/clients/proxy.py": {
+    "ANN401": 2,
+    "C901": 9,
+    "FBT001": 4,
+    "FBT002": 4,
+    "FBT003": 2,
+    "PLR0912": 7,
+    "PLR0913": 5,
+    "PLR0915": 4,
+    "PLR1702": 28
+  },
+  "app/core/clients/proxy_codex_control.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 2
+  },
+  "app/core/clients/proxy_compact.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "FBT002": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 2
+  },
+  "app/core/clients/proxy_errors.py": {
+    "ANN401": 9,
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR1702": 1
+  },
+  "app/core/clients/proxy_images.py": {
+    "C901": 3,
+    "PLR0912": 1,
+    "PLR1702": 5
+  },
+  "app/core/clients/proxy_thread_goal.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/core/clients/proxy_transcribe.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/core/clients/proxy_transport_helpers.py": {
+    "PLR0913": 1
+  },
+  "app/core/clients/proxy_websocket.py": {
+    "ANN401": 2,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/core/clients/rate_limit_resets.py": {
+    "PLR1702": 1
+  },
+  "app/core/clients/upstream_body.py": {
+    "ANN401": 2,
+    "PLR0913": 1
+  },
+  "app/core/clients/usage.py": {
+    "PLR0913": 2,
+    "PLR1702": 3
+  },
+  "app/core/clients/websocket_archive.py": {
+    "PLR0913": 1
+  },
+  "app/core/config/settings.py": {
+    "C901": 1,
+    "PLR1702": 3
+  },
+  "app/core/context_parts/measure.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/core/conversation_archive.py": {
+    "ANN401": 2,
+    "C901": 1,
+    "PLR0913": 3,
+    "PLR1702": 7
+  },
+  "app/core/errors.py": {
+    "PLR0913": 1
+  },
+  "app/core/eval_guard.py": {
+    "C901": 1
+  },
+  "app/core/handlers/exceptions.py": {
+    "C901": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/core/identity.py": {
+    "PLR0913": 1
+  },
+  "app/core/identity_nodes.py": {
+    "C901": 1
+  },
+  "app/core/middleware/client_session.py": {
+    "PLR1702": 1
+  },
+  "app/core/middleware/firewall_cache.py": {
+    "FBT001": 1
+  },
+  "app/core/middleware/path_rewrite.py": {
+    "ANN401": 3,
+    "PLR1702": 1
+  },
+  "app/core/middleware/request_decompression.py": {
+    "C901": 1
+  },
+  "app/core/model_aliases.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "FBT002": 1,
+    "PLR0915": 1
+  },
+  "app/core/model_payloads.py": {
+    "C901": 1,
+    "PLR0915": 1
+  },
+  "app/core/openai/chat_requests.py": {
+    "C901": 6,
+    "PLR1702": 3
+  },
+  "app/core/openai/chat_responses.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0915": 2,
+    "PLR1702": 12
+  },
+  "app/core/openai/chat_tool_calls.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/core/openai/images.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1
+  },
+  "app/core/openai/message_coercion.py": {
+    "C901": 5,
+    "PLR0912": 1,
+    "PLR1702": 4
+  },
+  "app/core/openai/model_refresh_scheduler.py": {
+    "PLR1702": 2
+  },
+  "app/core/openai/model_registry.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR1702": 11
+  },
+  "app/core/openai/request_input.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/core/openai/requests.py": {
+    "C901": 1,
+    "FBT001": 2,
+    "PLR0912": 1
+  },
+  "app/core/openai/response_observability.py": {
+    "ANN401": 2,
+    "C901": 2,
+    "PLR0912": 1
+  },
+  "app/core/openai/strict_schema.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 2
+  },
+  "app/core/openai/v1_requests.py": {
+    "FBT001": 1
+  },
+  "app/core/parsed_body.py": {
+    "ANN401": 2
+  },
+  "app/core/profile_launch.py": {
+    "C901": 2,
+    "PLR1702": 2
+  },
+  "app/core/providers/abliteration_body.py": {
+    "ANN401": 4,
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR1702": 3
+  },
+  "app/core/providers/anthropic_strict_params.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/core/providers/gemini.py": {
+    "FBT003": 1
+  },
+  "app/core/providers/gemini_discovery.py": {
+    "C901": 1,
+    "PLR1702": 4
+  },
+  "app/core/providers/kimi.py": {
+    "C901": 1,
+    "FBT003": 6,
+    "PLR1702": 2
+  },
+  "app/core/providers/kimi_tool_changes.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/core/providers/kimi_tool_history.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/core/providers/tool_call_sanitizer.py": {
+    "ANN401": 3,
+    "C901": 4,
+    "PLR0912": 4,
+    "PLR0915": 2,
+    "PLR1702": 9
+  },
+  "app/core/rails_ask.py": {
+    "PLR0913": 1
+  },
+  "app/core/request_locality.py": {
+    "C901": 1
+  },
+  "app/core/resilience/bulkhead.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/core/runtime_logging.py": {
+    "PLR0913": 1
+  },
+  "app/core/server.py": {
+    "ANN401": 1
+  },
+  "app/core/shutdown.py": {
+    "FBT001": 3,
+    "FBT002": 3
+  },
+  "app/core/tracing/otel.py": {
+    "C901": 1,
+    "PLR0915": 1
+  },
+  "app/core/upload_admission.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1
+  },
+  "app/core/upload_throttle.py": {
+    "ANN401": 15,
+    "C901": 2,
+    "PLR0913": 1
+  },
+  "app/core/upstream_proxy/resolver.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/core/usage/__init__.py": {
+    "C901": 1
+  },
+  "app/core/usage/logs.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR1702": 4
+  },
+  "app/core/usage/quota.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR1702": 2
+  },
+  "app/core/usage/refresh_scheduler.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/core/utils/sse.py": {
+    "C901": 3,
+    "PLR0912": 3,
+    "PLR0915": 2,
+    "PLR1702": 10
+  },
+  "app/db/alembic/versions/20260213_000000_base_schema.py": {
+    "C901": 1
+  },
+  "app/db/alembic/versions/20260312_000000_add_additional_usage_quota_key.py": {
+    "C901": 1
+  },
+  "app/db/alembic/versions/20260325_000000_add_request_log_cost.py": {
+    "PLR0913": 1
+  },
+  "app/db/alembic/versions/20260522_000000_add_limit_warmup_trigger.py": {
+    "C901": 2
+  },
+  "app/db/alembic/versions/20260602_050000_add_upstream_proxy_routing.py": {
+    "C901": 2,
+    "PLR0912": 1
+  },
+  "app/db/alembic/versions/20260926_000000_refresh_intent_expiry.py": {
+    "C901": 1
+  },
+  "app/db/migrate.py": {
+    "C901": 1
+  },
+  "app/db/schema_drift.py": {
+    "FBT001": 1
+  },
+  "app/db/session.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 2
+  },
+  "app/db/sqlite_cursor.py": {
+    "ANN401": 14,
+    "FBT001": 1,
+    "FBT002": 1
+  },
+  "app/db/sqlite_dialect.py": {
+    "ANN401": 2
+  },
+  "app/latency_cli.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/lb_service.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/main.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/account_schedule/scheduler.py": {
+    "PLR1702": 2
+  },
+  "app/modules/accounts/api.py": {
+    "FBT001": 2,
+    "FBT002": 2
+  },
+  "app/modules/accounts/auth_exchange.py": {
+    "ANN401": 4,
+    "C901": 1,
+    "FBT003": 10,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/modules/accounts/auth_manager.py": {
+    "FBT003": 2,
+    "PLR0913": 2,
+    "PLR1702": 1
+  },
+  "app/modules/accounts/credits.py": {
+    "PLR1702": 1
+  },
+  "app/modules/accounts/exchange_persist.py": {
+    "PLR0913": 2
+  },
+  "app/modules/accounts/health.py": {
+    "C901": 1,
+    "PLR0912": 1
+  },
+  "app/modules/accounts/identity_repository.py": {
+    "C901": 2,
+    "PLR0912": 1
+  },
+  "app/modules/accounts/lifecycle.py": {
+    "C901": 1,
+    "FBT001": 1
+  },
+  "app/modules/accounts/mappers.py": {
+    "C901": 1,
+    "FBT001": 2,
+    "FBT002": 2,
+    "PLR0913": 2,
+    "PLR0915": 1
+  },
+  "app/modules/accounts/openrouter_balance_alert.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 2
+  },
+  "app/modules/accounts/openrouter_balance_eval.py": {
+    "C901": 3,
+    "PLR0912": 2,
+    "PLR0913": 1,
+    "PLR0915": 1
+  },
+  "app/modules/accounts/probes.py": {
+    "PLR0913": 1,
+    "PLR1702": 4
+  },
+  "app/modules/accounts/pulse.py": {
+    "C901": 3,
+    "PLR1702": 1
+  },
+  "app/modules/accounts/pulse_backend.py": {
+    "PLR0913": 2
+  },
+  "app/modules/accounts/pulse_verdicts.py": {
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/modules/accounts/queries.py": {
+    "PLR1702": 1
+  },
+  "app/modules/accounts/reauth_completion.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/accounts/refresh_lock.py": {
+    "FBT003": 1
+  },
+  "app/modules/accounts/repository.py": {
+    "C901": 1,
+    "PLR0913": 1,
+    "PLR1702": 2
+  },
+  "app/modules/accounts/reset_credit_scheduler.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 3
+  },
+  "app/modules/accounts/service.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0913": 2,
+    "PLR0915": 2,
+    "PLR1702": 1
+  },
+  "app/modules/accounts/stale_auth_alert.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/modules/accounts/state_repository.py": {
+    "C901": 1,
+    "FBT001": 2,
+    "PLR0913": 3
+  },
+  "app/modules/accounts/summary_state.py": {
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/modules/accounts/transfer.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1
+  },
+  "app/modules/api_keys/repository.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR1702": 4
+  },
+  "app/modules/api_keys/repository_protocol.py": {
+    "PLR0913": 2
+  },
+  "app/modules/api_keys/reservation_pricing.py": {
+    "PLR0913": 1
+  },
+  "app/modules/api_keys/reservation_repository.py": {
+    "PLR0913": 1
+  },
+  "app/modules/api_keys/reservation_service.py": {
+    "C901": 1,
+    "PLR0913": 4,
+    "PLR1702": 7
+  },
+  "app/modules/api_keys/reset_scheduler.py": {
+    "PLR1702": 2
+  },
+  "app/modules/api_keys/service.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1
+  },
+  "app/modules/conversation_archive/api.py": {
+    "PLR0913": 1
+  },
+  "app/modules/conversation_archive/service.py": {
+    "PLR0913": 1,
+    "PLR1702": 3
+  },
+  "app/modules/dashboard/service.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/modules/dashboard/weekly_pace.py": {
+    "PLR0913": 1,
+    "PLR0915": 1
+  },
+  "app/modules/federation/peer_client.py": {
+    "ANN401": 2,
+    "PLR0913": 4
+  },
+  "app/modules/federation/push_receiver.py": {
+    "C901": 1
+  },
+  "app/modules/federation/repository.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/modules/federation/repository_transfers.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/federation/repository_usage.py": {
+    "PLR1702": 2
+  },
+  "app/modules/federation/service.py": {
+    "C901": 1
+  },
+  "app/modules/health/api.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/limit_warmup/anthropic_primer.py": {
+    "PLR1702": 1
+  },
+  "app/modules/limit_warmup/completion.py": {
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "app/modules/limit_warmup/contracts.py": {
+    "FBT001": 1,
+    "PLR0913": 2
+  },
+  "app/modules/limit_warmup/dispatch.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/modules/limit_warmup/policy.py": {
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/modules/limit_warmup/repository.py": {
+    "PLR0913": 1
+  },
+  "app/modules/limit_warmup/service.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/modules/model_door/usage.py": {
+    "ANN401": 2
+  },
+  "app/modules/oauth/callbacks.py": {
+    "C901": 1
+  },
+  "app/modules/oauth/device.py": {
+    "C901": 1,
+    "PLR1702": 3
+  },
+  "app/modules/oauth/service.py": {
+    "C901": 2,
+    "PLR1702": 6
+  },
+  "app/modules/oauth/state.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/pools/account_rows.py": {
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "app/modules/pools/cli_seats.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR1702": 4
+  },
+  "app/modules/pools/gemini_logins.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/modules/pools/gemini_meter.py": {
+    "ANN401": 1,
+    "C901": 3,
+    "FBT001": 1,
+    "PLR0912": 1,
+    "PLR1702": 2
+  },
+  "app/modules/pools/gemini_quota.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "FBT001": 2,
+    "FBT003": 5,
+    "PLR0913": 1
+  },
+  "app/modules/pools/gemini_quota_collect.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "FBT001": 1
+  },
+  "app/modules/pools/gemini_vendor.py": {
+    "ANN401": 6,
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/modules/pools/headroom.py": {
+    "C901": 1,
+    "FBT001": 2,
+    "PLR0912": 1
+  },
+  "app/modules/pools/neon_pick.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/pools/neon_spillover.py": {
+    "ANN401": 1,
+    "FBT001": 1
+  },
+  "app/modules/pools/pace_curve.py": {
+    "ANN401": 6,
+    "C901": 1,
+    "PLR0913": 1,
+    "PLR1702": 1
+  },
+  "app/modules/pools/plan.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/modules/pools/quota_warning_accounts.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/modules/pools/quota_warning_alert.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/modules/pools/quota_warning_eval.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/modules/pools/reservations.py": {
+    "PLR1702": 2
+  },
+  "app/modules/pools/seat_budget.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/pools/seat_quota.py": {
+    "ANN401": 1
+  },
+  "app/modules/pools/seat_quota_scheduler.py": {
+    "PLR1702": 2
+  },
+  "app/modules/pools/service.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/_service/api_key_usage.py": {
+    "ANN401": 1,
+    "PLR0913": 1,
+    "PLR1702": 3
+  },
+  "app/modules/proxy/_service/codex_control.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/_service/codex_control_context.py": {
+    "ANN401": 10
+  },
+  "app/modules/proxy/_service/compact.py": {
+    "ANN401": 10,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 18
+  },
+  "app/modules/proxy/_service/file_ops.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/_service/file_transfer.py": {
+    "ANN401": 11,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/_service/http_bridge/delta_relay.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/_service/http_bridge/helpers.py": {
+    "ANN401": 18,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 3,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/modules/proxy/_service/http_bridge/lane_claim.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/_service/http_bridge/mixin.py": {
+    "C901": 5,
+    "PLR0912": 2,
+    "PLR0913": 2,
+    "PLR0915": 2,
+    "PLR1702": 49
+  },
+  "app/modules/proxy/_service/http_bridge/owner_forwarding.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/_service/http_bridge/protocol.py": {
+    "ANN401": 36
+  },
+  "app/modules/proxy/_service/http_bridge/reconnect.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 10
+  },
+  "app/modules/proxy/_service/http_bridge/request_submit.py": {
+    "C901": 6,
+    "PLR0912": 2,
+    "PLR0913": 2,
+    "PLR0915": 2,
+    "PLR1702": 13
+  },
+  "app/modules/proxy/_service/http_bridge/service_stubs.py": {
+    "ANN401": 190
+  },
+  "app/modules/proxy/_service/http_bridge/streaming.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0913": 4,
+    "PLR0915": 2,
+    "PLR1702": 22
+  },
+  "app/modules/proxy/_service/http_bridge/upstream_events.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0915": 2,
+    "PLR1702": 19
+  },
+  "app/modules/proxy/_service/observability.py": {
+    "ANN401": 3,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/_service/rate_limit.py": {
+    "C901": 1,
+    "PLR1702": 3
+  },
+  "app/modules/proxy/_service/request_log.py": {
+    "PLR0913": 4,
+    "PLR1702": 3
+  },
+  "app/modules/proxy/_service/response_create.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/_service/response_create_diagnostics.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/_service/streaming/helpers.py": {
+    "ANN401": 3,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/_service/streaming/mixin.py": {
+    "ANN401": 2,
+    "C901": 1,
+    "FBT001": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 15
+  },
+  "app/modules/proxy/_service/streaming/retry.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 8
+  },
+  "app/modules/proxy/_service/streaming/retry_attempt.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 13
+  },
+  "app/modules/proxy/_service/streaming/retry_recovery.py": {
+    "C901": 1,
+    "FBT003": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/_service/streaming/retry_selection.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/_service/streaming/retry_state.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/_service/transcribe.py": {
+    "ANN401": 13,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/_service/warmup.py": {
+    "ANN401": 1,
+    "C901": 2,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/_service/websocket/connect_mixin.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/_service/websocket/facade.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/_service/websocket/finalize_mixin.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 4,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/_service/websocket/helpers.py": {
+    "ANN401": 1,
+    "C901": 6,
+    "PLR0912": 1,
+    "PLR0913": 4
+  },
+  "app/modules/proxy/_service/websocket/mixin.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0913": 1,
+    "PLR0915": 2,
+    "PLR1702": 40
+  },
+  "app/modules/proxy/_service/websocket/prepare_mixin.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/_service/websocket/relay_mixin.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 12
+  },
+  "app/modules/proxy/_service/websocket/terminal_mixin.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/modules/proxy/_service/websocket/upstream_open_mixin.py": {
+    "C901": 1,
+    "PLR0913": 3
+  },
+  "app/modules/proxy/affinity.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/anthropic_bookkeeping.py": {
+    "PLR0913": 4
+  },
+  "app/modules/proxy/anthropic_connect_retry.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/anthropic_count_tokens.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/anthropic_eligibility.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/anthropic_errors.py": {
+    "ANN401": 1,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/anthropic_proxy_error.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/anthropic_routes.py": {
+    "C901": 2,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/anthropic_selection.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/modules/proxy/anthropic_selection_details.py": {
+    "PLR0913": 2
+  },
+  "app/modules/proxy/anthropic_service.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0915": 2,
+    "PLR1702": 40
+  },
+  "app/modules/proxy/anthropic_thread_anchor.py": {
+    "PLR1702": 1
+  },
+  "app/modules/proxy/anthropic_transport.py": {
+    "PLR0913": 2
+  },
+  "app/modules/proxy/api_key_usage.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/budget_selection.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/chat_routes.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/claude_codex_bridge.py": {
+    "C901": 5,
+    "PLR0912": 2,
+    "PLR0915": 1,
+    "PLR1702": 8
+  },
+  "app/modules/proxy/claude_codex_response.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/codex_control_usage.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/compact_requests.py": {
+    "FBT001": 2,
+    "FBT002": 2,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/compat_errors.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/durable_bridge_coordinator.py": {
+    "PLR0913": 5
+  },
+  "app/modules/proxy/durable_bridge_renewal.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/durable_bridge_repository.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/fleet_guards.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/gemini_affinity.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/gemini_auxiliary_pool.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/gemini_background_policy.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/gemini_code_assist.py": {
+    "PLR1702": 3
+  },
+  "app/modules/proxy/gemini_code_assist_errors.py": {
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/gemini_command_output.py": {
+    "ANN401": 1,
+    "C901": 1
+  },
+  "app/modules/proxy/gemini_gateway.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 3,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/modules/proxy/gemini_rater_cache.py": {
+    "C901": 1,
+    "PLR0912": 1
+  },
+  "app/modules/proxy/gemini_request.py": {
+    "C901": 2,
+    "PLR0912": 1
+  },
+  "app/modules/proxy/gemini_runaway_guard.py": {
+    "FBT001": 1
+  },
+  "app/modules/proxy/gemini_stream.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "app/modules/proxy/gemini_system_prefix.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/gemini_usage_log.py": {
+    "ANN401": 3,
+    "C901": 1,
+    "FBT001": 1,
+    "PLR0913": 3
+  },
+  "app/modules/proxy/helpers.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/http_bridge_forwarding.py": {
+    "PLR1702": 1
+  },
+  "app/modules/proxy/image_hosts.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/image_requests.py": {
+    "C901": 2,
+    "PLR0913": 2,
+    "PLR0915": 2,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/image_stream.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0915": 2,
+    "PLR1702": 4
+  },
+  "app/modules/proxy/images_service.py": {
+    "C901": 1,
+    "PLR0913": 1
+  },
+  "app/modules/proxy/load_balancer.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0913": 2,
+    "PLR0915": 2,
+    "PLR1702": 19
+  },
+  "app/modules/proxy/load_balancer_leases.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/load_balancer_state.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/load_balancer_sticky.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/media_routes.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 2
+  },
+  "app/modules/proxy/meta_service.py": {
+    "C901": 1,
+    "PLR0913": 2,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/mirror_tokens.py": {
+    "PLR1702": 1
+  },
+  "app/modules/proxy/model_families.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/models_api.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/muse_claude_api.py": {
+    "C901": 2,
+    "PLR1702": 4
+  },
+  "app/modules/proxy/openrouter_api.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "PLR1702": 1
+  },
+  "app/modules/proxy/pool_exhaustion.py": {
+    "ANN401": 2
+  },
+  "app/modules/proxy/public_payloads.py": {
+    "C901": 3
+  },
+  "app/modules/proxy/public_streams.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 6
+  },
+  "app/modules/proxy/quota_cooldown_store.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/request_admission.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/request_policy.py": {
+    "C901": 2
+  },
+  "app/modules/proxy/reserve_floor.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/response_collection.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 5
+  },
+  "app/modules/proxy/response_errors.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/response_requests.py": {
+    "C901": 1,
+    "PLR0913": 2
+  },
+  "app/modules/proxy/responses_tool_output.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/selection_diagnostics.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/selection_refusal.py": {
+    "ANN401": 1
+  },
+  "app/modules/proxy/selection_state_persistence.py": {
+    "FBT001": 1
+  },
+  "app/modules/proxy/selection_states.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/service.py": {
+    "ANN401": 4,
+    "C901": 5,
+    "PLR0912": 1,
+    "PLR0913": 6,
+    "PLR0915": 1,
+    "PLR1702": 16
+  },
+  "app/modules/proxy/sticky_repository.py": {
+    "PLR0913": 1
+  },
+  "app/modules/proxy/stream_replay.py": {
+    "C901": 1,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/stream_transport.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/tool_call_dedupe.py": {
+    "C901": 4,
+    "PLR0912": 2,
+    "PLR0915": 1
+  },
+  "app/modules/proxy/tool_call_keys.py": {
+    "C901": 1
+  },
+  "app/modules/proxy/work_admission.py": {
+    "FBT003": 1
+  },
+  "app/modules/public_usage/service.py": {
+    "PLR0915": 1
+  },
+  "app/modules/quota_planner/logic.py": {
+    "C901": 4
+  },
+  "app/modules/quota_planner/repository.py": {
+    "PLR0913": 3
+  },
+  "app/modules/quota_planner/warmup.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0915": 1
+  },
+  "app/modules/receipts/api.py": {
+    "PLR0913": 3
+  },
+  "app/modules/receipts/repository.py": {
+    "C901": 1
+  },
+  "app/modules/request_logs/api.py": {
+    "FBT001": 1,
+    "PLR0913": 3
+  },
+  "app/modules/request_logs/queries.py": {
+    "C901": 1,
+    "FBT001": 6,
+    "FBT002": 5,
+    "PLR0912": 1,
+    "PLR0913": 3
+  },
+  "app/modules/request_logs/repository.py": {
+    "FBT001": 1,
+    "PLR0913": 1
+  },
+  "app/modules/request_logs/service.py": {
+    "FBT001": 1,
+    "FBT002": 1,
+    "PLR0913": 2
+  },
+  "app/modules/routing_policy/service.py": {
+    "ANN401": 2
+  },
+  "app/modules/routing_view/api.py": {
+    "ANN401": 1
+  },
+  "app/modules/routing_view/decisions.py": {
+    "ANN401": 3,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR1702": 2
+  },
+  "app/modules/runtime/service.py": {
+    "C901": 1
+  },
+  "app/modules/settings/repository.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1
+  },
+  "app/modules/sticky_sessions/api.py": {
+    "FBT001": 1,
+    "PLR0913": 1
+  },
+  "app/modules/sticky_sessions/cleanup_scheduler.py": {
+    "PLR1702": 2
+  },
+  "app/modules/sticky_sessions/service.py": {
+    "PLR0913": 1
+  },
+  "app/modules/t3_threads/schemas.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/modules/t3_threads/service.py": {
+    "C901": 1,
+    "FBT001": 2,
+    "FBT003": 2,
+    "PLR0912": 1,
+    "PLR0913": 2,
+    "PLR0915": 1
+  },
+  "app/modules/team/member_policy.py": {
+    "C901": 1
+  },
+  "app/modules/team/pool_share.py": {
+    "PLR0913": 1
+  },
+  "app/modules/team/provider_pool_share.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1
+  },
+  "app/modules/team/service.py": {
+    "C901": 2
+  },
+  "app/modules/usage/account_sync.py": {
+    "C901": 1,
+    "PLR0912": 1
+  },
+  "app/modules/usage/account_usage_refresh.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 4
+  },
+  "app/modules/usage/additional_quota_keys.py": {
+    "C901": 1
+  },
+  "app/modules/usage/additional_usage_reads.py": {
+    "C901": 1
+  },
+  "app/modules/usage/builders.py": {
+    "PLR0913": 1,
+    "PLR0915": 1
+  },
+  "app/modules/usage/depletion_service.py": {
+    "C901": 1
+  },
+  "app/modules/usage/refresh_ports.py": {
+    "FBT001": 2,
+    "PLR0913": 3
+  },
+  "app/modules/usage/refresh_rules.py": {
+    "PLR0913": 1
+  },
+  "app/modules/usage/repository.py": {
+    "FBT001": 2,
+    "PLR0913": 2,
+    "PLR1702": 1
+  },
+  "app/modules/usage/updater.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 1
+  },
+  "app/pool_reset_auto.py": {
+    "ANN401": 6,
+    "C901": 1,
+    "FBT001": 1,
+    "PLR0913": 2
+  },
+  "app/pool_reset_call.py": {
+    "FBT001": 2
+  },
+  "app/pool_reset_readings.py": {
+    "ANN401": 7
+  },
+  "app/pool_reset_rule.py": {
+    "C901": 2,
+    "PLR0913": 1
+  },
+  "app/profiles_cli.py": {
+    "PLR1702": 1
+  },
+  "app/reauth_ask.py": {
+    "PLR0913": 1
+  },
+  "app/reauth_auto.py": {
+    "C901": 2,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR1702": 5
+  },
+  "app/reauth_auto_cli.py": {
+    "C901": 1
+  },
+  "app/reauth_auto_job.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/reauth_keepalive.py": {
+    "PLR1702": 1
+  },
+  "app/reauth_needs_you.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 3
+  },
+  "app/reauth_page.py": {
+    "C901": 1
+  },
+  "app/reauth_stream.py": {
+    "C901": 4,
+    "FBT003": 1
+  },
+  "app/recard_cli.py": {
+    "C901": 1,
+    "FBT001": 1
+  },
+  "app/recard_flow.py": {
+    "C901": 2,
+    "FBT001": 2,
+    "PLR0912": 1,
+    "PLR1702": 4
+  },
+  "app/recard_notice.py": {
+    "FBT001": 2,
+    "PLR0913": 2
+  },
+  "app/reset_cli.py": {
+    "ANN401": 4,
+    "C901": 1
+  },
+  "app/retention_restore.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "app/runtime_diagnostics.py": {
+    "ANN401": 1,
+    "FBT001": 2
+  },
+  "app/solo_app.py": {
+    "PLR1702": 1
+  },
+  "app/solo_cli.py": {
+    "FBT001": 1
+  },
+  "app/solo_headroom.py": {
+    "ANN401": 2
+  },
+  "app/startup_benchmark.py": {
+    "C901": 3,
+    "PLR1702": 4
+  },
+  "app/static_routes.py": {
+    "C901": 1
+  },
+  "app/status_cli.py": {
+    "ANN401": 6,
+    "C901": 1,
+    "FBT001": 3,
+    "PLR0912": 1
+  },
+  "app/status_projection.py": {
+    "ANN401": 8,
+    "C901": 2,
+    "FBT001": 2,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 2
+  },
+  "app/subscriptions_cli.py": {
+    "C901": 1,
+    "PLR0912": 1
+  },
+  "app/usage_export_asked_by.py": {
+    "ANN401": 1
+  },
+  "app/usage_export_asked_by_records.py": {
+    "ANN401": 1,
+    "PLR1702": 2
+  },
+  "app/usage_export_burn.py": {
+    "ANN401": 3
+  },
+  "app/usage_export_codex.py": {
+    "ANN401": 1
+  },
+  "app/usage_export_effort.py": {
+    "ANN401": 1
+  },
+  "app/usage_export_gemini.py": {
+    "ANN401": 2
+  },
+  "app/usage_export_headroom.py": {
+    "ANN401": 1,
+    "FBT001": 1,
+    "PLR0913": 2
+  },
+  "app/usage_export_hourly.py": {
+    "ANN401": 2
+  },
+  "app/usage_export_points.py": {
+    "ANN401": 2
+  },
+  "app/usage_export_resets.py": {
+    "ANN401": 1
+  },
+  "app/usage_export_routing_telemetry.py": {
+    "ANN401": 4,
+    "C901": 2,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "app/usage_export_sql.py": {
+    "ANN401": 1
+  },
+  "clients/claude_lb_api.py": {
+    "C901": 2,
+    "FBT001": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 3
+  },
+  "clients/claude_lb_common.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR1702": 5
+  },
+  "clients/claude_lb_endpoints.py": {
+    "C901": 1
+  },
+  "clients/claude_lb_gpt_stream.py": {
+    "C901": 1
+  },
+  "clients/claude_lb_network.py": {
+    "FBT001": 1,
+    "FBT002": 1
+  },
+  "clients/claude_lb_process.py": {
+    "C901": 4,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 7
+  },
+  "clients/claude_lb_proxy.py": {
+    "C901": 2,
+    "PLR0913": 1,
+    "PLR1702": 4
+  },
+  "clients/claude_lb_quota.py": {
+    "PLR0913": 1
+  },
+  "clients/claude_lb_snapshot.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "PLR1702": 3
+  },
+  "clients/claude_lb_tunnel.py": {
+    "C901": 1,
+    "PLR1702": 1
+  },
+  "frontend/src/components/copy-button.tsx": {
+    "eslint(complexity)": 1
+  },
+  "frontend/src/components/ui/calendar.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/accounts/components/auth-export-dialog.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/accounts/components/oauth-dialog.tsx": {
+    "eslint(complexity)": 2,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/features/accounts/hooks/use-accounts.ts": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/accounts/hooks/use-oauth.ts": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/features/api-keys/components/account-multi-select.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/components/api-key-create-dialog.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/components/api-key-edit-dialog.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/components/expiry-picker.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/components/limit-rule-card.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/components/limit-rules-editor.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/components/model-multi-select.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/api-keys/hooks/use-api-keys.ts": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/auth/components/auth-gate.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/auth/components/login-form.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/auth/components/totp-dialog.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/auth/hooks/use-auth.ts": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/conversation-archive/api.ts": {
+    "eslint(complexity)": 1
+  },
+  "frontend/src/features/conversation-archive/components/request-archive-panel.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/conversation-archive/hooks/use-conversation-archive.ts": {
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/features/dashboard/components/account-plan-card.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/dashboard/components/filters/pagination-controls.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/firewall/components/firewall-section.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/appearance-settings.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/password-change-dialog.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/password-remove-dialog.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/password-settings.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/password-setup-dialog.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/password-verify-dialog.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/session-settings.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/totp-settings.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/components/upstream-proxy-settings.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/hooks/use-settings.ts": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/settings/payload.ts": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/sticky-sessions/components/sticky-sessions-section.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/sticky-sessions/hooks/use-sticky-sessions.ts": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/team/components/team-member-drawer.tsx": {
+    "eslint(complexity)": 2,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/features/team/hooks/use-team.ts": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/kit/app-shell.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/kit/pause-popover.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/kit/primitives.tsx": {
+    "eslint(complexity)": 3,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/kit/provider-mark-helpers.ts": {
+    "eslint(complexity)": 1
+  },
+  "frontend/src/lb/pages/account/account-limits.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/account/account-page.tsx": {
+    "eslint(complexity)": 3,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/lb/pages/account/account-routing.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/add-account/add-account-page.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/keys/keys-page.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/lb/pages/keys/owner-group.tsx": {
+    "eslint(complexity)": 2,
+    "eslint(max-lines-per-function)": 2,
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/lb/pages/providers/provider-rows.tsx": {
+    "eslint(complexity)": 6,
+    "eslint(max-lines-per-function)": 5
+  },
+  "frontend/src/lb/pages/providers/providers-page.tsx": {
+    "eslint(complexity)": 2,
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-non-null-assertion)": 2
+  },
+  "frontend/src/lb/pages/reauth/reauth-browser.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/lb/pages/reauth/reauth-page.tsx": {
+    "eslint(complexity)": 2,
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/lb/pages/routing/data.ts": {
+    "eslint(complexity)": 1
+  },
+  "frontend/src/lb/pages/routing/decisions-tab.tsx": {
+    "eslint(complexity)": 4,
+    "eslint(max-lines-per-function)": 2,
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/lb/pages/routing/pipeline-tab.tsx": {
+    "eslint(complexity)": 2,
+    "eslint(max-lines-per-function)": 3,
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/lb/pages/routing/policy-tab.tsx": {
+    "eslint(complexity)": 3,
+    "eslint(max-lines-per-function)": 2,
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/lb/pages/settings/settings-page.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/threads/threads-page.tsx": {
+    "eslint(complexity)": 4,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/trace/trace-page.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/trace/trace-timeline.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/usage/usage-breakdown.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/lb/pages/usage/usage-chart.tsx": {
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lb/pages/usage/usage-page.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-non-null-assertion)": 4
+  },
+  "frontend/src/lb/pages/usage/usage-receipt.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 2
+  },
+  "frontend/src/lb/pages/usage/usage-stats.tsx": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/lib/api-client.ts": {
+    "eslint(complexity)": 1,
+    "eslint(max-lines-per-function)": 1
+  },
+  "frontend/src/main.tsx": {
+    "typescript(no-non-null-assertion)": 1
+  },
+  "frontend/src/utils/clipboard.ts": {
+    "eslint(complexity)": 1
+  },
+  "scripts/bench_upstream.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1
+  },
+  "scripts/check_error_rules.py": {
+    "C901": 1,
+    "FBT001": 1,
+    "FBT002": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 14
+  },
+  "scripts/check_file_size.py": {
+    "FBT001": 1
+  },
+  "scripts/check_model_lookup.py": {
+    "PLR1702": 2
+  },
+  "scripts/check_no_comments.py": {
+    "FBT001": 1
+  },
+  "scripts/check_oss_hygiene.py": {
+    "FBT001": 1
+  },
+  "scripts/check_proxy_architecture.py": {
+    "C901": 1,
+    "PLR1702": 2
+  },
+  "scripts/check_quota_policy.py": {
+    "PLR0915": 1
+  },
+  "scripts/check_test_policy.py": {
+    "C901": 4,
+    "PLR1702": 10
+  },
+  "scripts/lint.py": {
+    "C901": 1
+  },
+  "scripts/local_ci.py": {
+    "ANN401": 1,
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 5
+  },
+  "scripts/local_ci_receipts.py": {
+    "ANN401": 2,
+    "C901": 1,
+    "PLR0912": 1
+  },
+  "scripts/model_aliases_probe.py": {
+    "C901": 1,
+    "PLR0912": 1,
+    "PLR0915": 1,
+    "PLR1702": 7
+  },
+  "scripts/openai_compat_cases.py": {
+    "ANN401": 2
+  },
+  "scripts/openai_compat_live_check.py": {
+    "C901": 1,
+    "PLR0915": 1
+  },
+  "scripts/proxy_bench.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0913": 1,
+    "PLR0915": 1,
+    "PLR1702": 8
+  },
+  "scripts/request_log_query.py": {
+    "C901": 1
+  },
+  "scripts/runtime_bin.py": {
+    "C901": 1
+  },
+  "scripts/runtime_deploy.py": {
+    "C901": 2,
+    "FBT001": 2,
+    "PLR0913": 2
+  },
+  "scripts/runtime_follow.py": {
+    "C901": 2,
+    "PLR0912": 2,
+    "PLR0915": 1
+  },
+  "scripts/runtime_release.py": {
+    "C901": 1
+  },
+  "scripts/systemd_handoff.py": {
+    "C901": 1,
+    "PLR0912": 1
+  }
+}
