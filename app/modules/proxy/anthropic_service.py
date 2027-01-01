@@ -401,7 +401,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     if payload.stream and first_byte_seconds > 0
                                     else None
                                 )
-                                async with ConnectRetryingResponse(
+                                connect_cm = ConnectRetryingResponse(
                                     lambda: self._open_messages(
                                         session,
                                         provider_name=provider_name,
@@ -415,7 +415,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     first_byte_deadline=first_byte_deadline,
                                     first_byte_seconds=first_byte_seconds,
                                     sleep_fn=_CONNECT_RETRY_SLEEP,
-                                ) as resp:
+                                )
+                                async with connect_cm as resp:
+                                    if connect_cm.retried:
+                                        saw_potentially_billable_failure = True
                                     await admission_stack.aclose()
                                     quota_observed_at = datetime.now(timezone.utc).replace(tzinfo=None)
                                     unified_headers = (
@@ -837,6 +840,8 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         usage=usage,
                                         latency_first_token_ms=latency_first_token_ms,
                                         response_metadata=response_metadata,
+                                        keep_at_least_reserved=provider_name == "grok"
+                                        and saw_potentially_billable_failure,
                                     )
                                     return
                             stall = stall_catcher.stall

@@ -9,7 +9,9 @@ from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservation
 from app.modules.proxy.anthropic_proxy_error import AnthropicProxyError
 from app.modules.proxy.constants import logger
 
-_GROK_CLEAN_REJECTION_STATUSES = frozenset({400, 401, 403, 404, 422, 429})
+_GROK_CLEAN_REJECTION_STATUSES = frozenset({401, 404, 429})
+_GROK_POLICY_FEE_STATUSES = frozenset({400, 403, 422})
+_GROK_POLICY_FEE_USD = 0.05
 
 
 async def release_reservation(reservation: ApiKeyUsageReservationData | None) -> None:
@@ -32,8 +34,21 @@ async def settle_grok_proxy_error_reservation(
     reservation: ApiKeyUsageReservationData | None,
     exc: AnthropicProxyError,
 ) -> None:
+    if reservation is None:
+        return
     if exc.code == "no_available_grok_accounts" or exc.status_code in _GROK_CLEAN_REJECTION_STATUSES:
         await release_reservation(reservation)
+        return
+    if exc.status_code in _GROK_POLICY_FEE_STATUSES:
+        async with get_background_session() as session:
+            service = ApiKeysService(ApiKeysRepository(session))
+            await service.finalize_usage_reservation(
+                reservation.reservation_id,
+                model=reservation.model,
+                input_tokens=0,
+                output_tokens=0,
+                upstream_cost_usd=_GROK_POLICY_FEE_USD,
+            )
         return
     await forfeit_reservation(reservation)
 

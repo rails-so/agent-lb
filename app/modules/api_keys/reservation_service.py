@@ -179,6 +179,7 @@ class ApiKeyReservationService:
         cache_creation_tier: str | None = None,
         cache_creation_1h_input_tokens: int | None = None,
         upstream_cost_usd: float | None = None,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         for attempt in range(_SQLITE_BUSY_RETRY_ATTEMPTS):
             try:
@@ -195,6 +196,7 @@ class ApiKeyReservationService:
                     cache_creation_tier=cache_creation_tier,
                     cache_creation_1h_input_tokens=cache_creation_1h_input_tokens,
                     upstream_cost_usd=upstream_cost_usd,
+                    keep_at_least_reserved=keep_at_least_reserved,
                 )
                 return
             except OperationalError as exc:
@@ -250,6 +252,7 @@ class ApiKeyReservationService:
         cache_creation_tier: str | None = None,
         cache_creation_1h_input_tokens: int | None = None,
         upstream_cost_usd: float | None = None,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         async with sqlite_writer_section(self._repository.session):
             reservation = await self._repository.get_usage_reservation(reservation_id)
@@ -303,6 +306,8 @@ class ApiKeyReservationService:
                             output_tokens=effective_output_tokens,
                             cost_microdollars=cost_microdollars or 0,
                         )
+                        if item.limit_type == LimitType.COST_USD and keep_at_least_reserved:
+                            actual_delta = max(actual_delta, item.reserved_delta)
                     delta = actual_delta - item.reserved_delta
                     if delta != 0:
                         await self._repository.adjust_reserved_usage(

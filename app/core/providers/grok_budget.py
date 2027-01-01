@@ -29,8 +29,9 @@ GROK_REASONING_TOKEN_RESERVES: dict[str, int] = {
 }
 
 _MAX_REASONING_TOKEN_RESERVE = max(GROK_REASONING_TOKEN_RESERVES.values())
-_IMAGE_BLOCK_TYPES = frozenset({"image_url", "input_image", "image"})
-_FILE_BLOCK_TYPES = frozenset({"file", "input_file"})
+_IMAGE_BLOCK_TYPES = frozenset({"image_url", "input_image"})
+_CONTENT_FIELDS = frozenset({"messages", "input"})
+_MAX_REMOTE_IMAGE_URL_BYTES = 4_096
 _NON_INPUT_FIELDS = frozenset(
     {
         "model",
@@ -60,63 +61,56 @@ class GrokRequestBudget:
     input_tokens: int
     reasoning_tokens: int
     requested_output_tokens: int | None
+    tool_output_tokens: int = 0
     default_output_tokens: int = GROK_DEFAULT_OUTPUT_TOKENS
     min_auto_output_tokens: int = GROK_MIN_AUTO_OUTPUT_TOKENS
 
 
-def _is_image_data_uri(value: object) -> bool:
-    return isinstance(value, str) and value.lstrip().lower().startswith("data:image/")
-
-
-def _is_image_mime(value: object) -> bool:
-    return isinstance(value, str) and value.strip().lower().startswith("image/")
+def _is_verified_image_url(value: object) -> bool:
+    if not isinstance(value, str):
+        return False
+    stripped = value.lstrip()
+    lowered = stripped.lower()
+    if lowered.startswith("data:image/"):
+        return True
+    if lowered.startswith(("https://", "http://")):
+        return len(stripped.encode("utf-8")) <= _MAX_REMOTE_IMAGE_URL_BYTES
+    return False
 
 
 def _is_image_block(node: Mapping[str, Any]) -> bool:
     block_type = node.get("type")
-    if isinstance(block_type, str):
-        normalized = block_type.strip().lower()
-        if normalized in _IMAGE_BLOCK_TYPES:
-            return True
-        if normalized in _FILE_BLOCK_TYPES:
-            file_obj = node.get("file")
-            candidate = file_obj if isinstance(file_obj, Mapping) else node
-            return (
-                _is_image_data_uri(candidate.get("file_data"))
-                or _is_image_data_uri(candidate.get("url"))
-                or _is_image_mime(candidate.get("media_type"))
-                or _is_image_mime(candidate.get("mime_type"))
-            )
-    return False
+    if not isinstance(block_type, str) or block_type.strip().lower() not in _IMAGE_BLOCK_TYPES:
+        return False
+    image_url = node.get("image_url")
+    if isinstance(image_url, str) and _is_verified_image_url(image_url):
+        return True
+    if isinstance(image_url, Mapping) and _is_verified_image_url(image_url.get("url")):
+        return True
+    return _is_verified_image_url(node.get("url"))
 
 
 def _estimate_image_block_tokens(node: Mapping[str, Any]) -> int:
     total = GROK_IMAGE_INPUT_TOKENS
     for key, value in node.items():
-        if key in {"type", "detail", "media_type", "mime_type"}:
+        if key in {"type", "detail"}:
             continue
         if key == "image_url":
-            if isinstance(value, str):
+            if isinstance(value, str) and _is_verified_image_url(value):
                 continue
-            if isinstance(value, Mapping):
+            if isinstance(value, Mapping) and _is_verified_image_url(value.get("url")):
                 for sub_key, sub_val in value.items():
                     if sub_key in {"url", "detail"}:
                         continue
-                    total += len(str(sub_key).encode("utf-8")) + _estimate_node_tokens(sub_val)
+                    total += len(str(sub_key).encode("utf-8")) + _estimate_node_tokens(sub_val, in_content=False)
                 continue
-        if key in {"url", "file_data"} and isinstance(value, str):
+        if key == "url" and _is_verified_image_url(value):
             continue
-        if key == "file" and isinstance(value, Mapping):
-            for sub_key, sub_val in value.items():
-                if sub_key in {"file_data", "url", "media_type", "mime_type", "filename"}:
-                    continue
-                total += len(str(sub_key).encode("utf-8")) + _estimate_node_tokens(sub_val)
-            continue
-        total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value)
+        total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value, in_content=False)
     return total
 
 
-def _estimate_node_tokens(node: Any) -> int:
+def _estimate_node_tokens(node: Any, *, in_content: bool = False) -> int:
     if node is None:
         return 0
     if isinstance(node, str):
@@ -126,16 +120,16 @@ def _estimate_node_tokens(node: Any) -> int:
     if isinstance(node, (int, float)):
         return len(str(node))
     if isinstance(node, Mapping):
-        if _is_image_block(node):
+        if in_content and _is_image_block(node):
             return _estimate_image_block_tokens(node)
         total = GROK_ITEM_OVERHEAD_TOKENS
         for key, value in node.items():
-            total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value)
+            total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value, in_content=in_content)
         return total
     if isinstance(node, (list, tuple)):
         total = GROK_ITEM_OVERHEAD_TOKENS
         for item in node:
-            total += _estimate_node_tokens(item)
+            total += _estimate_node_tokens(item, in_content=in_content)
         return total
     return len(str(node).encode("utf-8"))
 
@@ -147,12 +141,19 @@ def _grok_max_context_tokens(model: str) -> int:
     return 576_000
 
 
+def _grok_max_output_tokens(model: str) -> int:
+    spec = GROK_MODEL_SPECS.get(canonical_grok_model(model))
+    if spec is not None and spec.max_output_tokens > 0:
+        return int(spec.max_output_tokens)
+    return 128_000
+
+
 def estimate_grok_input_tokens(body: Mapping[str, Any], *, model: str) -> int:
     total = GROK_BASE_INPUT_OVERHEAD_TOKENS
     for key, value in body.items():
         if key in _NON_INPUT_FIELDS:
             continue
-        total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value)
+        total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value, in_content=key in _CONTENT_FIELDS)
     previous_response_id = body.get("previous_response_id")
     if isinstance(previous_response_id, str) and previous_response_id.strip():
         total = max(total, _grok_max_context_tokens(model))
@@ -198,10 +199,12 @@ def build_grok_request_budget(
         if isinstance((value := body.get(field)), int) and not isinstance(value, bool) and value > 0
     ]
     requested_output = max(explicit_limits) if explicit_limits else None
+    has_tools = isinstance(body.get("tools"), list) and len(body["tools"]) > 0
     return GrokRequestBudget(
         input_tokens=estimate_grok_input_tokens(body, model=model),
         reasoning_tokens=grok_reasoning_token_reserve(body, model=model),
         requested_output_tokens=requested_output,
+        tool_output_tokens=_grok_max_output_tokens(model) if has_tools else 0,
     )
 
 
@@ -254,16 +257,24 @@ def size_grok_output_tokens_for_remaining(
         return None
     in_rate, out_rate = rates
     if budget.requested_output_tokens is not None:
-        total_output = budget.requested_output_tokens + budget.reasoning_tokens
+        effective_output = max(budget.requested_output_tokens, budget.tool_output_tokens)
+        total_output = effective_output + budget.reasoning_tokens
         cost = int(ceil(Decimal(budget.input_tokens) * in_rate + Decimal(total_output) * out_rate))
         if cost > remaining_microdollars:
             return None
         return budget.requested_output_tokens, cost
 
-    floor_exact = Decimal(budget.input_tokens) * in_rate + Decimal(budget.reasoning_tokens) * out_rate
+    floor_output = budget.reasoning_tokens + budget.tool_output_tokens
+    floor_exact = Decimal(budget.input_tokens) * in_rate + Decimal(floor_output) * out_rate
     available = Decimal(remaining_microdollars) - floor_exact
     if available <= 0 or out_rate <= 0:
         return None
+    if budget.tool_output_tokens > 0:
+        chosen = min(budget.default_output_tokens, budget.tool_output_tokens)
+        cost = int(ceil(Decimal(budget.input_tokens) * in_rate + Decimal(floor_output) * out_rate))
+        if cost > remaining_microdollars:
+            return None
+        return chosen, cost
     chosen = min(budget.default_output_tokens, int(available // out_rate))
     if chosen < budget.min_auto_output_tokens:
         return None

@@ -170,6 +170,7 @@ class AnthropicBookkeepingMixin:
         model: str,
         usage: AnthropicUsage | None,
         cache_creation_tier: str | None = None,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         if reservation is None:
             return
@@ -198,6 +199,7 @@ class AnthropicBookkeepingMixin:
                 cache_creation_tier=cache_creation_tier,
                 cache_creation_1h_input_tokens=cache_creation_1h_tokens(usage),
                 upstream_cost_usd=usage.cost,
+                keep_at_least_reserved=keep_at_least_reserved,
             )
 
     async def _record_stall(
@@ -277,6 +279,7 @@ class AnthropicBookkeepingMixin:
         unified_7d_utilization: float | None = None,
         response_metadata: AnthropicResponseMetadata | None = None,
         shielded: bool = False,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         log_coro = self._persist_request_log(
             account=account,
@@ -306,6 +309,7 @@ class AnthropicBookkeepingMixin:
             model=model,
             usage=usage,
             cache_creation_tier=cache_creation_tier,
+            keep_at_least_reserved=keep_at_least_reserved,
         )
         if shielded:
             await self._shielded(log_coro)

@@ -7,6 +7,7 @@ from app.core.anthropic.model_registry import get_anthropic_model_registry
 from app.core.anthropic.oauth import ANTHROPIC_PROVIDER_NAME
 from app.core.model_aliases import resolve_model
 from app.core.providers.anthropic_compat import get_anthropic_compat_profile
+from app.core.providers.grok import GROK_PROVIDER_NAME
 from app.core.providers.kimi import KIMI_PROVIDER_NAME
 from app.core.resilience.overload import is_local_overload_error_code
 from app.modules.proxy.account_cache import get_account_selection_cache
@@ -37,12 +38,14 @@ def refresh_due(provider_name: str, status: int, account_id: str, retried_accoun
 def rejects_key(provider_name: str, status: int, error_code: str) -> bool:
     if provider_name == ANTHROPIC_PROVIDER_NAME:
         return False
-    if provider_name == KIMI_PROVIDER_NAME:
+    if provider_name in {KIMI_PROVIDER_NAME, GROK_PROVIDER_NAME}:
         return status == 401 and error_code == "upstream_401"
     return True
 
 
 def refuses_plan(provider_name: str, status: int, message: str) -> bool:
+    if provider_name == GROK_PROVIDER_NAME and status == 403:
+        return True
     lowered = message.casefold()
     return (
         provider_name == KIMI_PROVIDER_NAME

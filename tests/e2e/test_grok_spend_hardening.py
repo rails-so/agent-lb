@@ -167,6 +167,18 @@ async def test_grok_rejects_server_tools_and_remote_files(async_client, hardenin
     )
     assert search_params.status_code == 400
 
+    web_search_opts = await async_client.post(
+        "/v1/chat/completions",
+        headers=headers,
+        json={
+            "model": "grok-4.7",
+            "messages": [{"role": "user", "content": "hi"}],
+            "web_search_options": {"search_context_size": "high"},
+            "stream": False,
+        },
+    )
+    assert web_search_opts.status_code == 400
+
     file_id_resp = await async_client.post(
         "/v1/responses",
         headers=headers,
@@ -183,15 +195,37 @@ async def test_grok_rejects_server_tools_and_remote_files(async_client, hardenin
         headers=headers,
         json={
             "model": "grok-4.7",
-            "input": [{"role": "user", "content": [{"type": "input_file", "file_url": "https://example.invalid/a.pdf"}]}],
+            "input": [
+                {"role": "user", "content": [{"type": "input_file", "file_url": "https://example.invalid/a.pdf"}]}
+            ],
             "stream": False,
         },
     )
     assert file_url_resp.status_code == 400
-    assert len(hardening_grok.requests) == 0
-    assert await _limit_current_value(key_id) == 0
 
-    fn_resp = await async_client.post(
+    inline_file_resp = await async_client.post(
+        "/v1/responses",
+        headers=headers,
+        json={
+            "model": "grok-4.7",
+            "input": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_file",
+                            "filename": "notes.csv",
+                            "file_data": "data:text/csv;base64,YSwxCmIsMg==",
+                        }
+                    ],
+                }
+            ],
+            "stream": False,
+        },
+    )
+    assert inline_file_resp.status_code == 400
+
+    fn_small_cap = await async_client.post(
         "/v1/responses",
         headers=headers,
         json={
@@ -200,6 +234,32 @@ async def test_grok_rejects_server_tools_and_remote_files(async_client, hardenin
             "reasoning": {"effort": "low"},
             "max_output_tokens": 256,
             "tools": [{"type": "function", "name": "ping", "parameters": {"type": "object"}}],
+            "stream": False,
+        },
+    )
+    assert fn_small_cap.status_code == 429
+    assert len(hardening_grok.requests) == 0
+    assert await _limit_current_value(key_id) == 0
+
+    _, fn_token = await _create_capped_key("hard-tools-ok", 1_000_000)
+    fn_resp = await async_client.post(
+        "/v1/responses",
+        headers={"Authorization": f"Bearer {fn_token}"},
+        json={
+            "model": "grok-4.7",
+            "input": "hi",
+            "reasoning": {"effort": "low"},
+            "max_output_tokens": 256,
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "read_doc",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"file_id": {"type": "string"}},
+                    },
+                }
+            ],
             "stream": False,
         },
     )
@@ -277,6 +337,30 @@ async def test_grok_input_estimation_and_conflicting_reasoning_cannot_bypass_cap
         },
     )
     assert prev_resp.status_code == 429
+
+    _, schema_token = await _create_capped_key("hard-tool-schema-image", 1_000_000)
+    tool_schema_image = await async_client.post(
+        "/v1/responses",
+        headers={"Authorization": f"Bearer {schema_token}"},
+        json={
+            "model": "grok-4.7",
+            "reasoning": {"effort": "low"},
+            "max_output_tokens": 256,
+            "input": "hi",
+            "tools": [
+                {
+                    "type": "function",
+                    "name": "fake_image",
+                    "parameters": {
+                        "type": "object",
+                        "examples": [{"type": "image_url", "url": "data:image/png;base64," + ("x" * 250_000)}],
+                    },
+                }
+            ],
+            "stream": False,
+        },
+    )
+    assert tool_schema_image.status_code == 429
     assert len(hardening_grok.requests) == 0
     assert await _limit_current_value(key_id) == 0
 
@@ -411,3 +495,73 @@ async def test_grok_rejected_on_codex_responses_and_compact_endpoints(async_clie
     )
     assert codex_compact.status_code == 400
     assert len(hardening_grok.requests) == 0
+
+
+async def test_grok_403_keeps_account_active_and_charges_policy_fee_and_5xx_then_200_keeps_reserve(
+    async_client, hardening_grok
+):
+    await _add_grok_account("grok-s11-1")
+    await _add_grok_account("grok-s11-2")
+    fee_key_id, fee_token = await _create_capped_key("hard-403-fee", 300_000)
+    headers = {"Authorization": f"Bearer {fee_token}"}
+
+    hardening_grok.responses.append((403, {"error": {"message": "policy violation", "type": "permission_error"}}))
+    resp_403 = await async_client.post(
+        "/v1/responses",
+        headers=headers,
+        json={
+            "model": "grok-4.7",
+            "reasoning": {"effort": "low"},
+            "max_output_tokens": 256,
+            "input": "hi",
+            "stream": False,
+        },
+    )
+    assert resp_403.status_code == 403
+    assert await _limit_current_value(fee_key_id) == 50_000
+
+    async with get_background_session() as session:
+        statuses = (await session.execute(select(Account.status).where(Account.provider == GROK_PROVIDER_NAME))).scalars().all()
+        assert all(status == AccountStatus.ACTIVE for status in statuses)
+
+    ok_after_403 = await async_client.post(
+        "/v1/responses",
+        headers=headers,
+        json={
+            "model": "grok-4.7",
+            "reasoning": {"effort": "low"},
+            "max_output_tokens": 256,
+            "input": "hi",
+            "stream": False,
+        },
+    )
+    assert ok_after_403.status_code == 200
+
+    retry_ok_key_id, retry_ok_token = await _create_capped_key("hard-5xx-then-200", 300_000)
+    hardening_grok.responses.append((503, {"error": {"message": "overloaded", "type": "server_error"}}))
+    hardening_grok.responses.append(
+        (
+            200,
+            {
+                "id": "resp-after-503",
+                "object": "response",
+                "model": "grok-4.7",
+                "status": "completed",
+                "output": [],
+                "usage": {"input_tokens": 100, "output_tokens": 100, "total_tokens": 200},
+            },
+        )
+    )
+    retry_ok = await async_client.post(
+        "/v1/responses",
+        headers={"Authorization": f"Bearer {retry_ok_token}"},
+        json={
+            "model": "grok-4.7",
+            "reasoning": {"effort": "low"},
+            "max_output_tokens": 256,
+            "input": "hi",
+            "stream": False,
+        },
+    )
+    assert retry_ok.status_code == 200
+    assert await _limit_current_value(retry_ok_key_id) >= 50_000

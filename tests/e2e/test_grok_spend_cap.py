@@ -343,8 +343,8 @@ async def test_grok_missing_usage_broken_stream_and_disconnect_keep_reserved_spe
         json={**small_payload, "stream": False},
     )
     assert bad_resp.status_code == 400
-    assert await _limit_current_value(bad_key_id) == 0
-    assert await _reservation_statuses(bad_key_id) == ["released"]
+    assert await _limit_current_value(bad_key_id) == 50_000
+    assert await _reservation_statuses(bad_key_id) == ["finalized"]
 
     missing_key_id, missing_token = await _create_capped_key("cap-missing-usage", 80_000)
     cap_grok.mode = "missing_usage"

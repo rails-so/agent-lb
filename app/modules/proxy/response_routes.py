@@ -248,6 +248,16 @@ async def internal_bridge_responses(
     if internal_error is not None or forwarded_request_context is None:
         assert internal_error is not None
         return logged_error_json_response(request, internal_error.status_code, internal_error.payload)
+    if is_grok_model(payload.model):
+        return logged_error_json_response(
+            request,
+            400,
+            openai_error(
+                "invalid_request_error",
+                "Grok models are not supported on /internal/bridge/responses.",
+                error_type="invalid_request_error",
+            ),
+        )
     forward = forwarded_request_context.context
     FACTORY_ATTRIBUTION.set(forward.factory_attribution)
     api_key, auth_error = await validate_internal_bridge_api_key(request)
