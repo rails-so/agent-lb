@@ -1058,7 +1058,6 @@
   },
   "app/modules/accounts/pulse_backend.py": {
     "PLR0913": 2,
-    "pyrefly:bad-argument-type": 1,
     "pyrefly:deprecated": 1,
     "pyrefly:unnecessary-type-conversion": 3
   },
