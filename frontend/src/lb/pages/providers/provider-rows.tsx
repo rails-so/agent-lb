@@ -30,6 +30,7 @@ const poolModels: Record<string, string> = {
   devin: "Devin seat",
   muse: "Muse seat",
   gemini: "gemini-4-neon · Gemini seat",
+  grok: "Grok Build CLI · weekly",
 };
 function localWhen(iso: string, now: number) {
   const at = new Date(iso);

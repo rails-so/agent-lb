@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import plistlib
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,9 +24,20 @@ GROK_POOL_ID = "grok"
 POOL_SOURCE_GROK_VENDOR = "grok_vendor"
 POOL_SOURCE_GROK_VENDOR_STALE = "grok_vendor_stale"
 USAGE_ENDPOINT = "https://api2.cursor.sh/aiserver.v1.DashboardService/GetSandUsageStatus"
+XAI_BILLING_ENDPOINT = "https://cli-chat-proxy.grok.com/v1/billing?format=credits"
 APP_DATA_DIR = Path.home() / "Library/Application Support/Grok Bot"
 APP_INFO_PLIST = Path("/Applications/Grok Bot.app/Contents/Info.plist")
 _STALE_AFTER = timedelta(minutes=15)
+_TRUSTED_CURSOR_DOMAINS = ("cursor.sh", "cursor.com")
+_TRUSTED_XAI_DOMAINS = ("x.ai", "grok.com")
+_PROBE_ERRORS = (
+    urllib.error.HTTPError,
+    urllib.error.URLError,
+    http.client.HTTPException,
+    TimeoutError,
+    OSError,
+    ValueError,
+)
 
 
 class CredentialError(Exception):
@@ -34,6 +47,11 @@ class CredentialError(Exception):
 def grok_usage_path() -> Path:
     configured = os.environ.get("AGENT_LB_GROK_USAGE")
     return Path(configured).expanduser() if configured else Path.home() / ".agent-lb" / "seats" / "grok.json"
+
+
+def grok_cli_auth_path() -> Path:
+    configured = os.environ.get("AGENT_LB_GROK_AUTH")
+    return Path(configured).expanduser() if configured else Path.home() / ".grok" / "auth.json"
 
 
 def _seat_home() -> Path:
@@ -114,7 +132,61 @@ def _app_version() -> str:
         return "0.20.0"
 
 
-def _post(token: str, team: str | None) -> dict[str, Any]:
+def _is_trusted_https_url(url: str, domains: tuple[str, ...]) -> bool:
+    try:
+        parsed = urllib.parse.urlparse(url)
+        host = (parsed.hostname or "").lower()
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and any(host == domain or host.endswith(f".{domain}") for domain in domains)
+
+
+def _is_numeric_percent(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _normalize_plan_label(raw: Any) -> str:
+    if not isinstance(raw, str):
+        return "Grok Build"
+    cleaned = raw.strip()
+    if not cleaned or cleaned.startswith("USAGE_PERIOD_TYPE_"):
+        return "Grok Build"
+    return cleaned
+
+
+def _grok_cli_credentials() -> list[tuple[str, str, str]]:
+    try:
+        document = json.loads(grok_cli_auth_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    if not isinstance(document, dict):
+        return []
+    results: list[tuple[str, str, str]] = []
+    cursor_entry = document.get("cursor::session")
+    if isinstance(cursor_entry, dict) and cursor_entry.get("auth_mode") != "api_key":
+        token = str(cursor_entry.get("key") or cursor_entry.get("access_token") or "").strip()
+        if token:
+            origin = str(cursor_entry.get("api_origin") or "").strip().rstrip("/")
+            if not origin:
+                results.append(("cursor", token, USAGE_ENDPOINT))
+            elif _is_trusted_https_url(origin, _TRUSTED_CURSOR_DOMAINS):
+                results.append(("cursor", token, f"{origin}/aiserver.v1.DashboardService/GetSandUsageStatus"))
+    for key_name, entry in document.items():
+        if key_name == "cursor::session" or not isinstance(entry, dict) or entry.get("auth_mode") == "api_key":
+            continue
+        token = str(entry.get("key") or entry.get("access_token") or "").strip()
+        if not token:
+            continue
+        issuer = str(entry.get("oidc_issuer") or "").strip()
+        key_prefix = str(key_name).split("::", 1)[0].strip()
+        if _is_trusted_https_url(issuer, _TRUSTED_XAI_DOMAINS) or _is_trusted_https_url(
+            key_prefix, _TRUSTED_XAI_DOMAINS
+        ):
+            results.append(("xai", token, XAI_BILLING_ENDPOINT))
+    return results
+
+
+def _post(token: str, team: str | None, *, endpoint: str = USAGE_ENDPOINT) -> dict[str, Any]:
     headers = {
         "content-type": "application/json",
         "connect-protocol-version": "1",
@@ -125,7 +197,18 @@ def _post(token: str, team: str | None) -> dict[str, Any]:
     }
     if team:
         headers["x-cursor-team-id"] = team
-    request = urllib.request.Request(USAGE_ENDPOINT, data=b"{}", headers=headers, method="POST")
+    request = urllib.request.Request(endpoint, data=b"{}", headers=headers, method="POST")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        body = json.load(response)
+    return body if isinstance(body, dict) else {}
+
+
+def _get_xai_billing(token: str, *, endpoint: str = XAI_BILLING_ENDPOINT) -> dict[str, Any]:
+    headers = {
+        "accept": "application/json",
+        "authorization": "Bearer " + token,
+    }
+    request = urllib.request.Request(endpoint, headers=headers, method="GET")
     with urllib.request.urlopen(request, timeout=15) as response:
         body = json.load(response)
     return body if isinstance(body, dict) else {}
@@ -133,30 +216,69 @@ def _post(token: str, team: str | None) -> dict[str, Any]:
 
 def fetch_grok_usage() -> tuple[dict[str, Any], str]:
     failure: Exception = CredentialError("no_credential")
+    probe_now = datetime.now(timezone.utc)
+    for kind, token, endpoint in _grok_cli_credentials():
+        try:
+            source = "grok_cli:xai" if kind == "xai" else "grok_cli:cursor"
+            body = (
+                _get_xai_billing(token, endpoint=endpoint) if kind == "xai" else _post(token, None, endpoint=endpoint)
+            )
+            usage_reading(body, probe_now, source)
+            return body, source
+        except (CredentialError, *_PROBE_ERRORS) as exc:
+            failure = exc
     for account in cursor_seat_accounts():
         try:
             token, source = _seat_credential(account)
-            return _post(token, None), source
-        except (CredentialError, urllib.error.HTTPError) as exc:
+            body = _post(token, None)
+            usage_reading(body, probe_now, source)
+            return body, source
+        except (CredentialError, *_PROBE_ERRORS) as exc:
             failure = exc
     try:
         token, team = _app_credential()
-        return _post(token, team), "grok_bot_app"
-    except CredentialError:
+        body = _post(token, team)
+        usage_reading(body, probe_now, "grok_bot_app")
+        return body, "grok_bot_app"
+    except (CredentialError, *_PROBE_ERRORS) as exc:
+        if isinstance(failure, CredentialError) and str(failure) == "no_credential":
+            raise exc from None
         raise failure from None
 
 
 def usage_reading(body: dict[str, Any], observed_at: datetime, source: str) -> dict[str, Any]:
+    config = body.get("config") if isinstance(body.get("config"), dict) else None
+    if source.startswith("grok_cli:xai") or "creditUsagePercent" in body or (config and "creditUsagePercent" in config):
+        section = config if isinstance(config, dict) else body
+        percent = section.get("creditUsagePercent")
+        if not _is_numeric_percent(percent):
+            raise ValueError("missing_usage_percent")
+        period = section.get("currentPeriod") if isinstance(section.get("currentPeriod"), dict) else {}
+        used = float(percent)
+        return {
+            "observedAt": observed_at.isoformat(),
+            "credentialSource": source,
+            "usedPercent": used,
+            "resetsAt": period.get("end"),
+            "periodStart": period.get("start"),
+            "hasAvailableUsage": used < 100.0,
+            "plan": _normalize_plan_label(section.get("planName") or section.get("plan") or period.get("type")),
+            "cursorPlan": None,
+            "pooledEnterprise": False,
+        }
     percent = body.get("usagePercent")
     pooled = body.get("usesPooledEnterpriseAllowance") is True
+    has_percent = _is_numeric_percent(percent)
+    if not has_percent and not (pooled and isinstance(body.get("hasAvailableUsage"), bool)):
+        raise ValueError("missing_usage_percent")
     return {
         "observedAt": observed_at.isoformat(),
         "credentialSource": source,
-        "usedPercent": float(percent) if isinstance(percent, (int, float)) and not pooled else None,
+        "usedPercent": float(percent) if has_percent and not pooled else None,
         "resetsAt": body.get("nextResetTimestampUtc"),
         "periodStart": body.get("currentPeriodStart"),
         "hasAvailableUsage": body.get("hasAvailableUsage"),
-        "plan": body.get("grokPlanLabel"),
+        "plan": _normalize_plan_label(body.get("grokPlanLabel")),
         "cursorPlan": body.get("cursorPlanName"),
         "pooledEnterprise": pooled,
     }
@@ -180,7 +302,7 @@ def collect_grok_usage(path: Path | None = None, *, now: datetime | None = None)
     try:
         body, source = fetch_grok_usage()
         reading = usage_reading(body, current, source)
-    except (OSError, ValueError, CredentialError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, CredentialError, subprocess.SubprocessError, http.client.HTTPException) as exc:
         try:
             previous = json.loads(target.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
