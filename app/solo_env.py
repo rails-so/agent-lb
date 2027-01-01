@@ -51,6 +51,5 @@ def apply(data_dir: Path) -> None:
             "AGENT_LB_FEDERATION_PUSH_SOURCES_PATH": str(data_dir / "federation-off" / "push-sources.json"),
             "AGENT_LB_METRICS_ENABLED": "false",
             "AGENT_LB_OAUTH_CALLBACK_HOST": LOOPBACK_HOST,
-            "AGENT_LB_OTEL_ENABLED": "false",
         }
     )

@@ -100,10 +100,6 @@ async def lifespan(app: FastAPI):
         reload_additional_quota_registry()
         settings = get_settings()
     node_cache = IdentityNodeCache(settings)
-    if settings.otel_enabled:
-        from app.core.tracing.otel import init_tracing
-
-        init_tracing(service_name="agent-lb", endpoint=settings.otel_exporter_endpoint, app=app)
     async with startup_recorder.phase("database"):
         await init_db()
         init_background_db()

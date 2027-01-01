@@ -302,7 +302,7 @@
     "PLR1702": 4
   },
   "app/core/openai/model_refresh_scheduler.py": {
-    "PLR1702": 2
+    "PLR1702": 1
   },
   "app/core/openai/model_registry.py": {
     "C901": 2,
@@ -401,10 +401,6 @@
   "app/core/shutdown.py": {
     "FBT001": 3,
     "FBT002": 3
-  },
-  "app/core/tracing/otel.py": {
-    "C901": 1,
-    "PLR0915": 1
   },
   "app/core/upload_admission.py": {
     "C901": 2,

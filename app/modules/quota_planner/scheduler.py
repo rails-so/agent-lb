@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import importlib
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Protocol, cast
 
 from app.core.config.settings import get_settings
 from app.db.session import get_background_session
@@ -17,15 +15,6 @@ from app.modules.quota_planner.warmup import QuotaWarmupService
 from app.modules.usage.repository import UsageRepository
 
 logger = logging.getLogger(__name__)
-
-
-class _LeaderElectionLike(Protocol):
-    async def try_acquire(self) -> bool: ...
-
-
-def _get_leader_election() -> _LeaderElectionLike:
-    module = importlib.import_module("app.core.scheduling.leader_election")
-    return cast(_LeaderElectionLike, module.get_leader_election())
 
 
 class QuotaPlannerScheduler:
@@ -64,8 +53,6 @@ class QuotaPlannerScheduler:
                 pass
 
     async def run_once(self) -> None:
-        if not await _get_leader_election().try_acquire():
-            return
         async with get_background_session() as session:
             planner_repo = QuotaPlannerRepository(session)
             settings = await planner_repo.get_settings()

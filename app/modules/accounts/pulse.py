@@ -37,8 +37,6 @@ from app.modules.accounts.pulse_backend import (
     _default_quota_cooldown_clearer,
     _default_quota_cooldown_probe_sender,
     _default_weekly_usage_lookup,
-    _get_leader_election,
-    _LeaderElectionLike,
     default_openai_auth_check_sender,
     default_probe_sender,
 )
@@ -81,7 +79,6 @@ def _is_fable_probe_routable(account: Account) -> bool:
 
 _RepoFactory = Callable[[], AbstractAsyncContextManager[_AccountsRepositoryLike]]
 _AuthManagerFactory = Callable[[_AccountsRepositoryLike], _AuthManagerLike]
-_LeaderElectionFactory = Callable[[], _LeaderElectionLike]
 _ProbeSender = Callable[[Account, str], Awaitable[tuple[int, str | None]]]
 
 _AuthCheckSender = Callable[[Account, str], Awaitable[int]]
@@ -110,7 +107,6 @@ class AccountPulseScheduler:
     recovery_interval_seconds: int = 900
     failure_backoff_base_seconds: float = 600.0
     failure_backoff_max_seconds: float = 21600.0
-    leader_election_factory: _LeaderElectionFactory = field(default_factory=lambda: _get_leader_election)
     repo_factory: _RepoFactory = field(default_factory=lambda: _default_accounts_repo_factory)
     auth_manager_factory: _AuthManagerFactory = field(default_factory=lambda: _default_auth_manager_factory)
     probe_sender: _ProbeSender = field(default_factory=lambda: default_probe_sender)
@@ -182,8 +178,6 @@ class AccountPulseScheduler:
         await self._pulse_pass(recovery_only=True)
 
     async def _pulse_pass(self, *, recovery_only: bool) -> None:
-        if not await self.leader_election_factory().try_acquire():
-            return
         async with self._lock:
             async with self.repo_factory() as repo:
                 accounts = await repo.list_accounts(refresh_existing=True)

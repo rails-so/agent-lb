@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -36,10 +35,6 @@ _ANTHROPIC_FABLE_QUOTA_KEYS = ("anthropic_top", "anthropic_top_thinking", "anthr
 class AnthropicQuotaCooldown:
     quota_key: str
     row_id: int
-
-
-class _LeaderElectionLike(Protocol):
-    async def try_acquire(self) -> bool: ...
 
 
 class _AccountsRepositoryLike(Protocol):
@@ -204,11 +199,6 @@ async def _default_fable_marker_writer(account_id: str, used_percent: float, res
             reset_at=reset_at,
             window_minutes=window_minutes,
         )
-
-
-def _get_leader_election() -> _LeaderElectionLike:
-    module = importlib.import_module("app.core.scheduling.leader_election")
-    return cast(_LeaderElectionLike, module.get_leader_election())
 
 
 @asynccontextmanager

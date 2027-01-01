@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-import pytest
+import os
+import subprocess
+import sys
 
-from app.core.config.settings import Settings
+import pytest
 
 pytestmark = pytest.mark.integration
 
@@ -66,12 +68,30 @@ async def test_removed_upstream_proxy_settings_fields_are_ignored(async_client):
     assert body == before | {"routingStrategy": "round_robin"}
 
 
-def test_removed_conversation_archive_env_vars_are_ignored(monkeypatch, tmp_path):
-    monkeypatch.setenv("AGENT_LB_CONVERSATION_ARCHIVE_ENABLED", "true")
-    monkeypatch.setenv("AGENT_LB_CONVERSATION_ARCHIVE_DIR", str(tmp_path / "archive"))
-    monkeypatch.setenv("AGENT_LB_CONVERSATION_ARCHIVE_QUEUE_MAX_BYTES", "1048576")
-
-    loaded = Settings()
-    assert not hasattr(loaded, "conversation_archive_enabled")
-    assert not hasattr(loaded, "conversation_archive_dir")
-    assert not hasattr(loaded, "conversation_archive_queue_max_bytes")
+def test_removed_feature_env_vars_are_ignored_by_cli(tmp_path):
+    archive_dir = tmp_path / "archive"
+    env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_LB_")}
+    env.update(
+        {
+            "AGENT_LB_DATA_DIR": str(tmp_path),
+            "AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS_FILE": str(tmp_path / "allowed.txt"),
+            "AGENT_LB_CONVERSATION_ARCHIVE_ENABLED": "true",
+            "AGENT_LB_CONVERSATION_ARCHIVE_DIR": str(archive_dir),
+            "AGENT_LB_CONVERSATION_ARCHIVE_QUEUE_MAX_BYTES": "1048576",
+            "AGENT_LB_LEADER_ELECTION_ENABLED": "true",
+            "AGENT_LB_LEADER_ELECTION_TTL_SECONDS": "300",
+            "AGENT_LB_OTEL_ENABLED": "true",
+            "AGENT_LB_OTEL_EXPORTER_ENDPOINT": "http://127.0.0.1:4317",
+        }
+    )
+    result = subprocess.run(
+        [sys.executable, "-m", "app.cli", "allowed-clients", "list"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+    assert not archive_dir.exists()

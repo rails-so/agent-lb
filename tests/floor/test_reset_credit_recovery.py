@@ -156,9 +156,6 @@ async def test_zero_inventory_cannot_consume_or_reserve(db_setup, upstream, monk
 @pytest.mark.parametrize("capacity,redeem_count", [(True, 0), (None, 0), (False, 1)])
 async def test_scheduler_refreshes_before_exhaustion_redemption(db_setup, monkeypatch, capacity, redeem_count):
     await _account()
-    leader = AsyncMock()
-    leader.try_acquire.return_value = True
-    monkeypatch.setattr(scheduler_module, "_get_leader_election", lambda: leader)
 
     @asynccontextmanager
     async def session_context():
@@ -183,9 +180,6 @@ async def test_scheduler_restores_auto_cooldown_after_restart(db_setup, monkeypa
         attempt = await journal.create("recovery-account", "credit-1", "auto")
         await journal.applied(attempt, "reset", 2)  # type: ignore
         await journal.settle(attempt, "reset")  # type: ignore
-    leader = AsyncMock()
-    leader.try_acquire.return_value = True
-    monkeypatch.setattr(scheduler_module, "_get_leader_election", lambda: leader)
 
     @asynccontextmanager
     async def session_context():
@@ -238,9 +232,6 @@ async def test_scheduler_stops_after_the_daily_allowance_is_spent(db_setup, monk
     await _account()
     await _applied_auto_attempt("credit-1", applied_ago=timedelta(hours=20))
     await _applied_auto_attempt("credit-2", applied_ago=timedelta(hours=2))
-    leader = AsyncMock()
-    leader.try_acquire.return_value = True
-    monkeypatch.setattr(scheduler_module, "_get_leader_election", lambda: leader)
 
     @asynccontextmanager
     async def session_context():
