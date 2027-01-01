@@ -40,6 +40,7 @@ from app.db.models import (
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy._service.http_bridge.delta_relay import next_event_block, read_event_block
 from app.modules.proxy._service.http_bridge.helpers import (
+    _ContextOverflowRecoverySessionMode,
     _effective_http_bridge_idle_ttl_seconds,
     _http_bridge_is_context_overflow_error,
     _http_bridge_payload_looks_like_full_resend,
@@ -49,10 +50,14 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_should_attempt_local_previous_response_recovery,
     _http_bridge_should_attempt_soft_affinity_reroute,
     _http_bridge_should_rollover_after_context_overflow,
+    _HTTPBridgeSessionMode,
     _log_http_bridge_event,
     _make_http_bridge_session_key,
     _partial_output_proxy_error_event_block,
+    _PreviousResponseRecoverySessionMode,
+    _PrimaryBridgeSessionMode,
     _record_bridge_reattach,
+    _SoftAffinityRerouteSessionMode,
     _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.http_bridge.lane_claim import (
@@ -442,11 +447,12 @@ class _HTTPBridgeStreamingMixin:
             max_sessions=max_sessions,
             response_create_concurrency=response_create_concurrency,
             previous_response_id=request_state.previous_response_id,
-            allow_forward_to_owner=True,
+            mode=_PrimaryBridgeSessionMode(
+                preferred_account_policy="require" if file_required_preferred_account else "prefer",
+            ),
             durable_lookup=durable_lookup,
             request_stage=request_state.request_stage,
             preferred_account_id=request_state.preferred_account_id,
-            fallback_on_preferred_account_unavailable=not file_required_preferred_account,
             request_usage_budget=request_state.request_usage_budget,
         )
         incoming_input_preview = effective_payload.input
@@ -622,7 +628,7 @@ class _HTTPBridgeStreamingMixin:
                     max_sessions=max_sessions,
                     response_create_concurrency=response_create_concurrency,
                     previous_response_id=None,
-                    allow_forward_to_owner=False,
+                    mode=_SoftAffinityRerouteSessionMode(),
                     durable_lookup=None,
                     request_stage=request_state.request_stage,
                     preferred_account_id=session.account.id if lane_busy else None,
@@ -697,7 +703,7 @@ class _HTTPBridgeStreamingMixin:
                 retry_previous_response_id = None
                 retry_request_stage = "context_overflow_recover"
                 retry_preferred_account_id = None
-                allow_previous_response_recovery_rebind = False
+                retry_mode: _HTTPBridgeSessionMode = _ContextOverflowRecoverySessionMode()
             elif should_rollover_after_context_overflow:
                 _log_http_bridge_event(
                     "context_overflow_rollover",
@@ -730,7 +736,13 @@ class _HTTPBridgeStreamingMixin:
                 retry_previous_response_id = request_state.previous_response_id
                 retry_request_stage = "reattach"
                 retry_preferred_account_id = request_state.preferred_account_id
-                allow_previous_response_recovery_rebind = True
+                retry_mode = _PreviousResponseRecoverySessionMode(
+                    preferred_account_policy=(
+                        "require"
+                        if (file_required_preferred_account and retry_preferred_account_id is not None)
+                        else "prefer"
+                    ),
+                )
 
             session = await self._get_or_create_http_bridge_session(
                 bridge_session_key,
@@ -747,14 +759,10 @@ class _HTTPBridgeStreamingMixin:
                 max_sessions=max_sessions,
                 response_create_concurrency=response_create_concurrency,
                 previous_response_id=retry_previous_response_id,
-                allow_forward_to_owner=False,
-                allow_previous_response_recovery_rebind=allow_previous_response_recovery_rebind,
+                mode=retry_mode,
                 durable_lookup=durable_lookup,
                 request_stage=retry_request_stage,
                 preferred_account_id=retry_preferred_account_id,
-                fallback_on_preferred_account_unavailable=not (
-                    file_required_preferred_account and retry_preferred_account_id is not None
-                ),
                 request_usage_budget=estimate_api_key_request_usage(retry_payload),
             )
             _record_bridge_reattach(path=recovery_path, outcome="success")

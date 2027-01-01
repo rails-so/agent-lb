@@ -4,7 +4,7 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Mapping
+from typing import Literal, Mapping, assert_never
 
 from app.core.clients.proxy import ProxyResponseError
 from app.core.config.settings import Settings
@@ -125,6 +125,79 @@ class _HTTPBridgeRuntimeConfig:
     queue_limit: int
     prompt_cache_idle_ttl_seconds: float
     response_create_concurrency: int = 64
+
+
+type _HTTPBridgePreferredAccountPolicy = Literal["prefer", "require"]
+
+
+@dataclass(frozen=True, slots=True)
+class _PrimaryBridgeSessionMode:
+    kind: Literal["primary"] = "primary"
+    preferred_account_policy: _HTTPBridgePreferredAccountPolicy = "prefer"
+
+
+@dataclass(frozen=True, slots=True)
+class _SoftAffinityRerouteSessionMode:
+    kind: Literal["soft_affinity_reroute"] = "soft_affinity_reroute"
+
+
+@dataclass(frozen=True, slots=True)
+class _ContextOverflowRecoverySessionMode:
+    kind: Literal["context_overflow_recovery"] = "context_overflow_recovery"
+
+
+@dataclass(frozen=True, slots=True)
+class _PreviousResponseRecoverySessionMode:
+    kind: Literal["previous_response_recovery"] = "previous_response_recovery"
+    preferred_account_policy: _HTTPBridgePreferredAccountPolicy = "prefer"
+
+
+type _HTTPBridgeSessionMode = (
+    _PrimaryBridgeSessionMode
+    | _SoftAffinityRerouteSessionMode
+    | _ContextOverflowRecoverySessionMode
+    | _PreviousResponseRecoverySessionMode
+)
+
+
+_DEFAULT_HTTP_BRIDGE_SESSION_MODE: _HTTPBridgeSessionMode = _PrimaryBridgeSessionMode()
+
+
+@dataclass(frozen=True, slots=True)
+class _HTTPBridgeSessionModePolicy:
+    allow_missing_generated_turn_state_rebind: bool
+    allow_previous_response_recovery_rebind: bool
+    fallback_on_preferred_account_unavailable: bool
+
+
+def _resolve_http_bridge_session_mode(mode: _HTTPBridgeSessionMode) -> _HTTPBridgeSessionModePolicy:
+    match mode:
+        case _PrimaryBridgeSessionMode(preferred_account_policy=preferred_account_policy):
+            return _HTTPBridgeSessionModePolicy(
+                allow_missing_generated_turn_state_rebind=True,
+                allow_previous_response_recovery_rebind=False,
+                fallback_on_preferred_account_unavailable=preferred_account_policy == "prefer",
+            )
+        case _SoftAffinityRerouteSessionMode():
+            return _HTTPBridgeSessionModePolicy(
+                allow_missing_generated_turn_state_rebind=False,
+                allow_previous_response_recovery_rebind=False,
+                fallback_on_preferred_account_unavailable=True,
+            )
+        case _ContextOverflowRecoverySessionMode():
+            return _HTTPBridgeSessionModePolicy(
+                allow_missing_generated_turn_state_rebind=False,
+                allow_previous_response_recovery_rebind=False,
+                fallback_on_preferred_account_unavailable=True,
+            )
+        case _PreviousResponseRecoverySessionMode(preferred_account_policy=preferred_account_policy):
+            return _HTTPBridgeSessionModePolicy(
+                allow_missing_generated_turn_state_rebind=False,
+                allow_previous_response_recovery_rebind=True,
+                fallback_on_preferred_account_unavailable=preferred_account_policy == "prefer",
+            )
+        case _:
+            assert_never(mode)
 
 
 def _http_bridge_startup_wait_timeout_error(

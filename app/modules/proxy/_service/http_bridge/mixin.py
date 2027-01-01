@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
 import time
 from collections import deque
-from typing import Any
 from uuid import uuid4
 
 import aiohttp
@@ -33,6 +31,7 @@ from app.db.models import (
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyRequestUsageBudget
 from app.modules.proxy._service.http_bridge.helpers import (
+    _DEFAULT_HTTP_BRIDGE_SESSION_MODE,
     _durable_bridge_lookup_allows_local_reuse,
     _http_bridge_allow_durable_takeover,
     _http_bridge_can_recover_during_drain,
@@ -47,12 +46,14 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_session_reusable_for_request,
     _http_bridge_startup_wait_timeout_error,
     _http_bridge_turn_state_alias_key,
+    _HTTPBridgeSessionMode,
     _is_missing_durable_bridge_table_error,
     _log_http_bridge_event,
     _log_http_bridge_startup_wait_timeout,
     _record_bridge_drain_recovery_allowed,
     _record_bridge_first_turn_timeout,
     _record_bridge_reattach,
+    _resolve_http_bridge_session_mode,
 )
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
 from app.modules.proxy._service.http_bridge.reconnect import _HTTPBridgeReconnectMixin
@@ -343,15 +344,17 @@ class _HTTPBridgeMixin(
         max_sessions: int,
         response_create_concurrency: int = 64,
         previous_response_id: str | None = None,
-        allow_forward_to_owner: bool = False,
-        allow_previous_response_recovery_rebind: bool = False,
+        mode: _HTTPBridgeSessionMode = _DEFAULT_HTTP_BRIDGE_SESSION_MODE,
         durable_lookup: DurableBridgeLookup | None = None,
         request_stage: str = "first_turn",
         preferred_account_id: str | None = None,
-        fallback_on_preferred_account_unavailable: bool = True,
         request_usage_budget: ApiKeyRequestUsageBudget | None = None,
     ) -> "_HTTPBridgeSession":
         settings = get_settings()
+        mode_policy = _resolve_http_bridge_session_mode(mode)
+        allow_missing_generated_turn_state_rebind = mode_policy.allow_missing_generated_turn_state_rebind
+        allow_previous_response_recovery_rebind = mode_policy.allow_previous_response_recovery_rebind
+        fallback_on_preferred_account_unavailable = mode_policy.fallback_on_preferred_account_unavailable
         api_key_id = api_key.id if api_key is not None else None
         incoming_turn_state = _sticky_key_from_turn_state_header(headers)
         incoming_session_key = _sticky_key_from_session_header(headers)
@@ -658,7 +661,7 @@ class _HTTPBridgeMixin(
                     elif (
                         incoming_turn_state is not None
                         and incoming_turn_state.startswith("http_turn_")
-                        and not allow_forward_to_owner
+                        and not allow_missing_generated_turn_state_rebind
                     ):
                         _record_continuity_fail_closed(
                             surface="http_bridge",
@@ -864,33 +867,20 @@ class _HTTPBridgeMixin(
                 preferred_account_id is not None and not fallback_on_preferred_account_unavailable
             )
             try:
-                create_session = self._create_http_bridge_session
-                create_kwargs: dict[str, Any] = {
-                    "headers": headers,
-                    "affinity": affinity,
-                    "api_key": api_key,
-                    "request_model": request_model,
-                    "idle_ttl_seconds": effective_idle_ttl_seconds,
-                    "response_create_concurrency": response_create_concurrency,
-                    "request_stage": request_stage,
-                    "preferred_account_id": preferred_account_id,
-                    "require_preferred_account": require_preferred_account,
-                    "fallback_on_preferred_account_unavailable": fallback_on_preferred_account_unavailable,
-                    "request_usage_budget": request_usage_budget,
-                }
-                try:
-                    create_signature = inspect.signature(create_session)
-                except (TypeError, ValueError):
-                    create_signature = None
-                create_accepts_var_keyword = create_signature is not None and any(
-                    parameter.kind is inspect.Parameter.VAR_KEYWORD
-                    for parameter in create_signature.parameters.values()
+                created_session = await self._create_http_bridge_session(
+                    key,
+                    headers=headers,
+                    affinity=affinity,
+                    api_key=api_key,
+                    request_model=request_model,
+                    idle_ttl_seconds=effective_idle_ttl_seconds,
+                    response_create_concurrency=response_create_concurrency,
+                    request_stage=request_stage,
+                    preferred_account_id=preferred_account_id,
+                    require_preferred_account=require_preferred_account,
+                    fallback_on_preferred_account_unavailable=fallback_on_preferred_account_unavailable,
+                    request_usage_budget=request_usage_budget,
                 )
-                if create_signature is not None and not create_accepts_var_keyword:
-                    create_kwargs = {
-                        name: value for name, value in create_kwargs.items() if name in create_signature.parameters
-                    }
-                created_session = await create_session(key, **create_kwargs)
                 await self._claim_durable_http_bridge_session(
                     created_session,
                     allow_takeover=force_durable_takeover
