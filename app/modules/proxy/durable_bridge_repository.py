@@ -142,9 +142,7 @@ class DurableBridgeRepository:
         latest_turn_state: str | None,
         latest_response_id: str | None,
         allow_takeover: bool,
-        force_owner_epoch_advance: bool = False,
     ) -> DurableBridgeSessionSnapshot:
-        del force_owner_epoch_advance
         session_key_hash = durable_bridge_hash(session_key_value)
         for attempt in range(2):
             async with sqlite_writer_section(self._session):
@@ -203,7 +201,7 @@ class DurableBridgeRepository:
                     if not allow_takeover and not lease_expired and not state_allows_takeover:
                         return _to_snapshot_required(existing)
                 existing.owner_instance_id = instance_id
-                existing.owner_epoch = existing.owner_epoch + 1
+                existing.owner_epoch += 1
                 existing.lease_expires_at = lease_expires_at
                 existing.state = HttpBridgeSessionState.ACTIVE
                 if account_changed:
