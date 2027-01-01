@@ -80,6 +80,7 @@ if command -v gitleaks >/dev/null 2>&1; then
 fi
 join_steps
 launch "lint ($scope)" "$PYTHON_BIN" scripts/lint.py "--$scope"
+launch "complexity ratchet ($scope)" "$PYTHON_BIN" scripts/check_complexity_ratchet.py "--$scope"
 launch 'quota policy' "$PYTHON_BIN" scripts/check_quota_policy.py
 join_steps
 if [ "$mode" = full ]; then
