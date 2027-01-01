@@ -13,7 +13,6 @@ from app.core.auth.refresh import RefreshError
 from app.core.balancer import ResetPreferenceWindow, RoutingStrategy
 from app.core.clients.proxy import (
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
     filter_inbound_headers,
     pop_transcribe_timeout_overrides,
     push_transcribe_timeout_overrides,
@@ -23,7 +22,6 @@ from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.errors import openai_error
 from app.core.types import JsonValue
-from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError
 from app.core.utils.request_id import ensure_request_id, get_request_id
 from app.db.models import Account
 from app.modules.api_keys.service_data import ApiKeyData
@@ -48,9 +46,6 @@ class _TranscribeServiceProtocol(Protocol):
     async def _ensure_fresh_with_budget_or_auth_error(self, account: Account, *, timeout_seconds: float) -> Account: ...
     async def _handle_proxy_error(self, account: Account, exc: ProxyResponseError) -> None: ...
     async def _write_request_log(self, **kwargs: Any) -> None: ...
-    async def _resolve_upstream_route_for_account(
-        self, account: Account, *, operation: str
-    ) -> ResolvedUpstreamRoute | None: ...
 
 
 def _service_core_transcribe_audio() -> Callable[..., Awaitable[dict[str, JsonValue]]]:
@@ -80,21 +75,6 @@ def _service_get_settings_cache() -> Any:
 
 def _service_time() -> Any:
     return _service_global_or("time", time)
-
-
-def _call_with_supported_optional_kwargs(
-    func: Callable[..., Awaitable[Any]],
-    /,
-    *args: Any,
-    optional_kwargs: Mapping[str, Any],
-    **required_kwargs: Any,
-) -> Any:
-    return cast(Callable[..., Awaitable[Any]], _service_global("_call_with_supported_optional_kwargs"))(
-        func,
-        *args,
-        optional_kwargs=optional_kwargs,
-        **required_kwargs,
-    )
 
 
 def _service_global(name: str) -> Any:
@@ -169,11 +149,6 @@ class _TranscribeMixin:
         log_error_code: str | None = None
         log_error_message: str | None = None
         failure_metadata = _RequestLogFailureMetadata()
-        route_mode: str | None = None
-        route_pool_id: str | None = None
-        route_endpoint_id: str | None = None
-        route_fallback_used: bool | None = None
-        route_fail_closed_reason: str | None = None
         transcribe_model = "gpt-4o-transcribe"
 
         settings = await _service_get_settings_cache().get()
@@ -201,7 +176,6 @@ class _TranscribeMixin:
             account_id_value = account.id
 
             async def _call_transcribe(target: Account) -> dict[str, JsonValue]:
-                nonlocal route_mode, route_pool_id, route_endpoint_id, route_fallback_used
                 access_token = proxy._encryptor.decrypt(target.access_token_encrypted)
                 account_id = _header_account_id(target.chatgpt_account_id)
                 remaining_budget = _remaining_budget_seconds(deadline)
@@ -212,26 +186,13 @@ class _TranscribeMixin:
                         target.id,
                     )
                     _raise_proxy_budget_exhausted()
-                route = await proxy._resolve_upstream_route_for_account(target, operation="transcribe")
-                if route is not None:
-                    route_mode = route.mode
-                    route_pool_id = route.pool_id
-                    route_endpoint_id = route.endpoint_id
-                    route_fallback_used = False
-                route_trace = UpstreamProxyRouteTrace()
                 timeout_tokens = push_transcribe_timeout_overrides(
                     connect_timeout_seconds=remaining_budget,
                     total_timeout_seconds=remaining_budget,
                 )
                 try:
-                    return await _call_with_supported_optional_kwargs(
-                        _service_core_transcribe_audio(),
+                    return await _service_core_transcribe_audio()(
                         audio_bytes,
-                        optional_kwargs={
-                            "route": route,
-                            "allow_direct_egress": route is None,
-                            "route_trace": route_trace,
-                        },
                         filename=filename,
                         content_type=content_type,
                         prompt=prompt,
@@ -240,11 +201,6 @@ class _TranscribeMixin:
                         account_id=account_id,
                     )
                 finally:
-                    if route_trace.mode is not None:
-                        route_mode = route_trace.mode
-                        route_pool_id = route_trace.pool_id
-                        route_endpoint_id = route_trace.endpoint_id
-                        route_fallback_used = route_trace.fallback_used
                     pop_transcribe_timeout_overrides(timeout_tokens)
 
             async def _select_transcribe_failover(excluded_account_ids: set[str]) -> AccountSelection:
@@ -389,14 +345,6 @@ class _TranscribeMixin:
             )
             log_error_message = log_error_message or (error.message if error else None)
             raise
-        except UpstreamProxyRouteError as exc:
-            route_fail_closed_reason = exc.reason
-            log_error_code = "upstream_proxy_unavailable"
-            log_error_message = exc.reason
-            raise ProxyResponseError(
-                502,
-                openai_error("upstream_proxy_unavailable", f"Upstream proxy route unavailable: {exc.reason}"),
-            ) from exc
         finally:
             await proxy._write_request_log(
                 account_id=account_id_value,
@@ -414,11 +362,6 @@ class _TranscribeMixin:
                 upstream_status_code=failure_metadata.upstream_status_code,
                 upstream_error_code=failure_metadata.upstream_error_code,
                 bridge_stage=failure_metadata.bridge_stage,
-                upstream_proxy_route_mode=route_mode,
-                upstream_proxy_pool_id=route_pool_id,
-                upstream_proxy_endpoint_id=route_endpoint_id,
-                upstream_proxy_fallback_used=route_fallback_used if route_endpoint_id else None,
-                upstream_proxy_fail_closed_reason=route_fail_closed_reason,
                 useragent=useragent,
                 useragent_group=useragent_group,
             )

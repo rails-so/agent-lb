@@ -4,26 +4,14 @@ import asyncio
 import json
 import time
 from dataclasses import dataclass
-from typing import (
-    Any,
-    Mapping,
-)
+from typing import Mapping
 
 import aiohttp
 
 from app.core.clients import upstream_body
-from app.core.clients.codex import (
-    CodexClient,
-    require_route_or_direct_egress_opt_in,
-)
-from app.core.clients.codex_pool import acquire_codex_client, release_codex_client
 from app.core.clients.http import lease_http_session
 from app.core.clients.proxy_errors import (
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
-    _codex_error_payload_from_response,
-    _codex_response_json,
-    _codex_response_status,
     _error_details_from_envelope,
     _error_payload_from_response,
     _service_circuit_breaker_context,
@@ -43,7 +31,6 @@ from app.core.clients.proxy_transport_helpers import (
     _summarize_json_payload,
 )
 from app.core.config.settings import get_settings
-from app.core.conversation_archive import archive_json
 from app.core.errors import (
     openai_error,
 )
@@ -55,7 +42,6 @@ from app.core.openai.requests import ResponsesCompactRequest
 from app.core.resilience.circuit_breaker import (
     CircuitBreakerOpenError,
 )
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 
 
 async def compact_responses(
@@ -64,10 +50,6 @@ async def compact_responses(
     access_token: str,
     account_id: str | None,
     session: aiohttp.ClientSession | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    codex_client: CodexClient | None = None,
-    route_trace: UpstreamProxyRouteTrace | None = None,
-    allow_direct_egress: bool = True,
 ) -> CompactResponsePayload:
     async with lease_http_session(session) as client_session:
         transport = _CompactCommandTransport(
@@ -76,10 +58,6 @@ async def compact_responses(
             access_token=access_token,
             account_id=account_id,
             session=client_session,
-            route=route,
-            codex_client=codex_client,
-            route_trace=route_trace,
-            allow_direct_egress=allow_direct_egress,
         )
         return await transport.execute()
 
@@ -95,22 +73,11 @@ class _CompactCommandTransport:
     access_token: str
     account_id: str | None
     session: aiohttp.ClientSession
-    route: ResolvedUpstreamRoute | None = None
-    codex_client: CodexClient | None = None
-    route_trace: UpstreamProxyRouteTrace | None = None
-    allow_direct_egress: bool = False
 
     async def execute(self) -> CompactResponsePayload:
         settings = get_settings()
         upstream_base = settings.upstream_base_url.rstrip("/")
         url = f"{upstream_base}/codex/responses/compact"
-        require_route_or_direct_egress_opt_in(
-            route=self.route,
-            allow_direct_egress=self.allow_direct_egress,
-            operation="responses compact",
-        )
-        if self.route is None and self.route_trace is not None:
-            self.route_trace.record_direct()
         upstream_headers = _build_upstream_headers(
             self.headers,
             self.access_token,
@@ -176,104 +143,8 @@ class _CompactCommandTransport:
             method="POST",
             payload_summary=_summarize_json_payload(payload_dict),
         )
-        archive_json(
-            direction="codex_to_server",
-            kind="compact",
-            transport="http",
-            payload=payload_dict,
-            account_id=self.account_id,
-            method="POST",
-            url=url,
-            headers=upstream_headers,
-        )
         body_kwargs = _json_body_kwargs(payload_dict, gzipped_payload, upstream_headers)
         try:
-            if self.route is not None:
-                active_codex_client = self.codex_client or await acquire_codex_client(self.account_id, self.route)
-                request_kwargs: dict[str, Any] = dict(body_kwargs)
-                if compact_timeout_seconds is not None:
-                    request_kwargs["timeout"] = compact_timeout_seconds
-                try:
-                    request_with_metadata = getattr(active_codex_client, "request_with_route_metadata", None)
-                    if callable(request_with_metadata):
-                        result = await request_with_metadata("POST", url, route=self.route, **request_kwargs)
-                        resp = result.response
-                        if self.route_trace is not None:
-                            self.route_trace.record(route=result.route, fallback_used=result.fallback_used)
-                    else:
-                        resp = await active_codex_client.request("POST", url, route=self.route, **request_kwargs)
-                        if self.route_trace is not None:
-                            self.route_trace.record(route=self.route, fallback_used=False)
-                finally:
-                    await release_codex_client(active_codex_client)
-                status_code = _codex_response_status(resp)
-                if status_code >= 400:
-                    error_payload = await _codex_error_payload_from_response(resp)
-                    archive_json(
-                        direction="server_to_codex",
-                        kind="compact",
-                        transport="http",
-                        payload=error_payload,
-                        account_id=self.account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=upstream_headers,
-                    )
-                    error_code, error_message = _error_details_from_envelope(error_payload)
-                    failure_phase = "status"
-                    failure_detail = error_message
-                    retryable_same_contract = _is_retryable_compact_status(status_code)
-                    raise ProxyResponseError(
-                        status_code,
-                        error_payload,
-                        failure_phase=failure_phase,
-                        retryable_same_contract=retryable_same_contract,
-                        failure_detail=failure_detail,
-                        upstream_status_code=status_code,
-                    )
-                try:
-                    data = await _codex_response_json(resp)
-                except Exception as exc:
-                    error_code = "upstream_error"
-                    error_message = "Invalid JSON from upstream"
-                    failure_phase = "parse"
-                    failure_detail = str(exc) or error_message
-                    failure_exception_type = type(exc).__name__
-                    raise ProxyResponseError(
-                        502,
-                        openai_error("upstream_error", "Invalid JSON from upstream"),
-                        failure_phase=failure_phase,
-                        failure_detail=failure_detail,
-                        failure_exception_type=failure_exception_type,
-                        upstream_status_code=status_code,
-                    ) from exc
-                parsed = parse_compact_response_payload(data)
-                archive_json(
-                    direction="server_to_codex",
-                    kind="compact",
-                    transport="http",
-                    payload=data,
-                    account_id=self.account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=upstream_headers,
-                )
-                if parsed:
-                    payload_object = parsed.object
-                    return parsed
-                error_code = "upstream_error"
-                error_message = "Unexpected upstream payload"
-                failure_phase = "parse"
-                failure_detail = f"payload_type={type(data).__name__}"
-                raise ProxyResponseError(
-                    502,
-                    openai_error("upstream_error", "Unexpected upstream payload"),
-                    failure_phase=failure_phase,
-                    failure_detail=failure_detail,
-                    upstream_status_code=status_code,
-                )
             async with _service_circuit_breaker_context(
                 self.session.post(
                     url,
@@ -286,17 +157,6 @@ class _CompactCommandTransport:
                 status_code = resp.status
                 if resp.status >= 400:
                     error_payload = await _error_payload_from_response(resp)
-                    archive_json(
-                        direction="server_to_codex",
-                        kind="compact",
-                        transport="http",
-                        payload=error_payload,
-                        account_id=self.account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=upstream_headers,
-                    )
                     error_code, error_message = _error_details_from_envelope(error_payload)
                     failure_phase = "status"
                     failure_detail = error_message
@@ -343,17 +203,6 @@ class _CompactCommandTransport:
                         upstream_status_code=resp.status,
                     ) from exc
                 parsed = parse_compact_response_payload(data)
-                archive_json(
-                    direction="server_to_codex",
-                    kind="compact",
-                    transport="http",
-                    payload=data,
-                    account_id=self.account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=upstream_headers,
-                )
                 if parsed:
                     payload_object = parsed.object
                     return parsed
@@ -394,24 +243,6 @@ class _CompactCommandTransport:
             ) from exc
         except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
             message = str(exc) or "Request to upstream timed out"
-            error_code = "upstream_unavailable"
-            error_message = message
-            failure_phase = "connect"
-            failure_detail = message
-            failure_exception_type = type(exc).__name__
-            retryable_same_contract = True
-            raise ProxyResponseError(
-                502,
-                openai_error("upstream_unavailable", message),
-                failure_phase=failure_phase,
-                retryable_same_contract=retryable_same_contract,
-                failure_detail=failure_detail,
-                failure_exception_type=failure_exception_type,
-            ) from exc
-        except Exception as exc:
-            if self.route is None:
-                raise
-            message = str(exc) or "Request to upstream failed before response"
             error_code = "upstream_unavailable"
             error_message = message
             failure_phase = "connect"

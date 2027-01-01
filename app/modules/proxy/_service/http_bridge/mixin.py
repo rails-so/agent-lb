@@ -69,7 +69,6 @@ from app.modules.proxy._service.observability import (
 )
 from app.modules.proxy._service.streaming.helpers import _upstream_turn_state_from_socket
 from app.modules.proxy._service.support import (
-    _copy_websocket_route_metadata_to_session,
     _HTTPBridgeSession,
     _HTTPBridgeSessionKey,
     _WebSocketRequestState,
@@ -89,7 +88,6 @@ from app.modules.proxy.load_balancer import AccountLease
 from app.modules.proxy.selection_diagnostics import enrich_selection_error
 from app.modules.proxy.service_helpers import (
     _await_cancelled_task,
-    _call_with_supported_optional_kwargs,
     _estimated_lease_tokens_from_request_usage_budget,
     _headers_with_turn_state,
     _is_local_account_cap_code,
@@ -1303,11 +1301,9 @@ class _HTTPBridgeMixin(
                     timeout_seconds=_remaining_budget_seconds(deadline),
                 )
                 connect_headers = _headers_with_turn_state(headers, _sticky_key_from_turn_state_header(headers))
-                upstream = await _call_with_supported_optional_kwargs(
-                    self._open_upstream_websocket_with_budget,
+                upstream = await self._open_upstream_websocket_with_budget(
                     account,
                     connect_headers,
-                    optional_kwargs={"request_state": request_state},
                     timeout_seconds=_remaining_budget_seconds(deadline),
                 )
                 _record_same_account_takeover(
@@ -1343,7 +1339,6 @@ class _HTTPBridgeMixin(
                         account,
                         connect_headers,
                         timeout_seconds=_remaining_budget_seconds(deadline),
-                        request_state=request_state,
                     )
                     _record_same_account_takeover(
                         preferred_account_id=preferred_account_id,
@@ -1476,6 +1471,5 @@ class _HTTPBridgeMixin(
             downstream_turn_state=None,
             account_lease=selected_account_lease,
         )
-        _copy_websocket_route_metadata_to_session(session, request_state)
         session.upstream_reader = asyncio.create_task(self._relay_http_bridge_upstream_messages(session))
         return session

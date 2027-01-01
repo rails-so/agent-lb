@@ -366,13 +366,6 @@ class _WebSocketFinalizeMixin:
                 actual_service_tier=request_state.actual_service_tier,
                 latency_first_token_ms=request_state.latency_first_token_ms,
                 session_id=request_state.client_session_id or request_state.session_id,
-                upstream_proxy_route_mode=request_state.upstream_proxy_route_mode,
-                upstream_proxy_pool_id=request_state.upstream_proxy_pool_id,
-                upstream_proxy_endpoint_id=request_state.upstream_proxy_endpoint_id,
-                upstream_proxy_fallback_used=(
-                    request_state.upstream_proxy_fallback_used if request_state.upstream_proxy_endpoint_id else None
-                ),
-                upstream_proxy_fail_closed_reason=request_state.upstream_proxy_fail_closed_reason,
                 useragent=request_state.useragent,
                 useragent_group=request_state.useragent_group,
                 response_model=obs.response_model,

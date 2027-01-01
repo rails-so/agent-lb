@@ -152,8 +152,6 @@ async def scenario(
         "accounts_cache_warmer",
         "quota_planner_scheduler",
         "metrics",
-        "otel",
-        "leader_election",
     ):
         settings[f"{feature}_enabled"] = "false"
     env.update({f"AGENT_LB_{key.upper()}": value for key, value in settings.items()})

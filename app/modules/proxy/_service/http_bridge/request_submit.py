@@ -48,7 +48,6 @@ from app.modules.proxy._service.response_create import (
 from app.modules.proxy._service.streaming.helpers import _classify_upstream_close
 from app.modules.proxy._service.support import (
     _clear_websocket_request_error_overrides,
-    _copy_websocket_route_metadata_from_session,
     _HTTPBridgeSession,
     _request_log_useragent_fields,
     _websocket_request_can_replay_before_visible_output,
@@ -418,7 +417,6 @@ class _HTTPBridgeRequestSubmitMixin:
                 api_key=request_state.api_key,
                 surface="http_bridge",
             )
-            _copy_websocket_route_metadata_from_session(request_state, session)
             await self._acquire_request_state_response_create_admission(
                 request_state,
                 response_create_gate=session.response_create_gate,

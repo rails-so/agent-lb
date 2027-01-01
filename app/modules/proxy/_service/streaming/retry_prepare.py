@@ -6,7 +6,6 @@ from typing import AsyncIterator
 import aiohttp
 
 from app.core.errors import response_failed_event
-from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.core.utils.sse import format_sse_event
 from app.modules.proxy._service.streaming.retry_attempt import stream_account_attempts
 from app.modules.proxy._service.streaming.retry_state import RetryState, retry_facade
@@ -42,31 +41,6 @@ async def prepare_stream_attempt(state: RetryState) -> AsyncIterator[str]:
         state.account = await state.proxy._ensure_fresh_with_budget(
             state.account, timeout_seconds=state.remaining_budget
         )
-    except UpstreamProxyRouteError as exc:
-        state.message = f"Upstream proxy route unavailable: {exc.reason}"
-        await state.proxy._write_stream_preflight_error(
-            account_id=state.account.id,
-            api_key=state.api_key,
-            request_id=state.request_id,
-            model=state.payload.model,
-            start=state.start,
-            error_code="upstream_proxy_unavailable",
-            error_message=state.message,
-            reasoning_effort=state.payload.reasoning.effort if state.payload.reasoning else None,
-            service_tier=state.payload.service_tier,
-            transport=state.request_transport,
-            upstream_proxy_fail_closed_reason=exc.reason,
-            useragent=state.useragent,
-            useragent_group=state.useragent_group,
-        )
-        state.event = response_failed_event(
-            "upstream_proxy_unavailable",
-            state.message,
-            response_id=state.request_id,
-        )
-        yield format_sse_event(state.event)
-        state.stop = True
-        return
     except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
         retry_facade().logger.warning(
             "Stream refresh/connect failed request_id=%s attempt=%s account_id=%s",

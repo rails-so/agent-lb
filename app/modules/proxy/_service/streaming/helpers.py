@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import json
 import sys
-from collections.abc import Callable
 from copy import deepcopy
-from typing import Any, AsyncIterator, Literal, Mapping, cast
+from typing import Any, Literal, cast
 
-from app.core.auth.refresh import RefreshError
 from app.core.clients.proxy import ProxyResponseError
 from app.core.clients.proxy_websocket import UpstreamResponsesWebSocket
 from app.core.errors import PREVIOUS_RESPONSE_STREAM_INCOMPLETE_MESSAGE, response_failed_event
@@ -53,19 +51,6 @@ def _should_retry_transient_stream_error(code: str | None, message: str | None) 
     if any(marker in normalized_message for marker in _facade()._UPSTREAM_UNAVAILABLE_NON_TRANSIENT_MESSAGE_MARKERS):
         return False
     return any(marker in normalized_message for marker in _facade()._UPSTREAM_UNAVAILABLE_TRANSIENT_MESSAGE_MARKERS)
-
-
-def _refresh_upstream_proxy_fail_closed_reason(exc: RefreshError) -> str | None:
-    if exc.code != "upstream_proxy_unavailable":
-        return None
-    reason = exc.upstream_proxy_fail_closed_reason
-    if reason:
-        return reason
-    marker = "Upstream proxy route unavailable:"
-    if exc.message.startswith(marker):
-        parsed = exc.message.removeprefix(marker).strip()
-        return parsed or "unavailable"
-    return "unavailable"
 
 
 def _classify_upstream_close(
@@ -232,16 +217,6 @@ def _slim_response_create_payload_for_upstream(
         "historical_tool_outputs_slimmed": tool_outputs_slimmed,
         "historical_images_slimmed": images_slimmed,
     }
-
-
-def _call_stream_with_supported_optional_kwargs(
-    func: Callable[..., AsyncIterator[str]],
-    /,
-    *args: Any,
-    optional_kwargs: Mapping[str, Any],
-    **required_kwargs: Any,
-) -> AsyncIterator[str]:
-    return func(*args, **_facade()._supported_optional_kwargs(func, optional_kwargs, required_kwargs))
 
 
 def _stream_request_budget_seconds(settings: object, *, request_transport: str) -> float:

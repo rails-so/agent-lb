@@ -18,7 +18,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
 from app.modules.proxy._service.http_bridge.socket_errors import socket_retired_error
 from app.modules.proxy._service.streaming.helpers import _upstream_turn_state_from_socket
 from app.modules.proxy._service.support import (
-    _copy_websocket_route_metadata_to_session,
     _HTTPBridgeSession,
     _WebSocketRequestState,
     _WebSocketUpstreamControl,
@@ -190,9 +189,7 @@ class _HTTPBridgeReconnectMixin:
                         account,
                         connect_headers,
                         timeout_seconds=_remaining_budget_seconds(deadline),
-                        request_state=request_state,
                     )
-                    _copy_websocket_route_metadata_to_session(session, request_state)
                     _record_same_account_takeover(
                         preferred_account_id=session.account.id,
                         selected_account_id=account.id,
@@ -216,9 +213,7 @@ class _HTTPBridgeReconnectMixin:
                             account,
                             connect_headers,
                             timeout_seconds=_remaining_budget_seconds(deadline),
-                            request_state=request_state,
                         )
-                        _copy_websocket_route_metadata_to_session(session, request_state)
                         _record_same_account_takeover(
                             preferred_account_id=session.account.id,
                             selected_account_id=account.id,

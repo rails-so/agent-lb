@@ -5,7 +5,6 @@ import contextlib
 import logging
 from dataclasses import dataclass, field
 
-from app.core.scheduling.leader_election import get_leader_election
 from app.core.utils.time import utcnow
 from app.db.models import AccountStatus
 from app.db.session import get_background_session
@@ -18,8 +17,6 @@ logger = logging.getLogger(__name__)
 
 
 async def resume_due_accounts_once() -> None:
-    if not await get_leader_election().try_acquire():
-        return
     async with get_background_session() as session:
         schedules = AccountScheduleRepository(session)
         for schedule in await schedules.list_due(utcnow()):

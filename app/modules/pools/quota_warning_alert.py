@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any
 
 from app.core.config.settings import get_settings
 from app.core.providers import normalize_provider_name
@@ -54,15 +53,6 @@ __all__ = [
 ]
 
 logger = logging.getLogger(__name__)
-
-
-class _LeaderElectionLike(Protocol):
-    async def try_acquire(self) -> bool: ...
-
-
-def _get_leader_election() -> _LeaderElectionLike:
-    module = importlib.import_module("app.core.scheduling.leader_election")
-    return cast(_LeaderElectionLike, module.get_leader_election())
 
 
 def load_quota_warning_state(path: Path) -> dict[str, Any]:
@@ -127,8 +117,6 @@ class QuotaWarningAlertScheduler:
 
     async def check_once(self) -> list[QuotaWarningEvent]:
         if not self.enabled:
-            return []
-        if not await _get_leader_election().try_acquire():
             return []
         now_utc = utc_dt(self.now())
         settings = get_settings()

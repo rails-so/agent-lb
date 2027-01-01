@@ -14,7 +14,7 @@ agent-lb solo serve --port 2456                  # 127.0.0.1 only
 - `--port` (or `AGENT_LB_SOLO_PORT`) picks the port; the default is 2456. There is no host flag: it binds `127.0.0.1`.
 - Clients point at `http://127.0.0.1:2456` exactly as they would at the shared service.
 
-What the mode sets before the app loads (`app/solo_env.py`): the data dir, a SQLite database, the encryption key, state, throttle and archive paths inside it; every federation token and peer URL blank; federation push files pointed at a path that does not exist; metrics and tracing off; the bridge ring and advertise URL dropped. After the app is built (`app/solo_routes.py`) only the proxy routes, `/v1/models` and `/health/live` and `/health/ready` remain. Dashboard, settings, accounts, OAuth, federation, Muse, docs and OpenAPI routes answer 404.
+What the mode sets before the app loads (`app/solo_env.py`): the data dir, a SQLite database, the encryption key, state and throttle paths inside it; every federation token and peer URL blank; federation push files pointed at a path that does not exist; metrics off; the bridge ring and advertise URL dropped. After the app is built (`app/solo_routes.py`) only the proxy routes, `/v1/models` and `/health/live` and `/health/ready` remain. Dashboard, settings, accounts, OAuth, federation, Muse, docs and OpenAPI routes answer 404.
 
 ## Claude sign-in
 

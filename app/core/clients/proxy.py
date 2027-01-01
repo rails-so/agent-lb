@@ -9,7 +9,6 @@ import os
 import random
 import time
 from typing import (
-    Any,
     AsyncContextManager,
     AsyncIterator,
     Awaitable,
@@ -24,16 +23,9 @@ import aiohttp
 from aiohttp import hdrs
 from aiohttp.client_ws import DEFAULT_WS_CLIENT_TIMEOUT, WebSocketDataQueue
 from aiohttp.http_websocket import WS_KEY, WebSocketReader, WebSocketWriter
-from curl_cffi.const import CurlWsFlag
 from multidict import CIMultiDict
 
 from app.core.clients import upstream_body
-from app.core.clients.codex import (
-    CodexClient,
-    CodexTransportError,
-    require_route_or_direct_egress_opt_in,
-)
-from app.core.clients.codex_pool import acquire_codex_client, release_codex_client
 from app.core.clients.http import lease_http_session
 from app.core.clients.proxy_codex_control import (
     CodexControlResponse,
@@ -50,10 +42,7 @@ from app.core.clients.proxy_errors import (
     SSEResponseProtocol,
     StreamEventTooLargeError,
     StreamIdleTimeoutError,
-    UpstreamProxyRouteTrace,
     _bind_half_open_probe,
-    _codex_route_transport_error_message,
-    _CodexSSEResponse,
     _error_details_from_envelope,
     _error_details_from_failed_event,
     _error_event_from_response,
@@ -103,7 +92,6 @@ from app.core.clients.proxy_transport_helpers import (
     push_transcribe_timeout_overrides,
 )
 from app.core.config.settings import Settings, get_settings
-from app.core.conversation_archive import archive_json, archive_text
 from app.core.errors import (
     OpenAIErrorEnvelope,
     openai_error,
@@ -120,7 +108,6 @@ from app.core.resilience.circuit_breaker import (
     get_circuit_breaker_for_account,
 )
 from app.core.types import JsonObject, JsonValue
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 from app.core.utils.request_id import get_request_id
 from app.core.utils.sse import (
     ChunkIdleTimeoutError,
@@ -692,56 +679,7 @@ async def _stream_websocket_events(
             break
 
 
-async def _stream_codex_websocket_events(
-    websocket: Any,
-    *,
-    idle_timeout_seconds: float,
-    total_timeout_seconds: float | None,
-    max_event_bytes: int,
-) -> AsyncIterator[str]:
-    deadline = None if total_timeout_seconds is None else time.monotonic() + total_timeout_seconds
-
-    while True:
-        timeout_seconds = idle_timeout_seconds
-        if deadline is not None:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise asyncio.TimeoutError
-            timeout_seconds = min(timeout_seconds, remaining)
-
-        try:
-            data, flags = await asyncio.wait_for(websocket.recv(), timeout=timeout_seconds)
-        except asyncio.TimeoutError as exc:
-            if deadline is not None and deadline - time.monotonic() <= 0:
-                raise
-            raise StreamIdleTimeoutError() from exc
-
-        if flags & int(CurlWsFlag.CLOSE):
-            break
-        if flags & int(CurlWsFlag.TEXT):
-            text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else str(data)
-        elif isinstance(data, bytes):
-            text = data.decode("utf-8", errors="replace")
-        else:
-            text = str(data)
-        text_bytes = text.encode("utf-8")
-        if len(text_bytes) > max_event_bytes:
-            raise StreamEventTooLargeError(len(text_bytes), max_event_bytes)
-
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(payload, dict):
-            continue
-        normalized = _normalize_stream_event_payload(payload)
-        event_type = normalized.get("type")
-        yield format_sse_event(normalized)
-        if isinstance(event_type, str) and event_type in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES:
-            break
-
-
-async def _close_unmanaged_websocket(websocket: Any | None) -> None:
+async def _close_unmanaged_websocket(websocket: object | None) -> None:
     if websocket is None:
         return
     close = getattr(websocket, "close", None)
@@ -764,10 +702,6 @@ async def _stream_responses_via_websocket(
     max_event_bytes: int,
     raise_for_status: bool,
     account_id: str | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    codex_client: CodexClient | None = None,
-    route_trace: UpstreamProxyRouteTrace | None = None,
-    allow_direct_egress: bool = True,
 ) -> AsyncIterator[str]:
     websocket_url = _to_websocket_upstream_url(url)
     request_started_at = time.monotonic()
@@ -800,78 +734,41 @@ async def _stream_responses_via_websocket(
         _remaining_total_timeout(effective_total_timeout, request_started_at, time.monotonic())
         or effective_connect_timeout,
     )
-    ws_context: Any | None = None
-    active_codex_client: CodexClient | None = None
-    if route is not None:
-        active_codex_client = codex_client or await acquire_codex_client(account_id, route, pooled=False)
+    refused = 0
+    first_refused_at: float | None = None
+    while True:
         try:
-            opener = getattr(active_codex_client, "open_ws_with_route_metadata", None)
-            if callable(opener):
-                result = await opener(
-                    websocket_url,
-                    route=route,
-                    headers=headers,
-                    timeout=connect_timeout_seconds,
-                    max_message_size=max_event_bytes,
-                )
-                websocket = result.websocket
-                ws_context = result.context
-                if route_trace is not None:
-                    route_trace.record(route=result.route, fallback_used=result.fallback_used)
-            else:
-                ws_context = await active_codex_client.ws_connect(
-                    websocket_url,
-                    route=route,
-                    headers=headers,
-                    timeout=connect_timeout_seconds,
-                    max_message_size=max_event_bytes,
-                )
-                websocket = await ws_context.__aenter__() if hasattr(ws_context, "__aenter__") else ws_context
-                if route_trace is not None:
-                    route_trace.record(route=route, fallback_used=False)
-                if not hasattr(ws_context, "__aenter__"):
-                    ws_context = None
-        except BaseException as exc:
-            await release_codex_client(active_codex_client)
-            if isinstance(exc, Exception):
-                await _record_lifecycle_failure(exc)
-            raise
-    else:
-        refused = 0
-        first_refused_at: float | None = None
-        while True:
-            try:
-                websocket_cm, websocket = await _open_upstream_websocket(
-                    session=client_session,
-                    url=websocket_url,
-                    headers=headers,
-                    connect_timeout_seconds=connect_timeout_seconds,
-                    max_msg_size=max_event_bytes,
-                    account_id=account_id,
-                    hold_half_open_probe=True,
-                )
-                break
-            except aiohttp.WSServerHandshakeError as exc:
-                if not _is_bare_edge_rejection(exc):
-                    raise
-                now = time.monotonic()
-                refused += 1
-                if first_refused_at is None:
-                    first_refused_at = now
-                delay = edge_rejection_retry_delay(
-                    refused,
-                    now - first_refused_at,
-                    budget=effective_total_timeout - (now - request_started_at),
-                )
-                if delay is None:
-                    raise
-                logger.warning(
-                    "upstream_websocket_edge_rejected attempt=%d retry_in=%.2fs cf_ray=%s",
-                    refused,
-                    delay,
-                    "present" if exc.headers and exc.headers.get("cf-ray") else "absent",
-                )
-                await asyncio.sleep(delay)
+            websocket_cm, websocket = await _open_upstream_websocket(
+                session=client_session,
+                url=websocket_url,
+                headers=headers,
+                connect_timeout_seconds=connect_timeout_seconds,
+                max_msg_size=max_event_bytes,
+                account_id=account_id,
+                hold_half_open_probe=True,
+            )
+            break
+        except aiohttp.WSServerHandshakeError as exc:
+            if not _is_bare_edge_rejection(exc):
+                raise
+            now = time.monotonic()
+            refused += 1
+            if first_refused_at is None:
+                first_refused_at = now
+            delay = edge_rejection_retry_delay(
+                refused,
+                now - first_refused_at,
+                budget=effective_total_timeout - (now - request_started_at),
+            )
+            if delay is None:
+                raise
+            logger.warning(
+                "upstream_websocket_edge_rejected attempt=%d retry_in=%.2fs cf_ray=%s",
+                refused,
+                delay,
+                "present" if exc.headers and exc.headers.get("cf-ray") else "absent",
+            )
+            await asyncio.sleep(delay)
 
     try:
         send_json = getattr(websocket, "send_json", None)
@@ -880,34 +777,11 @@ async def _stream_responses_via_websocket(
             request_started_at,
             time.monotonic(),
         )
-        archive_json(
-            direction="codex_to_server",
-            kind="responses",
-            transport="websocket",
-            payload=request_payload,
-            account_id=account_id,
-            method="GET",
-            url=websocket_url,
-            headers=headers,
-            extra={"frame_type": "text"},
-        )
         if callable(send_json):
             await asyncio.wait_for(
                 cast(Callable[[JsonObject], Awaitable[None]], send_json)(request_payload),
                 timeout=remaining_total_timeout,
             )
-        elif route is not None:
-            payload_text = json.dumps(request_payload, ensure_ascii=True, separators=(",", ":"))
-            send_str = getattr(websocket, "send_str", None)
-            if callable(send_str):
-                send_result = send_str(payload_text)
-                if asyncio.iscoroutine(send_result):
-                    await asyncio.wait_for(send_result, timeout=remaining_total_timeout)
-            else:
-                send_bytes = getattr(websocket, "send_bytes")
-                send_result = send_bytes(payload_text.encode())
-                if asyncio.iscoroutine(send_result):
-                    await asyncio.wait_for(send_result, timeout=remaining_total_timeout)
         else:
             await asyncio.wait_for(
                 websocket.send_str(json.dumps(request_payload, ensure_ascii=True, separators=(",", ":"))),
@@ -918,33 +792,13 @@ async def _stream_responses_via_websocket(
             request_started_at,
             time.monotonic(),
         )
-        event_iter = (
-            _stream_codex_websocket_events(
-                websocket,
-                idle_timeout_seconds=effective_idle_timeout,
-                total_timeout_seconds=remaining_total_timeout,
-                max_event_bytes=max_event_bytes,
-            )
-            if route is not None
-            else _stream_websocket_events(
-                websocket,
-                idle_timeout_seconds=effective_idle_timeout,
-                total_timeout_seconds=remaining_total_timeout,
-                max_event_bytes=max_event_bytes,
-            )
+        event_iter = _stream_websocket_events(
+            websocket,
+            idle_timeout_seconds=effective_idle_timeout,
+            total_timeout_seconds=remaining_total_timeout,
+            max_event_bytes=max_event_bytes,
         )
         async for event in event_iter:
-            archive_text(
-                direction="server_to_codex",
-                kind="responses",
-                transport="websocket",
-                text=event,
-                account_id=account_id,
-                method="GET",
-                url=websocket_url,
-                headers=headers,
-                extra={"event_format": "sse"},
-            )
             parsed_event = parse_sse_event(event)
             if parsed_event and parsed_event.type in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES:
                 seen_terminal = True
@@ -957,14 +811,11 @@ async def _stream_responses_via_websocket(
         raise
     finally:
         try:
-            if ws_context is not None:
-                await ws_context.__aexit__(None, None, None)
-            elif websocket_cm is not None:
+            if websocket_cm is not None:
                 await websocket_cm.__aexit__(None, None, None)
             else:
                 await _close_unmanaged_websocket(websocket)
         finally:
-            await release_codex_client(active_codex_client)
             await _release_bound_half_open_probe(websocket)
 
 
@@ -977,12 +828,7 @@ async def stream_responses(
     raise_for_status: bool = False,
     session: aiohttp.ClientSession | None = None,
     upstream_stream_transport_override: str | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    codex_client: CodexClient | None = None,
-    route_trace: UpstreamProxyRouteTrace | None = None,
-    allow_direct_egress: bool = True,
 ) -> AsyncIterator[str]:
-    effective_allow_direct_egress = allow_direct_egress or (route is None and session is not None)
     async with lease_http_session(session) as client_session:
         async for event_block in _stream_responses_with_session(
             payload=payload,
@@ -993,10 +839,6 @@ async def stream_responses(
             raise_for_status=raise_for_status,
             session=client_session,
             upstream_stream_transport_override=upstream_stream_transport_override,
-            route=route,
-            codex_client=codex_client,
-            route_trace=route_trace,
-            allow_direct_egress=effective_allow_direct_egress,
         ):
             yield event_block
 
@@ -1010,21 +852,10 @@ async def _stream_responses_with_session(
     base_url: str | None = None,
     raise_for_status: bool = False,
     upstream_stream_transport_override: str | None = None,
-    route: ResolvedUpstreamRoute | None = None,
-    codex_client: CodexClient | None = None,
-    route_trace: UpstreamProxyRouteTrace | None = None,
-    allow_direct_egress: bool = True,
 ) -> AsyncIterator[str]:
     settings = get_settings()
     upstream_base = (base_url or settings.upstream_base_url).rstrip("/")
     url = f"{upstream_base}/codex/responses"
-    require_route_or_direct_egress_opt_in(
-        route=route,
-        allow_direct_egress=allow_direct_egress,
-        operation="responses stream",
-    )
-    if route is None and route_trace is not None:
-        route_trace.record_direct()
     pre_request_started_at = time.monotonic()
 
     request_total_timeout = _effective_stream_timeout(
@@ -1101,91 +932,6 @@ async def _stream_responses_with_session(
         nonlocal status_code, last_stream_activity_at, error_code, error_message, seen_terminal
 
         body_kwargs = _json_body_kwargs(payload_dict, gzipped_payload, current_headers)
-        if route is not None:
-            active_codex_client = codex_client or await acquire_codex_client(account_id, route)
-            try:
-                request_kwargs: dict[str, Any] = {
-                    **body_kwargs,
-                    "timeout": remaining_request_timeout or request_total_timeout,
-                    "stream": True,
-                }
-                request_with_metadata = getattr(active_codex_client, "request_with_route_metadata", None)
-                if callable(request_with_metadata):
-                    result = await request_with_metadata("POST", url, route=route, **request_kwargs)
-                    raw_resp = result.response
-                    if route_trace is not None:
-                        route_trace.record(route=result.route, fallback_used=result.fallback_used)
-                else:
-                    raw_resp = await active_codex_client.request("POST", url, route=route, **request_kwargs)
-                    if route_trace is not None:
-                        route_trace.record(route=route, fallback_used=False)
-                resp = _CodexSSEResponse(raw_resp)
-                status_code = resp.status
-                last_stream_activity_at = time.monotonic()
-                if resp.status >= 400:
-                    if raise_for_status:
-                        error_payload = await _error_payload_from_response(resp)
-                        error_code, error_message = _error_details_from_envelope(error_payload)
-                        archive_json(
-                            direction="server_to_codex",
-                            kind="responses",
-                            transport="http",
-                            payload=error_payload,
-                            account_id=account_id,
-                            method="POST",
-                            url=url,
-                            status_code=status_code,
-                            headers=current_headers,
-                        )
-                        raise ProxyResponseError(resp.status, error_payload)
-                    event = await _error_event_from_response(resp)
-                    error_code, error_message = _error_details_from_failed_event(event)
-                    event_block = format_sse_event(event)
-                    archive_text(
-                        direction="server_to_codex",
-                        kind="responses",
-                        transport="http",
-                        text=event_block,
-                        account_id=account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=current_headers,
-                        extra={"event_format": "sse"},
-                    )
-                    yield event_block
-                    return
-
-                async for event_block in _iter_sse_events(
-                    cast(SSEResponse, resp),
-                    effective_idle_timeout,
-                    settings.max_sse_event_bytes,
-                ):
-                    last_stream_activity_at = time.monotonic()
-                    event_block = _normalize_sse_event_block(event_block)
-                    if any(terminal in event_block for terminal in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES):
-                        event = parse_sse_event(event_block)
-                        if event and event.type in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES:
-                            seen_terminal = True
-                    archive_text(
-                        direction="server_to_codex",
-                        kind="responses",
-                        transport="http",
-                        text=event_block,
-                        account_id=account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=current_headers,
-                        extra={"event_format": "sse"},
-                    )
-                    yield event_block
-                    if seen_terminal:
-                        break
-                return
-            finally:
-                await release_codex_client(active_codex_client, seen_terminal)
-
         async with _service_circuit_breaker_context(
             client_session.post(
                 url,
@@ -1201,33 +947,10 @@ async def _stream_responses_with_session(
                 if raise_for_status:
                     error_payload = await _error_payload_from_response(resp)
                     error_code, error_message = _error_details_from_envelope(error_payload)
-                    archive_json(
-                        direction="server_to_codex",
-                        kind="responses",
-                        transport="http",
-                        payload=error_payload,
-                        account_id=account_id,
-                        method="POST",
-                        url=url,
-                        status_code=status_code,
-                        headers=current_headers,
-                    )
                     raise ProxyResponseError(resp.status, error_payload)
                 event = await _error_event_from_response(resp)
                 error_code, error_message = _error_details_from_failed_event(event)
                 event_block = format_sse_event(event)
-                archive_text(
-                    direction="server_to_codex",
-                    kind="responses",
-                    transport="http",
-                    text=event_block,
-                    account_id=account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=current_headers,
-                    extra={"event_format": "sse"},
-                )
                 yield event_block
                 return
 
@@ -1242,18 +965,6 @@ async def _stream_responses_with_session(
                     event = parse_sse_event(event_block)
                     if event and event.type in _RESPONSE_STREAM_TERMINAL_EVENT_TYPES:
                         seen_terminal = True
-                archive_text(
-                    direction="server_to_codex",
-                    kind="responses",
-                    transport="http",
-                    text=event_block,
-                    account_id=account_id,
-                    method="POST",
-                    url=url,
-                    status_code=status_code,
-                    headers=current_headers,
-                    extra={"event_format": "sse"},
-                )
                 yield event_block
                 if seen_terminal:
                     break
@@ -1265,17 +976,6 @@ async def _stream_responses_with_session(
         method=method,
         payload_summary=_summarize_json_payload(payload_dict),
     )
-    if transport == "http":
-        archive_json(
-            direction="codex_to_server",
-            kind="responses",
-            transport="http",
-            payload=payload_dict,
-            account_id=account_id,
-            method=method,
-            url=url,
-            headers=upstream_headers,
-        )
 
     async def _stream_via_http_after_websocket_rejection(
         *,
@@ -1322,16 +1022,6 @@ async def _stream_responses_with_session(
             method=method,
             payload_summary=_summarize_json_payload(payload_dict),
         )
-        archive_json(
-            direction="codex_to_server",
-            kind="responses",
-            transport="http",
-            payload=payload_dict,
-            account_id=account_id,
-            method=method,
-            url=url,
-            headers=upstream_headers,
-        )
         async for event_block in _stream_via_http(upstream_headers, timeout):
             yield event_block
 
@@ -1349,9 +1039,6 @@ async def _stream_responses_with_session(
                     max_event_bytes=settings.max_sse_event_bytes,
                     raise_for_status=raise_for_status,
                     account_id=account_id,
-                    route=route,
-                    codex_client=codex_client,
-                    route_trace=route_trace,
                 ):
                     if status_code is None:
                         status_code = 101
@@ -1381,14 +1068,6 @@ async def _stream_responses_with_session(
 
                 async for event_block in _stream_via_http_after_websocket_rejection(
                     rejection_status=exc.status,
-                    rejection_message=str(exc),
-                ):
-                    yield event_block
-            except CodexTransportError as exc:
-                if not _should_fallback_to_http_after_websocket_status(transport_mode, exc.status_code):
-                    raise
-                async for event_block in _stream_via_http_after_websocket_rejection(
-                    rejection_status=exc.status_code,
                     rejection_message=str(exc),
                 ):
                     yield event_block
@@ -1431,30 +1110,11 @@ async def _stream_responses_with_session(
             ),
         )
         return
-    except CodexTransportError as exc:
-        error_code = "upstream_unavailable"
-        error_message = _codex_route_transport_error_message(
-            route=route,
-            route_trace=route_trace,
-            operation="stream",
-            exc=exc,
-        )
-        response_error_message = cast(str, error_message)
-        yield format_sse_event(
-            response_failed_event("upstream_unavailable", response_error_message, response_id=get_request_id()),
-        )
-        return
     except aiohttp.ClientError as exc:
         error_code = "upstream_unavailable"
-        error_message = _codex_route_transport_error_message(
-            route=route,
-            route_trace=route_trace,
-            operation="stream",
-            exc=exc,
-        )
-        response_error_message = cast(str, error_message)
+        error_message = str(exc) or "Request to upstream failed"
         yield format_sse_event(
-            response_failed_event("upstream_unavailable", response_error_message, response_id=get_request_id()),
+            response_failed_event("upstream_unavailable", error_message, response_id=get_request_id()),
         )
         return
     except asyncio.CancelledError:
@@ -1462,19 +1122,9 @@ async def _stream_responses_with_session(
     except asyncio.TimeoutError as exc:
         if isinstance(exc, aiohttp.ClientError):
             error_code = "upstream_unavailable"
-            error_message = (
-                _codex_route_transport_error_message(
-                    route=route,
-                    route_trace=route_trace,
-                    operation="stream",
-                    exc=exc,
-                )
-                if route is not None
-                else str(exc) or "Request to upstream timed out"
-            )
-            response_error_message = cast(str, error_message)
+            error_message = str(exc) or "Request to upstream timed out"
             yield format_sse_event(
-                response_failed_event("upstream_unavailable", response_error_message, response_id=get_request_id()),
+                response_failed_event("upstream_unavailable", error_message, response_id=get_request_id()),
             )
             return
         now = time.monotonic()
@@ -1497,21 +1147,11 @@ async def _stream_responses_with_session(
         total_elapsed_seconds = max(0.0, now - pre_request_started_at)
         if request_total_timeout is None or total_elapsed_seconds < request_total_timeout:
             error_code = "upstream_unavailable"
-            error_message = (
-                _codex_route_transport_error_message(
-                    route=route,
-                    route_trace=route_trace,
-                    operation="stream",
-                    exc=exc,
-                )
-                if route is not None
-                else str(exc) or "Request to upstream timed out"
-            )
-            response_error_message = cast(str, error_message)
+            error_message = str(exc) or "Request to upstream timed out"
             yield format_sse_event(
                 response_failed_event(
                     "upstream_unavailable",
-                    response_error_message,
+                    error_message,
                     response_id=get_request_id(),
                 ),
             )
@@ -1528,16 +1168,8 @@ async def _stream_responses_with_session(
         return
     except Exception as exc:
         error_code = "upstream_error"
-        error_message = _codex_route_transport_error_message(
-            route=route,
-            route_trace=route_trace,
-            operation="stream",
-            exc=exc,
-        )
-        response_error_message = cast(str, error_message)
-        yield format_sse_event(
-            response_failed_event("upstream_error", response_error_message, response_id=get_request_id())
-        )
+        error_message = str(exc) or "Request to upstream failed"
+        yield format_sse_event(response_failed_event("upstream_error", error_message, response_id=get_request_id()))
         return
     else:
         if not seen_terminal:
@@ -1577,14 +1209,11 @@ __all__ = [
     "SafeImageFetchTarget",
     "StreamEventTooLargeError",
     "StreamIdleTimeoutError",
-    "UpstreamProxyRouteTrace",
-    "_CodexSSEResponse",
     "_as_image_fetch_session",
     "_bind_half_open_probe",
     "_build_upstream_headers",
     "_build_upstream_websocket_headers",
     "_close_unmanaged_websocket",
-    "_codex_route_transport_error_message",
     "_configured_stream_transport",
     "_effective_stream_timeout",
     "_error_details_from_envelope",
@@ -1618,7 +1247,6 @@ __all__ = [
     "_service_circuit_breaker_context",
     "_should_fallback_to_http_after_websocket_handshake_error",
     "_should_fallback_to_http_after_websocket_status",
-    "_stream_codex_websocket_events",
     "_stream_responses_via_websocket",
     "_stream_responses_with_session",
     "_stream_websocket_events",

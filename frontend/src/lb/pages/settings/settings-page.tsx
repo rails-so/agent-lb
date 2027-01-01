@@ -1,18 +1,15 @@
-import { Suspense, lazy, useState, type ReactNode } from "react";
+import { Suspense, lazy, type ReactNode } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 
 import { AlertMessage } from "@/components/alert-message";
 import { LoadingOverlay } from "@/components/layout/loading-overlay";
 import { useAuthStore } from "@/features/auth/hooks/use-auth";
-import { RequestArchivePanel } from "@/features/conversation-archive/components/request-archive-panel";
-import { useConversationArchiveFiles } from "@/features/conversation-archive/hooks/use-conversation-archive";
 import { FirewallSection } from "@/features/firewall/components/firewall-section";
 import { AppearanceSettings } from "@/features/settings/components/appearance-settings";
 import { ImportSettings } from "@/features/settings/components/import-settings";
 import { PasswordSettings } from "@/features/settings/components/password-settings";
 import { SessionSettings } from "@/features/settings/components/session-settings";
-import { UpstreamProxySettings } from "@/features/settings/components/upstream-proxy-settings";
-import { useSettings, useUpstreamProxyAdmin } from "@/features/settings/hooks/use-settings";
+import { useSettings } from "@/features/settings/hooks/use-settings";
 import type { SettingsUpdateRequest } from "@/features/settings/schemas";
 import { Panel, PageHead } from "@/lb/kit/primitives";
 import { getErrorMessageOrNull } from "@/utils/errors";
@@ -25,7 +22,7 @@ const TotpSettings = lazy(() =>
   })),
 );
 
-const sections = ["general", "security", "network", "data"] as const;
+const sections = ["general", "security", "data"] as const;
 type SettingsSection = (typeof sections)[number];
 
 function SettingsPanel({
@@ -50,49 +47,9 @@ function SettingsPanel({
   );
 }
 
-function ArchiveSettings() {
-  const files = useConversationArchiveFiles();
-  const [requestIdInput, setRequestIdInput] = useState("");
-  const [requestId, setRequestId] = useState<string | null>(null);
-
-  return (
-    <div className="settings-archive">
-      <p>
-        {files.isPending
-          ? "Checking archived request files…"
-          : files.isError
-            ? "Archived request files could not be loaded."
-            : `${files.data.length} archived request ${files.data.length === 1 ? "file" : "files"} available.`}
-      </p>
-      <form
-        onSubmit={(event) => {
-          event.preventDefault();
-          setRequestId(requestIdInput.trim() || null);
-        }}
-      >
-        <label htmlFor="archive-request-id">Request ID</label>
-        <div className="settings-archive-search">
-          <input
-            id="archive-request-id"
-            value={requestIdInput}
-            onChange={(event) => setRequestIdInput(event.target.value)}
-            placeholder="Enter a request ID"
-          />
-          <button className="btn" type="submit" disabled={!requestIdInput.trim()}>
-            Find request
-          </button>
-        </div>
-      </form>
-      {requestId && <RequestArchivePanel requestId={requestId} />}
-    </div>
-  );
-}
-
 export function SettingsPage() {
   const { section } = useParams<{ section: string }>();
   const { settingsQuery, updateSettingsMutation } = useSettings();
-  const { upstreamProxyQuery, createEndpointMutation, createPoolMutation, addPoolMemberMutation } =
-    useUpstreamProxyAdmin();
   const authMode = useAuthStore((state) => state.authMode);
   const passwordManagementEnabled = useAuthStore((state) => state.passwordManagementEnabled);
   const passwordSessionActive = useAuthStore((state) => state.passwordSessionActive);
@@ -103,25 +60,17 @@ export function SettingsPage() {
 
   const settings = settingsQuery.data;
   const ready = !settingsQuery.isPending;
-  const busy =
-    updateSettingsMutation.isPending ||
-    createEndpointMutation.isPending ||
-    createPoolMutation.isPending ||
-    addPoolMemberMutation.isPending;
+  const busy = updateSettingsMutation.isPending;
   const error =
     getErrorMessageOrNull(settingsQuery.error) ||
-    (section === "network" ? getErrorMessageOrNull(upstreamProxyQuery.error) : null) ||
-    getErrorMessageOrNull(updateSettingsMutation.error) ||
-    getErrorMessageOrNull(createEndpointMutation.error) ||
-    getErrorMessageOrNull(createPoolMutation.error) ||
-    getErrorMessageOrNull(addPoolMemberMutation.error);
+    getErrorMessageOrNull(updateSettingsMutation.error);
   const handleSave = async (payload: SettingsUpdateRequest): Promise<void> => {
     await updateSettingsMutation.mutateAsync(payload);
   };
 
   return (
     <div className="settings-page">
-      <PageHead title="Settings">Manage the dashboard, access, network and data.</PageHead>
+      <PageHead title="Settings">Manage the dashboard, access and data.</PageHead>
       <div className="settings-layout">
         <nav className="settings-nav" aria-label="Settings sections">
           {sections.map((item) => (
@@ -200,27 +149,6 @@ export function SettingsPage() {
               </SettingsPanel>
             </>
           )}
-          {section === "network" && (
-            <SettingsPanel
-              title="Upstream proxy"
-              description="Configure proxy endpoints and pools for outbound traffic."
-            >
-              {upstreamProxyQuery.data ? (
-                <UpstreamProxySettings
-                  admin={upstreamProxyQuery.data}
-                  busy={busy}
-                  onSaveSettings={handleSave}
-                  onCreateEndpoint={(payload) => createEndpointMutation.mutateAsync(payload)}
-                  onCreatePool={(payload) => createPoolMutation.mutateAsync(payload)}
-                  onAddPoolMember={(poolId, payload) =>
-                    addPoolMemberMutation.mutateAsync({ poolId, payload })
-                  }
-                />
-              ) : !upstreamProxyQuery.isError ? (
-                <p>Loading upstream proxy settings…</p>
-              ) : null}
-            </SettingsPanel>
-          )}
           {ready && section === "data" && (
             <>
               <SettingsPanel
@@ -244,12 +172,6 @@ export function SettingsPage() {
                   </Link>{" "}
                   to export it.
                 </p>
-              </SettingsPanel>
-              <SettingsPanel
-                title="Request archive"
-                description="Find archived records for a request ID."
-              >
-                <ArchiveSettings />
               </SettingsPanel>
             </>
           )}

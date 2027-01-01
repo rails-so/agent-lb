@@ -136,11 +136,6 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
         upstream_error_code: str | None = None,
         bridge_stage: str | None = None,
         request_kind: str = RequestKind.NORMAL.value,
-        upstream_proxy_route_mode: str | None = None,
-        upstream_proxy_pool_id: str | None = None,
-        upstream_proxy_endpoint_id: str | None = None,
-        upstream_proxy_fallback_used: bool | None = None,
-        upstream_proxy_fail_closed_reason: str | None = None,
         provider: str = "openai",
         cache_creation_tokens: int | None = None,
         cache_creation_tier: str | None = None,
@@ -243,11 +238,6 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
                 "upstream_status_code": upstream_status_code,
                 "upstream_error_code": upstream_error_code,
                 "bridge_stage": bridge_stage,
-                "upstream_proxy_route_mode": upstream_proxy_route_mode,
-                "upstream_proxy_pool_id": upstream_proxy_pool_id,
-                "upstream_proxy_endpoint_id": upstream_proxy_endpoint_id,
-                "upstream_proxy_fallback_used": upstream_proxy_fallback_used,
-                "upstream_proxy_fail_closed_reason": upstream_proxy_fail_closed_reason,
                 "requested_at": requested_at or utcnow(),
             }
             log: RequestLog = _REQUEST_LOG_MANAGER.new_instance()

@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
 import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Protocol, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,15 +30,6 @@ logger = logging.getLogger(__name__)
 _SERVING_STATUSES = frozenset({AccountStatus.ACTIVE, AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED})
 
 _NO_EXPIRY_SORT_KEY = "9999"
-
-
-class _LeaderElectionLike(Protocol):
-    async def try_acquire(self) -> bool: ...
-
-
-def _get_leader_election() -> _LeaderElectionLike:
-    module = importlib.import_module("app.core.scheduling.leader_election")
-    return cast(_LeaderElectionLike, module.get_leader_election())
 
 
 def _locally_owned(account: Account) -> bool:
@@ -134,8 +123,6 @@ class ResetCreditAutoRedeemScheduler:
         exhaustion_eligible = self.enabled and not self._cooldown_active()
         expiry_due = self._expiry_sweep_due()
         if not self.enabled and not expiry_due:
-            return
-        if not await _get_leader_election().try_acquire():
             return
         async with get_background_session() as session:
             repo = AccountsRepository(session)

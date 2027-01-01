@@ -13,7 +13,6 @@ from app.core.balancer import (
 from app.core.balancer.types import ClassifiedFailure, UpstreamError
 from app.core.clients.proxy import (
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
 )
 from app.core.errors import (
     response_failed_event,
@@ -29,7 +28,6 @@ from app.core.openai.response_observability import (
     observe_openai_response,
 )
 from app.core.providers.tool_call_sanitizer import responses_event_has_tool_pause
-from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError, resolve_upstream_route_cached
 from app.core.utils.request_id import get_request_id
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.db.models import (
@@ -112,21 +110,6 @@ class _StreamingMixin(_StreamingRetryMixin):
             retry_protocol_only_failures=retry_protocol_only_failures,
         )
 
-    async def _resolve_upstream_route_for_account(
-        self,
-        account: Account,
-        *,
-        operation: str,
-    ) -> ResolvedUpstreamRoute | None:
-        facade = _facade()
-        return await resolve_upstream_route_cached(
-            facade.SessionLocal,
-            facade.resolve_upstream_route,
-            account_id=account.id,
-            operation=operation,
-            encryptor=cast(_StreamingServiceProtocol, self)._encryptor,
-        )
-
     async def _select_account_with_budget_for_stream(self, deadline: float, **kwargs: Any) -> AccountSelection:
         selector = cast(_StreamingServiceProtocol, self)._select_account_with_budget_compatible
         return await selector(deadline, **filter_optional_selector_kwargs(selector, kwargs))
@@ -171,9 +154,6 @@ class _StreamingMixin(_StreamingRetryMixin):
         response_id = request_id
         usage = None
         obs = OpenAIResponseMetadata()
-        route: ResolvedUpstreamRoute | None = None
-        route_trace = UpstreamProxyRouteTrace()
-        route_fail_closed_reason: str | None = None
         saw_text_delta = False
         latency_first_token_ms: int | None = None
         if tool_call_dedupe is None:
@@ -209,7 +189,6 @@ class _StreamingMixin(_StreamingRetryMixin):
             )
 
         try:
-            route = await proxy._resolve_upstream_route_for_account(account, operation="responses")
             account_response_create_lease = await proxy._acquire_account_response_create_lease_or_overload(
                 account_id=account.id,
                 request_id=request_id,
@@ -217,32 +196,20 @@ class _StreamingMixin(_StreamingRetryMixin):
             )
             response_create_lease = await proxy._get_work_admission().acquire_response_create()
             if upstream_stream_transport is not None:
-                stream = _facade()._call_stream_with_supported_optional_kwargs(
-                    _facade().core_stream_responses,
+                stream = _facade().core_stream_responses(
                     payload,
                     headers,
                     access_token,
                     account_id,
-                    optional_kwargs={
-                        "route": route,
-                        "allow_direct_egress": route is None,
-                        "route_trace": route_trace,
-                    },
                     raise_for_status=True,
                     upstream_stream_transport_override=upstream_stream_transport,
                 )
             else:
-                stream = _facade()._call_stream_with_supported_optional_kwargs(
-                    _facade().core_stream_responses,
+                stream = _facade().core_stream_responses(
                     payload,
                     headers,
                     access_token,
                     account_id,
-                    optional_kwargs={
-                        "route": route,
-                        "allow_direct_egress": route is None,
-                        "route_trace": route_trace,
-                    },
                     raise_for_status=True,
                 )
             iterator = stream.__aiter__()
@@ -537,7 +504,11 @@ class _StreamingMixin(_StreamingRetryMixin):
                             settlement.response_id = response_id
                         if event_type == "response.incomplete":
                             status = "error"
-                        elif event_type == "response.completed" and status == "success" and (saw_tool_pause or responses_event_has_tool_pause(ev_payload)):
+                        elif (
+                            event_type == "response.completed"
+                            and status == "success"
+                            and (saw_tool_pause or responses_event_has_tool_pause(ev_payload))
+                        ):
                             status = "interrupted"
                     if event_type == "response.completed" and suppressed_duplicate_tool_call:
                         (
@@ -608,15 +579,6 @@ class _StreamingMixin(_StreamingRetryMixin):
             settlement.record_success = False
             settlement.account_health_error = _facade()._should_penalize_stream_error(error_code)
             raise
-        except UpstreamProxyRouteError as exc:
-            route_fail_closed_reason = exc.reason
-            status = "error"
-            error_code = "upstream_proxy_unavailable"
-            error_message = f"Upstream proxy route unavailable: {exc.reason}"
-            settlement.record_success = settlement.account_health_error = False
-            settlement.error = {"message": error_message}
-            yield format_sse_event(response_failed_event("upstream_proxy_unavailable", error_message, response_id=request_id))
-            return
         except (asyncio.CancelledError, GeneratorExit):
             status, error_code = "canceled", "client_cancelled"
             settlement.record_success = settlement.account_health_error = False
@@ -639,31 +601,42 @@ class _StreamingMixin(_StreamingRetryMixin):
             settlement.input_tokens, settlement.output_tokens = input_tokens, output_tokens
             settlement.cached_input_tokens = cached_input_tokens
             settlement.error_code, settlement.error_message = error_code, error_message
-            upstream_proxy_route_mode = route_trace.mode or (route.mode if route is not None else None)
-            upstream_proxy_pool_id = route_trace.pool_id or (route.pool_id if route is not None else None)
-            upstream_proxy_endpoint_id = route_trace.endpoint_id or (route.endpoint_id if route is not None else None)
-            upstream_proxy_fallback_used = (
-                route_trace.fallback_used if route_trace.endpoint_id is not None else (False if route is not None else None)
+            observe_openai_response(
+                request_id=response_id, account_id=account_id_value, requested_model=model, metadata=obs
             )
-            observe_openai_response(request_id=response_id, account_id=account_id_value, requested_model=model, metadata=obs)
             await proxy._write_request_log(
-                identity=request_identity, account_id=account_id_value, api_key=api_key, request_id=response_id,
-                model=model, latency_ms=int((time.monotonic() - start) * 1000), status=status, error_code=error_code,
-                error_message=error_message, input_tokens=input_tokens, output_tokens=output_tokens,
-                cached_input_tokens=cached_input_tokens, reasoning_tokens=reasoning_tokens,
-                reasoning_effort=reasoning_effort, transport=request_transport, service_tier=service_tier,
-                requested_service_tier=requested_service_tier, actual_service_tier=actual_service_tier,
-                latency_first_token_ms=latency_first_token_ms, session_id=session_id,
-                failure_phase=failure_metadata.failure_phase, failure_detail=failure_metadata.failure_detail,
+                identity=request_identity,
+                account_id=account_id_value,
+                api_key=api_key,
+                request_id=response_id,
+                model=model,
+                latency_ms=int((time.monotonic() - start) * 1000),
+                status=status,
+                error_code=error_code,
+                error_message=error_message,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                cached_input_tokens=cached_input_tokens,
+                reasoning_tokens=reasoning_tokens,
+                reasoning_effort=reasoning_effort,
+                transport=request_transport,
+                service_tier=service_tier,
+                requested_service_tier=requested_service_tier,
+                actual_service_tier=actual_service_tier,
+                latency_first_token_ms=latency_first_token_ms,
+                session_id=session_id,
+                failure_phase=failure_metadata.failure_phase,
+                failure_detail=failure_metadata.failure_detail,
                 failure_exception_type=failure_metadata.failure_exception_type,
                 upstream_status_code=failure_metadata.upstream_status_code,
-                upstream_error_code=failure_metadata.upstream_error_code, bridge_stage=failure_metadata.bridge_stage,
-                upstream_proxy_route_mode=upstream_proxy_route_mode, upstream_proxy_pool_id=upstream_proxy_pool_id,
-                upstream_proxy_endpoint_id=upstream_proxy_endpoint_id,
-                upstream_proxy_fallback_used=upstream_proxy_fallback_used,
-                upstream_proxy_fail_closed_reason=route_fail_closed_reason, useragent=useragent,
-                useragent_group=useragent_group, response_model=obs.response_model, stop_reason=obs.stop_reason,
-                stop_details_category=obs.stop_details_category, plan_type=account.plan_type,
+                upstream_error_code=failure_metadata.upstream_error_code,
+                bridge_stage=failure_metadata.bridge_stage,
+                useragent=useragent,
+                useragent_group=useragent_group,
+                response_model=obs.response_model,
+                stop_reason=obs.stop_reason,
+                stop_details_category=obs.stop_details_category,
+                plan_type=account.plan_type,
             )
             _maybe_log_proxy_service_tier_trace(
                 "stream",

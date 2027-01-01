@@ -25,13 +25,11 @@ from app.core.clients.proxy_websocket import (
 from app.core.errors import (
     openai_error,
 )
-from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.db.models import (
     Account,
 )
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy._service.support import (
-    _record_websocket_route_metadata,
     _WebSocketRequestState,
 )
 from app.modules.proxy._service.websocket.facade import _facade, _raise_proxy_budget_exhausted
@@ -128,11 +126,9 @@ class _WebSocketUpstreamOpenMixin:
                     request_state=request_state,
                 )
                 return None
-            upstream = await _facade()._call_with_supported_optional_kwargs(
-                proxy._open_upstream_websocket_with_budget,
+            upstream = await proxy._open_upstream_websocket_with_budget(
                 account,
                 headers,
-                optional_kwargs={"request_state": request_state},
                 timeout_seconds=remaining_budget,
             )
             return account, upstream
@@ -261,7 +257,6 @@ class _WebSocketUpstreamOpenMixin:
                 account,
                 headers,
                 timeout_seconds=remaining_budget,
-                request_state=request_state,
             )
         except ProxyResponseError as exc:
             if _facade()._is_proxy_budget_exhausted_error(exc):
@@ -335,14 +330,13 @@ class _WebSocketUpstreamOpenMixin:
         headers: dict[str, str],
         *,
         timeout_seconds: float,
-        request_state: "_WebSocketRequestState | None" = None,
     ) -> UpstreamResponsesWebSocket:
         proxy = cast(_WebSocketServiceProtocol, self)
         _ = proxy
         started_at = time.monotonic()
         try:
             with anyio.fail_after(timeout_seconds):
-                return await proxy._open_upstream_websocket(account, headers, request_state=request_state)
+                return await proxy._open_upstream_websocket(account, headers)
         except TimeoutError:
             if time.monotonic() - started_at < timeout_seconds:
                 raise
@@ -352,8 +346,6 @@ class _WebSocketUpstreamOpenMixin:
         self,
         account: Account,
         headers: dict[str, str],
-        *,
-        request_state: "_WebSocketRequestState | None" = None,
     ) -> UpstreamResponsesWebSocket:
         proxy = cast(_WebSocketServiceProtocol, self)
         _ = proxy
@@ -361,32 +353,11 @@ class _WebSocketUpstreamOpenMixin:
         account_id = _header_account_id(account.chatgpt_account_id)
         connect_lease = await proxy._get_work_admission().acquire_websocket_connect()
         try:
-            try:
-                route = await proxy._resolve_upstream_route_for_account(account, operation="responses_websocket")
-            except UpstreamProxyRouteError as exc:
-                if request_state is not None:
-                    request_state.upstream_proxy_fail_closed_reason = exc.reason
-                raise ProxyResponseError(
-                    502,
-                    openai_error(
-                        "upstream_proxy_unavailable",
-                        "Unable to resolve upstream proxy route for websocket request",
-                        error_type="server_error",
-                    ),
-                ) from exc
-            upstream = await _facade()._call_with_supported_optional_kwargs(
-                _facade().connect_responses_websocket,
+            return await _facade().connect_responses_websocket(
                 headers,
                 access_token,
                 account_id,
-                optional_kwargs={
-                    "route": route,
-                    "allow_direct_egress": route is None,
-                },
             )
-            if request_state is not None:
-                _record_websocket_route_metadata(request_state, upstream=upstream, route=route)
-            return upstream
         finally:
             connect_lease.release()
 

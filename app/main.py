@@ -10,7 +10,6 @@ from fastapi import FastAPI
 from app.bridge_startup import ensure_bridge_durable_schema_ready
 from app.core import upload_throttle
 from app.core.bootstrap import ensure_auto_bootstrap_token, log_bootstrap_token
-from app.core.clients.codex_pool import close_codex_pool
 from app.core.clients.http import close_http_client, init_http_client
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
@@ -38,7 +37,6 @@ from app.modules.api_keys import api as api_keys_api
 from app.modules.api_keys.gemini_pool_scope import attach_gemini_pool_to_scoped_keys
 from app.modules.api_keys.reset_scheduler import build_api_key_limit_reset_scheduler
 from app.modules.audit import api as audit_api
-from app.modules.conversation_archive import api as conversation_archive_api
 from app.modules.dashboard import api as dashboard_api
 from app.modules.dashboard_auth import api as dashboard_auth_api
 from app.modules.federation import api as federation_api
@@ -102,10 +100,6 @@ async def lifespan(app: FastAPI):
         reload_additional_quota_registry()
         settings = get_settings()
     node_cache = IdentityNodeCache(settings)
-    if settings.otel_enabled:
-        from app.core.tracing.otel import init_tracing
-
-        init_tracing(service_name="agent-lb", endpoint=settings.otel_exporter_endpoint, app=app)
     async with startup_recorder.phase("database"):
         await init_db()
         init_background_db()
@@ -137,8 +131,6 @@ async def lifespan(app: FastAPI):
         reset_credit_auto_redeem_scheduler = build_reset_credit_auto_redeem_scheduler()
         if settings.federation_token and not settings.federation_transfer_inbound_sha256:
             logger.warning("Federation transfer routes are disabled until a transfer token is set")
-        if settings.conversation_archive_enabled:
-            logger.warning("Conversation archive is on: whole requests and answers are written to disk")
         federation_mirror_scheduler = build_federation_mirror_scheduler()
         app.state.federation_mirror_scheduler = federation_mirror_scheduler
         federation_push_scheduler = build_federation_push_scheduler()
@@ -233,7 +225,6 @@ async def lifespan(app: FastAPI):
         if not await shutdown_state.settle_exchanges(shutdown_state.EXCHANGE_SETTLE_S):
             logger.warning("Shutdown timed out with %d token exchanges pending", shutdown_state.get_exchanges())
         try:
-            await close_codex_pool()
             await close_federation_http_session()
             await close_meta_http_client()
             await close_http_client()
@@ -309,7 +300,6 @@ def configure_app(app: FastAPI, settings) -> None:
         pools_api.router,
         quota_planner_api.router,
         reports_api.router,
-        conversation_archive_api.router,
         runtime_api.router,
         oauth_api.router,
         reauth_browser_router,

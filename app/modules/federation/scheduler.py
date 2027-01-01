@@ -310,11 +310,6 @@ def _request_log_row(log: RequestLog) -> FederationRequestLogRow:
         upstream_status_code=log.upstream_status_code,
         upstream_error_code=log.upstream_error_code,
         bridge_stage=log.bridge_stage,
-        upstream_proxy_route_mode=log.upstream_proxy_route_mode,
-        upstream_proxy_pool_id=log.upstream_proxy_pool_id,
-        upstream_proxy_endpoint_id=log.upstream_proxy_endpoint_id,
-        upstream_proxy_fallback_used=log.upstream_proxy_fallback_used,
-        upstream_proxy_fail_closed_reason=log.upstream_proxy_fail_closed_reason,
     )
 
 

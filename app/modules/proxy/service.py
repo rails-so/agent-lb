@@ -29,7 +29,6 @@ from app.core.clients.files import finalize_file as core_finalize_file  # noqa: 
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
 from app.core.clients.proxy import (
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
     _inline_content_images,  # noqa: F401
     filter_inbound_headers,
     push_stream_timeout_overrides,  # noqa: F401
@@ -59,8 +58,6 @@ from app.core.openai.requests import (
     ResponsesRequest,
 )
 from app.core.types import JsonValue
-from app.core.upstream_proxy import UpstreamProxyRouteError
-from app.core.upstream_proxy.resolver import resolve_upstream_route as resolve_upstream_route
 from app.core.utils.request_id import ensure_request_id, get_request_id
 from app.db.models import (
     Account,
@@ -136,13 +133,7 @@ from app.modules.proxy._service.streaming.helpers import (
     _build_stream_incomplete_terminal_event_for_request as _build_stream_incomplete_terminal_event_for_request,
 )
 from app.modules.proxy._service.streaming.helpers import (
-    _call_stream_with_supported_optional_kwargs as _call_stream_with_supported_optional_kwargs,
-)
-from app.modules.proxy._service.streaming.helpers import (
     _push_stream_attempt_timeout_overrides as _push_stream_attempt_timeout_overrides,
-)
-from app.modules.proxy._service.streaming.helpers import (
-    _refresh_upstream_proxy_fail_closed_reason as _refresh_upstream_proxy_fail_closed_reason,
 )
 from app.modules.proxy._service.streaming.helpers import (
     _resolve_upstream_stream_transport as _resolve_upstream_stream_transport,
@@ -206,9 +197,6 @@ from app.modules.proxy.service_helpers import (
     _await_cancelled_task as _await_cancelled_task,
 )
 from app.modules.proxy.service_helpers import (
-    _call_with_supported_optional_kwargs as _call_with_supported_optional_kwargs,
-)
-from app.modules.proxy.service_helpers import (
     _estimated_lease_tokens_from_request_usage_budget as _estimated_lease_tokens_from_request_usage_budget,
 )
 from app.modules.proxy.service_helpers import (
@@ -249,9 +237,6 @@ from app.modules.proxy.service_helpers import (
 )
 from app.modules.proxy.service_helpers import (
     _service_tier_from_event_payload as _service_tier_from_event_payload,
-)
-from app.modules.proxy.service_helpers import (
-    _supported_optional_kwargs as _supported_optional_kwargs,
 )
 from app.modules.proxy.work_admission import WorkAdmissionController
 
@@ -423,11 +408,6 @@ class ProxyService(
         log_error_code: str | None = None
         log_error_message: str | None = None
         failure_metadata = _RequestLogFailureMetadata()
-        route_mode: str | None = None
-        route_pool_id: str | None = None
-        route_endpoint_id: str | None = None
-        route_fallback_used: bool | None = None
-        route_fail_closed_reason: str | None = None
         request_kind = f"thread_goal_{operation}"
 
         try:
@@ -466,7 +446,6 @@ class ProxyService(
             account_id_value = account.id
 
             async def _call_goal(target: Account) -> dict[str, JsonValue]:
-                nonlocal route_fallback_used, route_mode, route_pool_id, route_endpoint_id
                 access_token = self._encryptor.decrypt(target.access_token_encrypted)
                 upstream_account_id = _header_account_id(target.chatgpt_account_id)
                 remaining_budget = _remaining_budget_seconds(deadline)
@@ -479,31 +458,15 @@ class ProxyService(
                         target.id,
                     )
                     _raise_proxy_budget_exhausted()
-                route = await self._resolve_upstream_route_for_account(target, operation=request_kind)
-                if route is not None:
-                    route_mode = route.mode
-                    route_pool_id = route.pool_id
-                    route_endpoint_id = route.endpoint_id
-                route_trace = UpstreamProxyRouteTrace()
-                try:
-                    return await core_thread_goal_request(
-                        operation,
-                        payload,
-                        filtered,
-                        access_token,
-                        upstream_account_id,
-                        method=method,
-                        timeout_seconds=remaining_budget,
-                        route=route,
-                        allow_direct_egress=route is None,
-                        route_trace=route_trace,
-                    )
-                finally:
-                    if route_trace.mode is not None:
-                        route_mode = route_trace.mode
-                        route_pool_id = route_trace.pool_id
-                        route_endpoint_id = route_trace.endpoint_id
-                        route_fallback_used = route_trace.fallback_used
+                return await core_thread_goal_request(
+                    operation,
+                    payload,
+                    filtered,
+                    access_token,
+                    upstream_account_id,
+                    method=method,
+                    timeout_seconds=remaining_budget,
+                )
 
             async def _select_goal_failover(excluded_account_ids: set[str]) -> AccountSelection:
                 return await self._select_account_with_budget(
@@ -661,14 +624,6 @@ class ProxyService(
             )
             log_error_message = log_error_message or (error.message if error else None)
             raise
-        except UpstreamProxyRouteError as exc:
-            route_fail_closed_reason = exc.reason
-            log_error_code = "upstream_proxy_unavailable"
-            log_error_message = exc.reason
-            raise ProxyResponseError(
-                502,
-                openai_error("upstream_proxy_unavailable", f"Upstream proxy route unavailable: {exc.reason}"),
-            ) from exc
         finally:
             await self._write_request_log(
                 account_id=account_id_value,
@@ -686,11 +641,6 @@ class ProxyService(
                 upstream_status_code=failure_metadata.upstream_status_code,
                 upstream_error_code=failure_metadata.upstream_error_code,
                 bridge_stage=failure_metadata.bridge_stage,
-                upstream_proxy_route_mode=route_mode,
-                upstream_proxy_pool_id=route_pool_id,
-                upstream_proxy_endpoint_id=route_endpoint_id,
-                upstream_proxy_fallback_used=route_fallback_used if route_endpoint_id else None,
-                upstream_proxy_fail_closed_reason=route_fail_closed_reason,
                 useragent=useragent,
                 useragent_group=useragent_group,
             )
@@ -871,13 +821,7 @@ class ProxyService(
         force: bool = False,
         timeout_seconds: float | None = None,
     ) -> Account:
-        try:
-            return await self._ensure_fresh(account, force=force, timeout_seconds=timeout_seconds)
-        except RefreshError as exc:
-            reason = _refresh_upstream_proxy_fail_closed_reason(exc)
-            if reason is not None:
-                raise UpstreamProxyRouteError(reason, account_id=account.id) from exc
-            raise
+        return await self._ensure_fresh(account, force=force, timeout_seconds=timeout_seconds)
 
     async def _ensure_previsible_unary_fresh_with_failover(
         self,

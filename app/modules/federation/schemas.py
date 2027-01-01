@@ -317,11 +317,6 @@ class FederationRequestLogRow(BaseModel):
     upstream_status_code: int | None = None
     upstream_error_code: str | None = None
     bridge_stage: str | None = None
-    upstream_proxy_route_mode: str | None = None
-    upstream_proxy_pool_id: str | None = None
-    upstream_proxy_endpoint_id: str | None = None
-    upstream_proxy_fallback_used: bool | None = None
-    upstream_proxy_fail_closed_reason: str | None = None
 
 
 class FederationRequestLogsRequest(BaseModel):

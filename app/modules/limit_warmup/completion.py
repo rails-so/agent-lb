@@ -245,11 +245,6 @@ class WarmupCompletion:
             plan_type=account.plan_type,
             source=LIMIT_WARMUP_SOURCE,
             request_kind=LIMIT_WARMUP_REQUEST_KIND,
-            upstream_proxy_route_mode=result.upstream_proxy_route_mode,
-            upstream_proxy_pool_id=result.upstream_proxy_pool_id,
-            upstream_proxy_endpoint_id=result.upstream_proxy_endpoint_id,
-            upstream_proxy_fallback_used=result.upstream_proxy_fallback_used,
-            upstream_proxy_fail_closed_reason=result.upstream_proxy_fail_closed_reason,
         )
 
     async def drain(

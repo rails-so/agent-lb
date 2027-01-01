@@ -20,7 +20,6 @@ from app.core.clients.proxy import (
 from app.core.clients.proxy import codex_control_request as core_codex_control_request
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
-from app.core.upstream_proxy import ResolvedUpstreamRoute
 from app.db.models import Account
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy._service.support import _RequestLogFailureMetadata
@@ -52,9 +51,6 @@ class _CodexControlServiceProtocol(Protocol):
     async def _ensure_fresh_with_budget_or_auth_error(self, account: Account, *, timeout_seconds: float) -> Account: ...
     async def _handle_proxy_error(self, account: Account, exc: ProxyResponseError) -> None: ...
     async def _write_request_log(self, **kwargs: Any) -> None: ...
-    async def _resolve_upstream_route_for_account(
-        self, account: Account, *, operation: str
-    ) -> ResolvedUpstreamRoute | None: ...
 
 
 def _service_core_codex_control_request() -> Callable[..., Awaitable[CodexControlResponse]]:

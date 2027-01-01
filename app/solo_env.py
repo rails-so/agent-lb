@@ -18,9 +18,7 @@ _BLANKED = (
     "AGENT_LB_FEDERATION_PEER_URL",
     "AGENT_LB_FEDERATION_TAILSCALE_BIN",
 )
-_DROPPED = (
-    "AGENT_LB_FEDERATION_TAKER_INSTANCE_IDS",
-)
+_DROPPED = ("AGENT_LB_FEDERATION_TAKER_INSTANCE_IDS",)
 
 
 class SoloRefused(SystemExit):
@@ -49,11 +47,9 @@ def apply(data_dir: Path) -> None:
             "AGENT_LB_ENCRYPTION_KEY_FILE": str(data_dir / "encryption.key"),
             "AGENT_LB_STATE_DIR": str(data_dir / "state"),
             "AGENT_LB_THROTTLE_FILE": str(data_dir / "state" / "upload-throttle.json"),
-            "AGENT_LB_CONVERSATION_ARCHIVE_DIR": str(data_dir / "conversation-archive"),
             "AGENT_LB_FEDERATION_PUSH_PATH": str(data_dir / "federation-off" / "push.json"),
             "AGENT_LB_FEDERATION_PUSH_SOURCES_PATH": str(data_dir / "federation-off" / "push-sources.json"),
             "AGENT_LB_METRICS_ENABLED": "false",
             "AGENT_LB_OAUTH_CALLBACK_HOST": LOOPBACK_HOST,
-            "AGENT_LB_OTEL_ENABLED": "false",
         }
     )

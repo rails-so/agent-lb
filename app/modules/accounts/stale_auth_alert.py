@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
 import json
 import logging
 import os
@@ -11,7 +10,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Protocol, cast
+from typing import Any
 
 from app.core.config.settings import get_settings
 from app.core.providers import normalize_provider_name
@@ -27,15 +26,6 @@ from app.modules.federation.push_health import recent_push_rejection
 logger = logging.getLogger(__name__)
 
 _EXCLUDED_POOL_STATUSES = frozenset({AccountStatus.PAUSED, AccountStatus.DEACTIVATED})
-
-
-class _LeaderElectionLike(Protocol):
-    async def try_acquire(self) -> bool: ...
-
-
-def _get_leader_election() -> _LeaderElectionLike:
-    module = importlib.import_module("app.core.scheduling.leader_election")
-    return cast(_LeaderElectionLike, module.get_leader_election())
 
 
 def _utc(value: datetime) -> datetime:
@@ -269,8 +259,6 @@ class StaleAuthAlertScheduler:
                 continue
 
     async def check_once(self) -> list[str]:
-        if not await _get_leader_election().try_acquire():
-            return []
         now_utc = _utc(self.now())
         state = load_alert_state(self.state_path)
         async with get_background_session() as session:

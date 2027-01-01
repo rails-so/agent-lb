@@ -16,7 +16,6 @@ from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.providers import normalize_provider_name
 from app.core.scheduling.alert_state import load_json_state, save_json_state
-from app.core.scheduling.leader_election import get_leader_election
 from app.core.thread_delivery import deliver as deliver_thread_message
 from app.core.utils.time import to_utc_naive
 from app.db.models import Account, AccountStatus
@@ -125,8 +124,6 @@ class OpenRouterBalanceAlertScheduler:
 
     async def check_once(self) -> list[OpenRouterBalanceEvent]:
         if not self.enabled:
-            return []
-        if not await get_leader_election().try_acquire():
             return []
         async with self._lock:
             return await self._check_once_locked()

@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import importlib
 import logging
 from dataclasses import dataclass, field
 from datetime import timezone
-from typing import IO, AsyncIterator, Protocol, cast
+from typing import IO, AsyncIterator, Protocol
 
 from app.core.audit.service import AuditDetails, AuditService
 from app.core.auth.refresh import RefreshError
@@ -47,10 +46,6 @@ logger = logging.getLogger(__name__)
 _RECOVERABLE_ACCOUNT_STATUSES = frozenset({AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED})
 
 
-class _LeaderElectionLike(Protocol):
-    async def try_acquire(self) -> bool: ...
-
-
 class _RecoverableAccountsRepository(Protocol):
     async def update_status_if_current(
         self,
@@ -69,11 +64,6 @@ class _RecoverableAccountsRepository(Protocol):
 
 class _LatestUsageRepository(Protocol):
     async def latest_by_account(self, window: str | None = None) -> dict[str, UsageHistory]: ...
-
-
-def _get_leader_election() -> _LeaderElectionLike:
-    module = importlib.import_module("app.core.scheduling.leader_election")
-    return cast(_LeaderElectionLike, module.get_leader_election())
 
 
 @dataclass(slots=True)
@@ -123,8 +113,6 @@ class UsageRefreshScheduler:
                 continue
 
     async def _refresh_once(self) -> None:
-        if not await _get_leader_election().try_acquire():
-            return
         async with self._lock:
             audit_events: list[tuple[str, AuditDetails]] = []
             try:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import aiohttp
@@ -45,8 +46,9 @@ class OpenAIProvider:
         refresh_token: str,
         *,
         session: aiohttp.ClientSession | None = None,
+        on_exchange_start: Callable[[], None] | None = None,
     ) -> TokenRefreshResult:
-        return await refresh_access_token(refresh_token, session=session)
+        return await refresh_access_token(refresh_token, session=session, on_exchange_start=on_exchange_start)
 
     def account_metadata_from_id_token(self, id_token: str | None) -> AccountMetadata:
         if not id_token:

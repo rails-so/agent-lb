@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import gzip
 import json
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import cast
 
 import aiohttp
@@ -17,7 +15,6 @@ from sqlalchemy import select
 import app.core.clients.proxy as proxy_client_module
 import app.core.clients.proxy_websocket as websocket_client_module
 import app.modules.proxy.service as proxy_module
-from app.core import conversation_archive
 from app.core.config.settings import get_settings
 from app.core.utils.time import utcnow
 from app.db.request_models import RequestLog
@@ -179,24 +176,13 @@ async def test_untrusted_member_lifecycle_through_proxy_routes(async_client, app
 
 
 @pytest.mark.asyncio
-async def test_member_header_chatgpt_bearer_is_not_upstream_or_persisted(
-    async_client, app_instance, monkeypatch, tmp_path
-):
+async def test_member_header_chatgpt_bearer_is_not_upstream_or_persisted(async_client, app_instance, monkeypatch):
     monkeypatch.setenv("AGENT_LB_DASHBOARD_AUTH_MODE", "disabled")
     monkeypatch.setenv("AGENT_LB_FIREWALL_TRUST_PROXY_HEADERS", "true")
     monkeypatch.setenv("AGENT_LB_FIREWALL_TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
     monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS", "127.0.0.1/32")
     monkeypatch.setenv("AGENT_LB_UPSTREAM_STREAM_TRANSPORT", "http")
     get_settings.cache_clear()
-    monkeypatch.setattr(
-        conversation_archive,
-        "get_settings",
-        lambda: SimpleNamespace(
-            conversation_archive_enabled=True,
-            conversation_archive_dir=tmp_path,
-            conversation_archive_queue_max_bytes=8 * 1024 * 1024,
-        ),
-    )
     assert (await async_client.put("/api/settings", json={"teamModeEnabled": True})).status_code == 200
     created = await async_client.post("/api/team/members", json={"name": "Member"})
     assert created.status_code == 200, created.text
@@ -240,8 +226,7 @@ async def test_member_header_chatgpt_bearer_is_not_upstream_or_persisted(
             access_token,
             account_id,
             session=cast(aiohttp.ClientSession, UpstreamSession()),
-            allow_direct_egress=True,
-            **{key: value for key, value in kwargs.items() if key != "allow_direct_egress"},
+            **kwargs,
         ):
             yield event
 
@@ -276,31 +261,12 @@ async def test_member_header_chatgpt_bearer_is_not_upstream_or_persisted(
                 {column.name: getattr(log, column.name) for column in RequestLog.__table__.columns}, default=str
             )
 
-    conversation_archive.flush_archive_writer()
-    records = []
-    for path in tmp_path.glob("*.jsonl.gz"):
-        with gzip.open(path, "rt", encoding="utf-8") as archive:
-            records.extend(archive.read().splitlines())
-    assert records
-    assert not any(sentinel in record for record in records)
-
 
 @pytest.mark.asyncio
-async def test_member_header_websocket_bearer_is_not_upstream_or_persisted(
-    async_client, app_instance, monkeypatch, tmp_path
-):
+async def test_member_header_websocket_bearer_is_not_upstream_or_persisted(async_client, app_instance, monkeypatch):
     monkeypatch.setenv("AGENT_LB_DASHBOARD_AUTH_MODE", "disabled")
     monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_CLIENT_CIDRS", "127.0.0.1/32")
     get_settings.cache_clear()
-    monkeypatch.setattr(
-        conversation_archive,
-        "get_settings",
-        lambda: SimpleNamespace(
-            conversation_archive_enabled=True,
-            conversation_archive_dir=tmp_path,
-            conversation_archive_queue_max_bytes=8 * 1024 * 1024,
-        ),
-    )
     assert (await async_client.put("/api/settings", json={"teamModeEnabled": True})).status_code == 200
     created = await async_client.post("/api/team/members", json={"name": "Member"})
     assert created.status_code == 200, created.text
@@ -368,11 +334,3 @@ async def test_member_header_websocket_bearer_is_not_upstream_or_persisted(
             assert sentinel not in json.dumps(
                 {column.name: getattr(log, column.name) for column in RequestLog.__table__.columns}, default=str
             )
-
-    conversation_archive.flush_archive_writer()
-    records = []
-    for path in tmp_path.glob("*.jsonl.gz"):
-        with gzip.open(path, "rt", encoding="utf-8") as archive:
-            records.extend(archive.read().splitlines())
-    assert records
-    assert not any(sentinel in record for record in records)
