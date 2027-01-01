@@ -1,12 +1,40 @@
-# DESIGN.md — agent-lb dashboard
+# Agent LB dashboard
 
-Visual contract for the dashboard SPA (`frontend/`). Register: **product** (tool UI; design serves the task). Theme strategy: **strict black & white monochrome** — chroma 0 everywhere, both themes. Meaning is carried by shape, fill, weight, and position, never hue.
+Developers and teams use the dashboard to check account health, track
+usage and cost, and investigate failed requests. An operator should be
+able to spot a problem at a glance, find the affected account in seconds,
+and act without losing their place.
+
+## Operator workflows
+
+- **Identify the account.** Show the full account email or alias wherever
+  the operator needs to distinguish accounts. Keep it readable even in
+  dense lists.
+- **Filter, then act.** Give operators one-click filters for provider,
+  status, or policy where relevant. Keep filters in the URL so operators
+  can share a view or return to it.
+- **Investigate and recover.** Make it easy to get from a failed request
+  to its log entry, account status, and quota reset times. Keep actions
+  such as pausing, probing, reauthenticating, and changing routing close
+  to the account they affect.
+- **Keep lists easy to scan.** Align related values and use spacing to
+  separate groups. Avoid badges that repeat a group heading, decorative
+  gradients, and oversized metrics that push accounts out of view.
+
+## Accessibility
+
+- Maintain at least 4.5:1 contrast for body text and data in both themes.
+- Pair status icons with text labels. Use shape, fill, weight, and
+  position to distinguish states.
+- Support keyboard navigation through lists, filters, and actions.
+  Keep the focus indicator visible.
+- Honor `prefers-reduced-motion` throughout the dashboard.
 
 ## Theme
 
-- Light and dark, toggled by `.dark` class (existing `useThemeStore`).
-- No color anywhere in the UI: no blue primary, no green/orange/red meters, no purple charts. The only pigment on screen is ink.
-- Scene: a proxy cockpit glanced at on a second monitor during agent runs; both ambient-bright (light) and late-night (dark) use are real, so both themes stay first-class.
+Use a monochrome palette (OKLCH chroma 0) throughout the dashboard,
+including controls, meters, and charts. Give light and dark themes equal
+attention. The existing `useThemeStore` toggles the `.dark` class.
 
 ## Colors (OKLCH, chroma 0 only)
 
@@ -40,7 +68,8 @@ Donut/stacked chart segments get a 2px `--card` stroke so adjacent grays separat
 
 ## Status vocabulary (monochrome)
 
-Status = icon (lucide) + text label, both ink. Never color-coded.
+Use Lucide icons and text labels. Use the foreground color unless
+the table below specifies otherwise.
 
 | Status          | Icon                             | Treatment                    |
 | --------------- | -------------------------------- | ---------------------------- |
@@ -65,7 +94,7 @@ Meters (quota windows): 4px track in `--muted`, fill in ink. Below 20% remaining
 ## Layout
 
 - Existing app shell: top nav header + footer status bar. Content max-width ~1400px, 24px gutters.
-- Accounts: master list (≥360px, full emails visible) + detail pane. Filter toolbar above the list: search, provider segmented control, status select, sort select, group-by select. Filters sync to URL params.
+- Place the account list (at least 360px wide) beside the detail pane. Above the list, provide search, a segmented provider control, and selectors for status, sorting, and grouping.
 - Spacing scale: 4 / 8 / 12 / 16 / 24 / 32. Vary rhythm between sections (24–32) vs within (8–12).
 
 ## Motion

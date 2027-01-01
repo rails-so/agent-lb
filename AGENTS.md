@@ -2,6 +2,10 @@
 
 Multi-provider AI account load balancer and proxy (Claude, Codex/ChatGPT, Gemini) with usage tracking, API keys, and a React dashboard.
 
+## Project direction
+- Use [VISION.md](VISION.md) to guide design decisions. Check the implementation before assuming a capability exists.
+- Follow [DESIGN.md](DESIGN.md) for dashboard workflows, visual design, and accessibility.
+
 ## Bootstrap
 - Backend (Python 3.13): `uv sync --dev --frozen` (run with `.venv/bin/python` or `uv run --no-sync`)
 - Frontend (Bun): `cd frontend && bun install --frozen-lockfile`
