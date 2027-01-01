@@ -303,16 +303,6 @@ def _header_value_case_insensitive(headers: Mapping[str, str], name: str) -> str
     return None
 
 
-def _headers_with_authorization(headers: Mapping[str, str], authorization: str | None) -> dict[str, str]:
-    merged = dict(headers)
-    if authorization is None:
-        return merged
-    if _header_value_case_insensitive(merged, "authorization") is not None:
-        return merged
-    merged["Authorization"] = authorization
-    return merged
-
-
 def _service_tier_from_event_payload(payload: dict[str, JsonValue] | None) -> str | None:
     if not isinstance(payload, dict):
         return None

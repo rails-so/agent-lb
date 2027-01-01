@@ -12,7 +12,6 @@ KEPT_ERROR_CODES = frozenset(PERMANENT_FAILURE_CODES) | frozenset(
         "authentication_error",
         "balance_exhausted",
         "bridge_first_event_timeout",
-        "bridge_owner_unreachable",
         "bridge_socket_retired",
         "capacity_exhausted_active_sessions",
         "client_disconnected",

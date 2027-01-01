@@ -12,7 +12,6 @@ from uuid import uuid4
 
 import anyio
 
-from app.core.auth.dependencies import select_member_key_authorization
 from app.core.clients.proxy import (
     ProxyResponseError,
     _ws_transport_payload_budget_bytes,
@@ -25,12 +24,6 @@ from app.core.errors import (
     openai_error,
     response_failed_event,
 )
-from app.core.identity import (
-    UNATTRIBUTED_FORWARD_IDENTITY,
-    RequestIdentity,
-    reset_request_identity,
-    set_request_identity,
-)
 from app.core.metrics.prometheus import (
     PROMETHEUS_AVAILABLE,
     bridge_durable_recover_total,
@@ -40,7 +33,7 @@ from app.core.openai.requests import (
 )
 from app.core.types import JsonValue
 from app.core.utils.request_id import ensure_request_id
-from app.core.utils.sse import CODEX_KEEPALIVE_FRAME, format_sse_event, parse_sse_data_json
+from app.core.utils.sse import CODEX_KEEPALIVE_FRAME, format_sse_event
 from app.db.models import (
     StickySessionKind,
 )
@@ -53,7 +46,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_payload_without_previous_response_id,
     _http_bridge_request_stage,
     _http_bridge_runtime_config,
-    _http_bridge_should_attempt_local_bootstrap_rebind,
     _http_bridge_should_attempt_local_previous_response_recovery,
     _http_bridge_should_attempt_soft_affinity_reroute,
     _http_bridge_should_rollover_after_context_overflow,
@@ -80,9 +72,7 @@ from app.modules.proxy._service.response_create_diagnostics import _note_respons
 from app.modules.proxy._service.streaming.helpers import _build_rewritten_stream_response_failed_event
 from app.modules.proxy._service.support import (
     _HTTP_BRIDGE_FIRST_EVENT_COOLDOWN_SECONDS,
-    _event_type_from_payload,
     _FilePinEntry,
-    _HTTPBridgeOwnerForward,
     _HTTPBridgeSession,
     _HTTPBridgeSessionKey,
     _WebSocketRequestState,
@@ -111,7 +101,6 @@ from app.modules.proxy.helpers import (
 from app.modules.proxy.input_fingerprints import InputFingerprints
 from app.modules.proxy.kept_answer import client_kept_answer
 from app.modules.proxy.service_helpers import (
-    _header_value_case_insensitive,
     _normalize_service_tier_value,
     _normalize_session_id,
     _openai_error_envelope_from_response_failed_payload,
@@ -136,19 +125,11 @@ class _HTTPBridgeStreamingMixin:
         api_key_reservation: ApiKeyUsageReservationData | None = None,
         suppress_text_done_events: bool = False,
         downstream_turn_state: str | None = None,
-        forwarded_request: bool = False,
-        forwarded_identity: RequestIdentity | None = None,
-        forwarded_affinity_kind: str | None = None,
-        forwarded_affinity_key: str | None = None,
         retry_protocol_only_failures: bool = False,
         client_session_id: str | None = None,
     ) -> AsyncIterator[str]:
-        proxy_api_authorization = select_member_key_authorization(
-            _header_value_case_insensitive(headers, "authorization"),
-            _header_value_case_insensitive(headers, "x-api-key"),
-        )
         filtered = filter_inbound_headers(headers)
-        stream = self._stream_http_bridge_or_retry(
+        return self._stream_http_bridge_or_retry(
             payload,
             filtered,
             codex_session_affinity=codex_session_affinity,
@@ -158,39 +139,9 @@ class _HTTPBridgeStreamingMixin:
             api_key_reservation=api_key_reservation,
             suppress_text_done_events=suppress_text_done_events,
             downstream_turn_state=downstream_turn_state,
-            forwarded_request=forwarded_request,
-            proxy_api_authorization=proxy_api_authorization,
-            forwarded_affinity_kind=forwarded_affinity_kind,
-            forwarded_affinity_key=forwarded_affinity_key,
             retry_protocol_only_failures=retry_protocol_only_failures,
             client_session_id=client_session_id,
         )
-        if forwarded_request:
-            identity = forwarded_identity if forwarded_identity is not None else UNATTRIBUTED_FORWARD_IDENTITY
-            return self._stream_with_forwarded_identity(stream, identity)
-        return stream
-
-    @staticmethod
-    async def _stream_with_forwarded_identity(
-        stream: AsyncIterator[str], identity: RequestIdentity
-    ) -> AsyncIterator[str]:
-
-        try:
-            while True:
-                token = set_request_identity(identity)
-                try:
-                    item = await stream.__anext__()
-                except StopAsyncIteration:
-                    return
-                finally:
-                    reset_request_identity(token)
-                yield item
-        finally:
-            token = set_request_identity(identity)
-            try:
-                await stream.aclose()
-            finally:
-                reset_request_identity(token)
 
     async def _stream_http_bridge_or_retry(
         self: Any,
@@ -204,10 +155,6 @@ class _HTTPBridgeStreamingMixin:
         api_key_reservation: ApiKeyUsageReservationData | None,
         suppress_text_done_events: bool,
         downstream_turn_state: str | None = None,
-        forwarded_request: bool = False,
-        proxy_api_authorization: str | None = None,
-        forwarded_affinity_kind: str | None = None,
-        forwarded_affinity_key: str | None = None,
         retry_protocol_only_failures: bool = False,
         client_session_id: str | None = None,
     ) -> AsyncIterator[str]:
@@ -274,10 +221,6 @@ class _HTTPBridgeStreamingMixin:
             response_create_concurrency=runtime_config.response_create_concurrency,
             prompt_cache_idle_ttl_seconds=runtime_config.prompt_cache_idle_ttl_seconds,
             downstream_turn_state=downstream_turn_state,
-            forwarded_request=forwarded_request,
-            proxy_api_authorization=proxy_api_authorization,
-            forwarded_affinity_kind=forwarded_affinity_kind,
-            forwarded_affinity_key=forwarded_affinity_key,
             rewritten_file_account_id=rewritten_file_account_id,
             client_session_id=client_session_id,
         )
@@ -303,10 +246,6 @@ class _HTTPBridgeStreamingMixin:
         response_create_concurrency: int = 64,
         prompt_cache_idle_ttl_seconds: float | None = None,
         downstream_turn_state: str | None = None,
-        forwarded_request: bool = False,
-        proxy_api_authorization: str | None = None,
-        forwarded_affinity_kind: str | None = None,
-        forwarded_affinity_key: str | None = None,
         rewritten_file_account_id: str | None = None,
         client_session_id: str | None = None,
     ) -> AsyncIterator[str]:
@@ -314,8 +253,8 @@ class _HTTPBridgeStreamingMixin:
         request_id = ensure_request_id()
         dashboard_settings = await get_settings_cache().get()
         runtime_config = _http_bridge_runtime_config(dashboard_settings, get_settings())
-        incoming_turn_state_header = _sticky_key_from_turn_state_header(headers) if not forwarded_request else None
-        incoming_session_header = _sticky_key_from_session_header(headers) if not forwarded_request else None
+        incoming_turn_state_header = _sticky_key_from_turn_state_header(headers)
+        incoming_session_header = _sticky_key_from_session_header(headers)
         had_prompt_cache_key = _prompt_cache_key_from_request_model(payload) is not None
         affinity = _sticky_key_for_responses_request(
             payload,
@@ -348,9 +287,6 @@ class _HTTPBridgeStreamingMixin:
             affinity=affinity,
             api_key=api_key,
             request_id=request_id,
-            allow_forwarded_affinity_headers=forwarded_request,
-            forwarded_affinity_kind=forwarded_affinity_kind,
-            forwarded_affinity_key=forwarded_affinity_key,
         )
         try:
             durable_lookup = await self._durable_bridge.lookup_request_targets(
@@ -382,10 +318,8 @@ class _HTTPBridgeStreamingMixin:
                 incoming_turn_state=incoming_turn_state_header,
                 api_key=api_key,
             )
-            forwards_to_active_owner = await self._http_bridge_can_forward_to_active_owner(durable_lookup)
             if (
                 not live_local_session_exists
-                and not forwards_to_active_owner
                 and payload.previous_response_id is None
                 and bridge_session_key.strength == "hard"
                 and durable_lookup.latest_response_id is not None
@@ -494,7 +428,7 @@ class _HTTPBridgeStreamingMixin:
             request_state.fresh_upstream_request_text = fresh_upstream_request_text or text_data
 
             request_state.fresh_upstream_request_is_retry_safe = False
-        session_or_forward = await self._get_or_create_http_bridge_session(
+        session = await self._get_or_create_http_bridge_session(
             bridge_session_key,
             headers=dict(headers),
             affinity=affinity,
@@ -511,168 +445,12 @@ class _HTTPBridgeStreamingMixin:
             previous_response_id=request_state.previous_response_id,
             gateway_safe_mode=runtime_config.gateway_safe_mode,
             allow_forward_to_owner=True,
-            forwarded_request=forwarded_request,
-            forwarded_affinity_kind=forwarded_affinity_kind,
-            forwarded_affinity_key=forwarded_affinity_key,
             durable_lookup=durable_lookup,
             request_stage=request_state.request_stage,
             preferred_account_id=request_state.preferred_account_id,
             fallback_on_preferred_account_unavailable=not file_required_preferred_account,
             request_usage_budget=request_state.request_usage_budget,
         )
-        if isinstance(session_or_forward, _HTTPBridgeOwnerForward):
-            forwarded_any = False
-            try:
-                async for line in self._forward_http_bridge_request_to_owner(
-                    owner_forward=session_or_forward,
-                    payload=effective_payload,
-                    headers=headers,
-                    api_key_reservation=api_key_reservation,
-                    codex_session_affinity=codex_session_affinity,
-                    downstream_turn_state=downstream_turn_state,
-                    request_started_at=request_state.started_at,
-                    proxy_api_authorization=proxy_api_authorization,
-                ):
-                    forwarded_any = True
-                    yield line
-                return
-            except ProxyResponseError as exc:
-                if forwarded_any:
-                    yield _partial_output_proxy_error_event_block(
-                        exc,
-                        response_id=request_state.response_id or request_id,
-                        previous_response_id=request_state.previous_response_id,
-                        preferred_account_id=request_state.preferred_account_id,
-                        default_error=("bridge_owner_unreachable", "HTTP bridge owner request failed"),
-                    )
-                    return
-                should_attempt_previous_response_recovery = (
-                    effective_payload.previous_response_id is not None
-                    and _http_bridge_should_attempt_local_previous_response_recovery(exc)
-                )
-                should_attempt_bootstrap_rebind = _http_bridge_should_attempt_local_bootstrap_rebind(
-                    exc,
-                    key=bridge_session_key,
-                    headers=headers,
-                    previous_response_id=effective_payload.previous_response_id,
-                )
-                if not should_attempt_previous_response_recovery and not should_attempt_bootstrap_rebind:
-                    raise
-                if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
-                    bridge_durable_recover_total.labels(
-                        path="owner_forward_fail"
-                        if should_attempt_previous_response_recovery
-                        else "owner_forward_bootstrap"
-                    ).inc()
-                _log_http_bridge_event(
-                    "previous_response_recover_local"
-                    if should_attempt_previous_response_recovery
-                    else "bootstrap_rebind_local",
-                    bridge_session_key,
-                    account_id=None,
-                    model=effective_payload.model,
-                    detail=(
-                        "outcome=local_rebind_after_forward_failure"
-                        if should_attempt_previous_response_recovery
-                        else "outcome=local_bootstrap_after_forward_failure"
-                    ),
-                    cache_key_family=bridge_session_key.affinity_kind,
-                    model_class=_extract_model_class(effective_payload.model) if effective_payload.model else None,
-                    owner_check_applied=True,
-                )
-                session = await self._get_or_create_http_bridge_session(
-                    bridge_session_key,
-                    headers=dict(headers),
-                    affinity=affinity,
-                    api_key=api_key,
-                    request_model=effective_payload.model,
-                    idle_ttl_seconds=_effective_http_bridge_idle_ttl_seconds(
-                        affinity=affinity,
-                        idle_ttl_seconds=idle_ttl_seconds,
-                        codex_idle_ttl_seconds=codex_idle_ttl_seconds,
-                        prompt_cache_idle_ttl_seconds=prompt_cache_idle_ttl_seconds,
-                    ),
-                    max_sessions=max_sessions,
-                    response_create_concurrency=response_create_concurrency,
-                    previous_response_id=request_state.previous_response_id,
-                    gateway_safe_mode=runtime_config.gateway_safe_mode,
-                    allow_forward_to_owner=False,
-                    forwarded_request=False,
-                    allow_previous_response_recovery_rebind=should_attempt_previous_response_recovery,
-                    allow_bootstrap_owner_rebind=should_attempt_bootstrap_rebind,
-                    durable_lookup=durable_lookup,
-                    request_stage="reattach",
-                    preferred_account_id=request_state.preferred_account_id,
-                    request_usage_budget=request_state.request_usage_budget,
-                )
-                _record_bridge_reattach(
-                    path="owner_forward_fail"
-                    if should_attempt_previous_response_recovery
-                    else "owner_forward_bootstrap",
-                    outcome="success",
-                )
-                retry_request_state: _WebSocketRequestState | None = None
-                try:
-                    retry_api_key_reservation = api_key_reservation
-                    retry_reservation_reacquired = False
-                    if api_key is not None and api_key_reservation is not None:
-                        retry_api_key_reservation = await self._reserve_websocket_api_key_usage(
-                            api_key,
-                            request_model=effective_payload.model,
-                            request_service_tier=_normalize_service_tier_value(
-                                dict(effective_payload.to_payload()).get("service_tier"),
-                            ),
-                            request_usage_budget=estimate_api_key_request_usage(effective_payload),
-                        )
-                        retry_reservation_reacquired = True
-
-                    retry_request_state, retry_text_data = self._prepare_http_bridge_request(
-                        effective_payload,
-                        headers,
-                        api_key=api_key,
-                        api_key_reservation=retry_api_key_reservation,
-                        request_id=request_id,
-                    )
-                    if downstream_turn_state is not None:
-                        retry_request_state.session_id = _normalize_session_id(downstream_turn_state)
-                    retry_request_state.client_session_id = _normalize_session_id(client_session_id)
-                    retry_request_state.transport = _REQUEST_TRANSPORT_HTTP
-                    retry_request_state.request_stage = "reattach"
-                    retry_request_state.preferred_account_id = request_state.preferred_account_id
-
-                    await self._submit_http_bridge_request(
-                        session,
-                        request_state=retry_request_state,
-                        text_data=retry_text_data,
-                        queue_limit=queue_limit,
-                    )
-                    if downstream_turn_state is not None:
-                        await self._register_http_bridge_turn_state(session, downstream_turn_state)
-                    event_queue = retry_request_state.event_queue
-                    assert event_queue is not None
-                    while True:
-                        event_block = await event_queue.get()
-                        if event_block is None:
-                            break
-                        if retry_request_state.latency_first_token_ms is None:
-                            block_payload = parse_sse_data_json(event_block)
-                            block_event_type = _event_type_from_payload(None, block_payload)
-                            if is_first_output_event(block_event_type):
-                                retry_request_state.latency_first_token_ms = int(
-                                    (time.monotonic() - retry_request_state.started_at) * 1000
-                                )
-                        yield event_block
-                except BaseException:
-                    if retry_reservation_reacquired and retry_api_key_reservation is not None:
-                        await self._release_websocket_reservation(retry_api_key_reservation)
-                    raise
-                finally:
-                    if retry_request_state is not None:
-                        with anyio.CancelScope(shield=True):
-                            await self._detach_http_bridge_request(session, request_state=retry_request_state)
-                            session.last_used_at = time.monotonic()
-                return
-        session = session_or_forward
         incoming_input_preview = effective_payload.input
         stored_count_preview = session.last_completed_input_count
         stored_fingerprint_preview = session.last_completed_input_prefix_fingerprint
@@ -848,7 +626,6 @@ class _HTTPBridgeStreamingMixin:
                     previous_response_id=None,
                     gateway_safe_mode=runtime_config.gateway_safe_mode,
                     allow_forward_to_owner=False,
-                    forwarded_request=forwarded_request,
                     durable_lookup=None,
                     request_stage=request_state.request_stage,
                     preferred_account_id=session.account.id if lane_busy else None,
@@ -975,7 +752,6 @@ class _HTTPBridgeStreamingMixin:
                 previous_response_id=retry_previous_response_id,
                 gateway_safe_mode=runtime_config.gateway_safe_mode,
                 allow_forward_to_owner=False,
-                forwarded_request=False,
                 allow_previous_response_recovery_rebind=allow_previous_response_recovery_rebind,
                 durable_lookup=durable_lookup,
                 request_stage=retry_request_stage,

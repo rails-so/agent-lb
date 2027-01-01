@@ -69,7 +69,6 @@ from app.modules.proxy.ring_membership import (
     RingMembershipService,
 )
 from app.modules.proxy.service_helpers import (
-    _header_value_case_insensitive,
     _http_bridge_request_counts_against_queue,
 )
 
@@ -409,22 +408,7 @@ def _make_http_bridge_session_key(
     affinity: _AffinityPolicy,
     api_key: ApiKeyData | None,
     request_id: str,
-    allow_forwarded_affinity_headers: bool = False,
-    forwarded_affinity_kind: str | None = None,
-    forwarded_affinity_key: str | None = None,
 ) -> _HTTPBridgeSessionKey:
-    forwarded_key = (
-        _forwarded_http_bridge_session_key(
-            headers,
-            api_key,
-            forwarded_affinity_kind=forwarded_affinity_kind,
-            forwarded_affinity_key=forwarded_affinity_key,
-        )
-        if allow_forwarded_affinity_headers
-        else None
-    )
-    if forwarded_key is not None:
-        return forwarded_key
     turn_state_key = _sticky_key_from_turn_state_header(headers)
     if turn_state_key is not None:
         affinity_key = turn_state_key
@@ -639,30 +623,6 @@ def _http_bridge_durable_lease_ttl_seconds() -> float:
     return float(RING_STALE_THRESHOLD_SECONDS)
 
 
-def _forwarded_http_bridge_session_key(
-    headers: Mapping[str, str],
-    api_key: ApiKeyData | None,
-    *,
-    forwarded_affinity_kind: str | None = None,
-    forwarded_affinity_key: str | None = None,
-) -> _HTTPBridgeSessionKey | None:
-    affinity_kind = forwarded_affinity_kind or _header_value_case_insensitive(headers, "x-codex-bridge-affinity-kind")
-    affinity_key = forwarded_affinity_key or _header_value_case_insensitive(headers, "x-codex-bridge-affinity-key")
-    if affinity_kind is None or affinity_key is None:
-        return None
-    strength: Literal["hard", "soft"]
-    if affinity_kind in {"turn_state_header", "session_header"}:
-        strength = "hard"
-    else:
-        strength = "soft"
-    return _HTTPBridgeSessionKey(
-        affinity_kind=affinity_kind,
-        affinity_key=affinity_key,
-        api_key_id=api_key.id if api_key is not None else None,
-        strength=strength,
-    )
-
-
 def _http_bridge_requires_cluster_registration(settings: Settings) -> bool:
     if len(settings.http_responses_session_bridge_instance_ring) > 1:
         return True
@@ -737,7 +697,6 @@ def _http_bridge_should_attempt_local_previous_response_recovery(exc: ProxyRespo
         return False
     code = error.get("code")
     if code in {
-        "bridge_owner_unreachable",
         "bridge_previous_response_not_found",
         "previous_response_not_found",
         "bridge_instance_mismatch",
@@ -799,32 +758,6 @@ def _http_bridge_should_rollover_after_context_overflow(
     if key is not None and key.strength == "hard":
         return False
     return True
-
-
-def _http_bridge_should_attempt_local_bootstrap_rebind(
-    exc: ProxyResponseError,
-    *,
-    key: _HTTPBridgeSessionKey,
-    headers: Mapping[str, str],
-    previous_response_id: str | None,
-) -> bool:
-    if key.affinity_kind != "session_header":
-        return False
-    if previous_response_id is not None:
-        return False
-    if _sticky_key_from_turn_state_header(headers) is not None:
-        return False
-    payload = exc.payload
-    if not isinstance(payload, dict):
-        return False
-    error = payload.get("error")
-    if not isinstance(error, dict):
-        return False
-    code = error.get("code")
-    return code in {
-        "bridge_owner_unreachable",
-        "bridge_instance_mismatch",
-    }
 
 
 def _normalized_http_bridge_instance_ring(settings: Settings) -> tuple[str, tuple[str, ...]]:
@@ -934,7 +867,6 @@ def _log_http_bridge_event(
         "terminal_error",
         "capacity_exhausted_active_sessions",
         "owner_mismatch",
-        "owner_forward_fail",
         "prompt_cache_locality_miss",
         "reallocation_orphan",
         "context_overflow_rollover",

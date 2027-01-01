@@ -373,7 +373,6 @@ def configure_app(app: FastAPI, settings) -> None:
 
     for router in (
         proxy_api.router,
-        proxy_api.internal_router,
         proxy_api.ws_router,
         proxy_api.wham_router,
         proxy_api.frame_db_router,

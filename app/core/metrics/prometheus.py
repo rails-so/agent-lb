@@ -143,12 +143,6 @@ if PROMETHEUS_AVAILABLE:
         "Total soft-affinity bridge sessions rebound locally on a non-owner instance",
         registry=REGISTRY,
     )
-    bridge_owner_forward_total = Counter(
-        "agent_lb_bridge_owner_forward_total",
-        "Total bridge owner forwards by outcome",
-        ["outcome"],
-        registry=REGISTRY,
-    )
     bridge_durable_recover_total = Counter(
         "agent_lb_bridge_durable_recover_total",
         "Total durable bridge recoveries by path",
@@ -187,11 +181,6 @@ if PROMETHEUS_AVAILABLE:
         "agent_lb_bridge_local_rebind_total",
         "Total bridge local rebinds by reason",
         ["reason"],
-        registry=REGISTRY,
-    )
-    bridge_forward_latency_seconds = Histogram(
-        "agent_lb_bridge_forward_latency_seconds",
-        "Bridge owner forward latency",
         registry=REGISTRY,
     )
     bridge_public_contract_error_total = Counter(
@@ -319,7 +308,6 @@ else:
     bridge_instance_mismatch_total: CounterLike | None = None
     bridge_prompt_cache_locality_miss_total: CounterLike | None = None
     bridge_soft_local_rebind_total: CounterLike | None = None
-    bridge_owner_forward_total: CounterLike | None = None
     bridge_durable_recover_total: CounterLike | None = None
     bridge_same_account_takeover_total: CounterLike | None = None
     bridge_reattach_total: CounterLike | None = None
@@ -327,7 +315,6 @@ else:
     bridge_drain_recovery_allowed_total: CounterLike | None = None
     bridge_owner_mismatch_total: CounterLike | None = None
     bridge_local_rebind_total: CounterLike | None = None
-    bridge_forward_latency_seconds: HistogramLike | None = None
     bridge_public_contract_error_total: CounterLike | None = None
     continuity_owner_resolution_total: CounterLike | None = None
     continuity_fail_closed_total: CounterLike | None = None
@@ -366,12 +353,10 @@ __all__ = [
     "anthropic_model_rewrites_total",
     "anthropic_refusals_total",
     "bridge_instance_mismatch_total",
-    "bridge_forward_latency_seconds",
     "bridge_durable_recover_total",
     "bridge_drain_recovery_allowed_total",
     "bridge_first_turn_timeout_total",
     "bridge_local_rebind_total",
-    "bridge_owner_forward_total",
     "bridge_owner_mismatch_total",
     "bridge_public_contract_error_total",
     "bridge_prompt_cache_locality_miss_total",

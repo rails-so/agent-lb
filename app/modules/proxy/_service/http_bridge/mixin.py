@@ -5,7 +5,7 @@ import inspect
 import logging
 import time
 from collections import deque
-from typing import Any, Literal, overload
+from typing import Any
 from uuid import uuid4
 
 import aiohttp
@@ -40,7 +40,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _active_http_bridge_instance_ring,
     _durable_bridge_lookup_active_owner,
     _durable_bridge_lookup_allows_local_reuse,
-    _forwarded_http_bridge_session_key,
     _http_bridge_allow_durable_takeover,
     _http_bridge_can_local_recover_without_ring,
     _http_bridge_can_recover_during_drain,
@@ -48,7 +47,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_can_single_instance_prompt_cache_takeover_without_anchor,
     _http_bridge_continuity_lost_error_envelope,
     _http_bridge_durable_lease_ttl_seconds,
-    _http_bridge_endpoint_matches_current_instance,
     _http_bridge_eviction_priority,
     _http_bridge_has_durable_recovery_anchor,
     _http_bridge_key_strength,
@@ -71,7 +69,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_first_turn_timeout,
     _record_bridge_reattach,
 )
-from app.modules.proxy._service.http_bridge.owner_forwarding import _HTTPBridgeOwnerForwardingMixin
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
 from app.modules.proxy._service.http_bridge.reconnect import _HTTPBridgeReconnectMixin
 from app.modules.proxy._service.http_bridge.request_submit import _HTTPBridgeRequestSubmitMixin
@@ -86,7 +83,6 @@ from app.modules.proxy._service.observability import (
 from app.modules.proxy._service.streaming.helpers import _upstream_turn_state_from_socket
 from app.modules.proxy._service.support import (
     _copy_websocket_route_metadata_to_session,
-    _HTTPBridgeOwnerForward,
     _HTTPBridgeSession,
     _HTTPBridgeSessionKey,
     _WebSocketRequestState,
@@ -128,7 +124,6 @@ _HTTP_BRIDGE_IDLE_PRUNE_MIN_INTERVAL_SECONDS = 5.0
 class _HTTPBridgeMixin(
     _HTTPBridgeSessionRegistryMixin,
     _HTTPBridgeStreamingMixin,
-    _HTTPBridgeOwnerForwardingMixin,
     _HTTPBridgeRequestSubmitMixin,
     _HTTPBridgeUpstreamEventsMixin,
     _HTTPBridgeReconnectMixin,
@@ -351,60 +346,6 @@ class _HTTPBridgeMixin(
             )
             return state.status == AccountStatus.ACTIVE
 
-    @overload
-    async def _get_or_create_http_bridge_session(
-        self,
-        key: "_HTTPBridgeSessionKey",
-        *,
-        headers: dict[str, str],
-        affinity: _AffinityPolicy,
-        api_key: ApiKeyData | None,
-        request_model: str | None,
-        idle_ttl_seconds: float,
-        max_sessions: int,
-        response_create_concurrency: int = 64,
-        previous_response_id: str | None = None,
-        gateway_safe_mode: bool = False,
-        allow_forward_to_owner: Literal[False] = False,
-        forwarded_request: bool = False,
-        forwarded_affinity_kind: str | None = None,
-        forwarded_affinity_key: str | None = None,
-        allow_previous_response_recovery_rebind: bool = False,
-        allow_bootstrap_owner_rebind: bool = False,
-        durable_lookup: DurableBridgeLookup | None = None,
-        request_stage: str = "first_turn",
-        preferred_account_id: str | None = None,
-        fallback_on_preferred_account_unavailable: bool = True,
-        request_usage_budget: ApiKeyRequestUsageBudget | None = None,
-    ) -> "_HTTPBridgeSession": ...
-
-    @overload
-    async def _get_or_create_http_bridge_session(
-        self,
-        key: "_HTTPBridgeSessionKey",
-        *,
-        headers: dict[str, str],
-        affinity: _AffinityPolicy,
-        api_key: ApiKeyData | None,
-        request_model: str | None,
-        idle_ttl_seconds: float,
-        max_sessions: int,
-        response_create_concurrency: int = 64,
-        previous_response_id: str | None = None,
-        gateway_safe_mode: bool = False,
-        allow_forward_to_owner: Literal[True],
-        forwarded_request: bool = False,
-        forwarded_affinity_kind: str | None = None,
-        forwarded_affinity_key: str | None = None,
-        allow_previous_response_recovery_rebind: bool = False,
-        allow_bootstrap_owner_rebind: bool = False,
-        durable_lookup: DurableBridgeLookup | None = None,
-        request_stage: str = "first_turn",
-        preferred_account_id: str | None = None,
-        fallback_on_preferred_account_unavailable: bool = True,
-        request_usage_budget: ApiKeyRequestUsageBudget | None = None,
-    ) -> "_HTTPBridgeSession | _HTTPBridgeOwnerForward": ...
-
     async def _get_or_create_http_bridge_session(
         self,
         key: "_HTTPBridgeSessionKey",
@@ -419,17 +360,13 @@ class _HTTPBridgeMixin(
         previous_response_id: str | None = None,
         gateway_safe_mode: bool = False,
         allow_forward_to_owner: bool = False,
-        forwarded_request: bool = False,
-        forwarded_affinity_kind: str | None = None,
-        forwarded_affinity_key: str | None = None,
         allow_previous_response_recovery_rebind: bool = False,
-        allow_bootstrap_owner_rebind: bool = False,
         durable_lookup: DurableBridgeLookup | None = None,
         request_stage: str = "first_turn",
         preferred_account_id: str | None = None,
         fallback_on_preferred_account_unavailable: bool = True,
         request_usage_budget: ApiKeyRequestUsageBudget | None = None,
-    ) -> "_HTTPBridgeSession | _HTTPBridgeOwnerForward":
+    ) -> "_HTTPBridgeSession":
         settings = get_settings()
         api_key_id = api_key.id if api_key is not None else None
         incoming_turn_state = _sticky_key_from_turn_state_header(headers)
@@ -461,16 +398,6 @@ class _HTTPBridgeMixin(
                         ),
                     )
         effective_idle_ttl_seconds = idle_ttl_seconds
-        forwarded_affinity = (
-            _forwarded_http_bridge_session_key(
-                headers,
-                api_key,
-                forwarded_affinity_kind=forwarded_affinity_kind,
-                forwarded_affinity_key=forwarded_affinity_key,
-            )
-            if forwarded_request
-            else None
-        )
         old_account_id: str | None = None
         force_durable_takeover_after_detach = False
         while True:
@@ -479,7 +406,6 @@ class _HTTPBridgeMixin(
             owns_creation = False
             continuity_error: ProxyResponseError | None = None
             owner_mismatch_error: ProxyResponseError | None = None
-            owner_forward: _HTTPBridgeOwnerForward | None = None
             force_durable_takeover = force_durable_takeover_after_detach
             missing_turn_state_alias = False
             used_session_header_fallback = False
@@ -487,7 +413,6 @@ class _HTTPBridgeMixin(
             session_to_return_after_close: _HTTPBridgeSession | None = None
             preserve_durable_canonical_key = (
                 incoming_turn_state is not None
-                and forwarded_affinity is None
                 and durable_lookup is not None
                 and key.affinity_kind == durable_lookup.canonical_kind
                 and key.affinity_key == durable_lookup.canonical_key
@@ -495,11 +420,7 @@ class _HTTPBridgeMixin(
             )
 
             async with self._http_bridge_lock:
-                if (
-                    incoming_turn_state is not None
-                    and forwarded_affinity is None
-                    and not preserve_durable_canonical_key
-                ):
+                if incoming_turn_state is not None and not preserve_durable_canonical_key:
                     alias_index_key = _http_bridge_turn_state_alias_key(incoming_turn_state, api_key_id)
                     alias_key = self._http_bridge_turn_state_index.get(alias_index_key)
                     if alias_key is not None:
@@ -733,10 +654,8 @@ class _HTTPBridgeMixin(
                     if owner_mismatch and (len(ring) > 1 or durable_lookup is not None):
                         if PROMETHEUS_AVAILABLE and bridge_owner_mismatch_total is not None:
                             bridge_owner_mismatch_total.labels(strength=_http_bridge_key_strength(key)).inc()
-                        if (
-                            owner_check_required
-                            and not (previous_response_id is not None and allow_previous_response_recovery_rebind)
-                            and not allow_bootstrap_owner_rebind
+                        if owner_check_required and not (
+                            previous_response_id is not None and allow_previous_response_recovery_rebind
                         ):
                             _log_http_bridge_event(
                                 "owner_mismatch",
@@ -745,207 +664,27 @@ class _HTTPBridgeMixin(
                                 model=request_model,
                                 detail=(
                                     "expected_instance="
-                                    f"{owner_instance}, current_instance={current_instance}, outcome=forward"
+                                    f"{owner_instance}, current_instance={current_instance}, outcome=local_recover"
                                 ),
                                 cache_key_family=key.affinity_kind,
                                 model_class=_extract_model_class(request_model) if request_model else None,
                                 owner_check_applied=True,
                             )
-                            if allow_forward_to_owner:
-                                if forwarded_request:
-                                    _log_http_bridge_event(
-                                        "owner_mismatch_forward_loop",
-                                        key,
-                                        account_id=None,
-                                        model=request_model,
-                                        detail=(
-                                            "expected_instance="
-                                            f"{owner_instance}, current_instance={current_instance}, "
-                                            "outcome=forward_loop_prevented"
-                                        ),
-                                        cache_key_family=key.affinity_kind,
-                                        model_class=_extract_model_class(request_model) if request_model else None,
-                                        owner_check_applied=True,
-                                    )
-                                    raise ProxyResponseError(
-                                        503,
-                                        openai_error(
-                                            "bridge_forward_loop_prevented",
-                                            (
-                                                "HTTP bridge request was forwarded back to a non-owner instance; "
-                                                "refusing takeover to avoid a forward loop"
-                                            ),
-                                            error_type="server_error",
-                                        ),
-                                    )
-                                elif self._ring_membership is None:
-                                    if _http_bridge_has_durable_recovery_anchor(
-                                        previous_response_id=previous_response_id,
-                                        durable_lookup=durable_lookup,
-                                    ):
-                                        if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
-                                            bridge_durable_recover_total.labels(path="owner_missing").inc()
-                                        _log_http_bridge_event(
-                                            "owner_mismatch_local_recover",
-                                            key,
-                                            account_id=None,
-                                            model=request_model,
-                                            detail=(
-                                                "expected_instance="
-                                                f"{owner_instance}, current_instance={current_instance}, "
-                                                "outcome=local_recover_no_ring"
-                                            ),
-                                            cache_key_family=key.affinity_kind,
-                                            model_class=_extract_model_class(request_model) if request_model else None,
-                                            owner_check_applied=True,
-                                        )
-                                        force_durable_takeover = True
-                                    elif _http_bridge_can_single_instance_owner_takeover_without_anchor(
-                                        key=key,
-                                        owner_instance=owner_instance,
-                                        current_instance=current_instance,
-                                        ring=ring,
-                                    ):
-                                        if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
-                                            bridge_durable_recover_total.labels(path="restart_takeover").inc()
-                                        _log_http_bridge_event(
-                                            "owner_mismatch_local_recover",
-                                            key,
-                                            account_id=None,
-                                            model=request_model,
-                                            detail=(
-                                                "expected_instance="
-                                                f"{owner_instance}, current_instance={current_instance}, "
-                                                "outcome=single_instance_takeover_no_anchor"
-                                            ),
-                                            cache_key_family=key.affinity_kind,
-                                            model_class=_extract_model_class(request_model) if request_model else None,
-                                            owner_check_applied=True,
-                                        )
-                                        force_durable_takeover = True
-                                    else:
-                                        _log_http_bridge_event(
-                                            "owner_mismatch_local_recover",
-                                            key,
-                                            account_id=None,
-                                            model=request_model,
-                                            detail=(
-                                                "expected_instance="
-                                                f"{owner_instance}, current_instance={current_instance}, "
-                                                "outcome=local_recover_no_ring"
-                                            ),
-                                            cache_key_family=key.affinity_kind,
-                                            model_class=_extract_model_class(request_model) if request_model else None,
-                                            owner_check_applied=True,
-                                        )
-                                        force_durable_takeover = True
-                                else:
-                                    assert owner_instance is not None
-                                    owner_endpoint = await self._ring_membership.resolve_endpoint(owner_instance)
-                                    if owner_endpoint is None:
-                                        if _http_bridge_has_durable_recovery_anchor(
-                                            previous_response_id=previous_response_id,
-                                            durable_lookup=durable_lookup,
-                                        ):
-                                            if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
-                                                bridge_durable_recover_total.labels(path="owner_missing").inc()
-                                            _log_http_bridge_event(
-                                                "owner_endpoint_missing_local_recover",
-                                                key,
-                                                account_id=None,
-                                                model=request_model,
-                                                detail=(
-                                                    "expected_instance="
-                                                    f"{owner_instance}, current_instance={current_instance}, "
-                                                    "outcome=local_recover"
-                                                ),
-                                                cache_key_family=key.affinity_kind,
-                                                model_class=_extract_model_class(request_model)
-                                                if request_model
-                                                else None,
-                                                owner_check_applied=True,
-                                            )
-                                            force_durable_takeover = True
-                                        else:
-                                            _log_http_bridge_event(
-                                                "owner_mismatch_local_recover",
-                                                key,
-                                                account_id=None,
-                                                model=request_model,
-                                                detail=(
-                                                    "expected_instance="
-                                                    f"{owner_instance}, current_instance={current_instance}, "
-                                                    "outcome=local_recover_no_endpoint"
-                                                ),
-                                                cache_key_family=key.affinity_kind,
-                                                model_class=_extract_model_class(request_model)
-                                                if request_model
-                                                else None,
-                                                owner_check_applied=True,
-                                            )
-                                            force_durable_takeover = True
-                                    elif _http_bridge_endpoint_matches_current_instance(owner_endpoint, settings):
-                                        if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
-                                            bridge_durable_recover_total.labels(path="restart_takeover").inc()
-                                        _log_http_bridge_event(
-                                            "owner_mismatch_local_recover",
-                                            key,
-                                            account_id=None,
-                                            model=request_model,
-                                            detail=(
-                                                "expected_instance="
-                                                f"{owner_instance}, current_instance={current_instance}, "
-                                                "outcome=local_recover_same_endpoint"
-                                            ),
-                                            cache_key_family=key.affinity_kind,
-                                            model_class=_extract_model_class(request_model) if request_model else None,
-                                            owner_check_applied=True,
-                                        )
-                                        force_durable_takeover = True
-                                    else:
-                                        owner_forward = _HTTPBridgeOwnerForward(
-                                            owner_instance=owner_instance,
-                                            owner_endpoint=owner_endpoint,
-                                            key=key,
-                                        )
-                            else:
-                                if _http_bridge_has_durable_recovery_anchor(
-                                    previous_response_id=previous_response_id,
-                                    durable_lookup=durable_lookup,
-                                ):
-                                    if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
-                                        bridge_durable_recover_total.labels(path="owner_missing").inc()
-                                    _log_http_bridge_event(
-                                        "owner_mismatch_local_recover",
-                                        key,
-                                        account_id=None,
-                                        model=request_model,
-                                        detail=(
-                                            "expected_instance="
-                                            f"{owner_instance}, current_instance={current_instance}, "
-                                            "outcome=local_recover"
-                                        ),
-                                        cache_key_family=key.affinity_kind,
-                                        model_class=_extract_model_class(request_model) if request_model else None,
-                                        owner_check_applied=True,
-                                    )
-                                    force_durable_takeover = True
-                                else:
-                                    _log_http_bridge_event(
-                                        "owner_mismatch_local_recover",
-                                        key,
-                                        account_id=None,
-                                        model=request_model,
-                                        detail=(
-                                            "expected_instance="
-                                            f"{owner_instance}, current_instance={current_instance}, "
-                                            "outcome=local_recover_no_forward"
-                                        ),
-                                        cache_key_family=key.affinity_kind,
-                                        model_class=_extract_model_class(request_model) if request_model else None,
-                                        owner_check_applied=True,
-                                    )
-                                    force_durable_takeover = True
+                            if _http_bridge_has_durable_recovery_anchor(
+                                previous_response_id=previous_response_id,
+                                durable_lookup=durable_lookup,
+                            ):
+                                if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
+                                    bridge_durable_recover_total.labels(path="owner_missing").inc()
+                            elif _http_bridge_can_single_instance_owner_takeover_without_anchor(
+                                key=key,
+                                owner_instance=owner_instance,
+                                current_instance=current_instance,
+                                ring=ring,
+                            ):
+                                if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None:
+                                    bridge_durable_recover_total.labels(path="restart_takeover").inc()
+                            force_durable_takeover = True
                         else:
                             _log_http_bridge_event(
                                 "prompt_cache_locality_miss",
@@ -968,7 +707,7 @@ class _HTTPBridgeMixin(
                                 ring=ring,
                             ):
                                 force_durable_takeover = True
-                            elif allow_previous_response_recovery_rebind or allow_bootstrap_owner_rebind:
+                            elif allow_previous_response_recovery_rebind:
                                 force_durable_takeover = True
                             _log_http_bridge_event(
                                 "soft_locality_rebind",
@@ -1205,9 +944,6 @@ class _HTTPBridgeMixin(
 
             if session_to_return_after_close is not None:
                 return session_to_return_after_close
-
-            if owner_forward is not None:
-                return owner_forward
 
             if owner_mismatch_error is not None:
                 raise owner_mismatch_error

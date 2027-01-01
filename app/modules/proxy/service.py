@@ -192,7 +192,6 @@ from app.modules.proxy.helpers import (
     _parse_openai_error,
     _upstream_error_from_openai,
 )
-from app.modules.proxy.http_bridge_forwarding import HTTPBridgeOwnerClient
 from app.modules.proxy.load_balancer import AccountLease, AccountLeaseKind, AccountSelection, LoadBalancer
 from app.modules.proxy.mirror_tokens import pull_mirrored_account
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
@@ -365,7 +364,6 @@ class ProxyService(
         self._load_balancer = LoadBalancer(repo_factory)
         self._ring_membership = RingMembershipService(SessionLocal)
         self._durable_bridge = DurableBridgeSessionCoordinator(SessionLocal)
-        self._http_bridge_owner_client = HTTPBridgeOwnerClient()
         self._http_bridge_sessions: dict[_HTTPBridgeSessionKey, _HTTPBridgeSession] = {}
         self._http_bridge_inflight_sessions: dict[_HTTPBridgeSessionKey, asyncio.Future[_HTTPBridgeSession]] = {}
         self._http_bridge_turn_state_index: dict[tuple[str, str | None], _HTTPBridgeSessionKey] = {}
@@ -1425,9 +1423,7 @@ def _proxy_response_error_code(exc: ProxyResponseError) -> str | None:
 
 _LOCAL_PROXY_ERROR_CODES = frozenset(
     {
-        "bridge_owner_forward_failed",
         "bridge_instance_mismatch",
-        "bridge_owner_unreachable",
         "preferred_account_unavailable",
         "previous_response_owner_unavailable",
         "insufficient_image_quota",
@@ -1450,12 +1446,6 @@ def _request_log_failure_metadata(
     bridge_stage: str | None = None,
 ) -> _RequestLogFailureMetadata:
     upstream_error_code = exc.upstream_error_code or _proxy_response_error_code(exc)
-    resolved_bridge_stage = bridge_stage
-    if resolved_bridge_stage is None and (
-        exc.failure_phase in {"owner_forward", "owner_forward_status"}
-        or upstream_error_code in {"bridge_owner_unreachable", "bridge_owner_forward_failed"}
-    ):
-        resolved_bridge_stage = "owner_forward"
     upstream_status_code = exc.upstream_status_code
     if upstream_status_code is None and _should_infer_upstream_status_from_proxy_error(exc, upstream_error_code):
         upstream_status_code = exc.status_code
@@ -1465,7 +1455,7 @@ def _request_log_failure_metadata(
         failure_exception_type=exc.failure_exception_type,
         upstream_status_code=upstream_status_code,
         upstream_error_code=upstream_error_code,
-        bridge_stage=resolved_bridge_stage,
+        bridge_stage=bridge_stage,
     )
 
 

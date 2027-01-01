@@ -22,7 +22,6 @@ from app.modules.proxy.media_routes import (
     media_routes_v1_router,
 )
 from app.modules.proxy.response_routes import (
-    response_routes_internal_router,
     response_routes_router,
     response_routes_v1_router,
     response_routes_v1_ws_router,
@@ -82,12 +81,6 @@ files_router = APIRouter(
 )
 
 
-internal_router = APIRouter(
-    tags=["proxy"],
-    dependencies=[Depends(set_openai_error_format)],
-)
-
-
 usage_router.include_router(control_routes_usage_router)
 router.include_router(control_routes_router)
 wham_router.include_router(control_routes_wham_router)
@@ -97,7 +90,6 @@ v1_router.include_router(anthropic_routes_v1_router)
 v1_router.include_router(artifact_pages_router)
 frame_db_router.include_router(anthropic_routes_frame_db_router)
 v1_router.include_router(response_routes_v1_router)
-internal_router.include_router(response_routes_internal_router)
 v1_ws_router.include_router(response_routes_v1_ws_router)
 router.include_router(usage_routes_router)
 v1_router.include_router(usage_routes_v1_router)

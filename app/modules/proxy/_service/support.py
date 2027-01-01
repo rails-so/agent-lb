@@ -282,13 +282,6 @@ class _HTTPBridgeSessionKey:
         object.__setattr__(self, "strength", strength)
 
 
-@dataclass(frozen=True, slots=True)
-class _HTTPBridgeOwnerForward:
-    owner_instance: str
-    owner_endpoint: str
-    key: _HTTPBridgeSessionKey
-
-
 @dataclass(slots=True)
 class _HTTPBridgeSession:
     key: _HTTPBridgeSessionKey

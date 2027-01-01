@@ -17,7 +17,6 @@ class _HTTPBridgeServiceProtocol(Protocol):
     _ring_membership: Any
     _durable_bridge: Any
     _durable_bridge_coordinator: Any
-    _http_bridge_owner_client: Any
     _http_bridge_sessions: Any
     _http_bridge_inflight_sessions: Any
     _http_bridge_turn_state_index: Any

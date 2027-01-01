@@ -22,7 +22,6 @@ def _proxy_routers() -> Iterable[APIRouter]:
 
     return (
         proxy_api.router,
-        proxy_api.internal_router,
         proxy_api.ws_router,
         proxy_api.wham_router,
         proxy_api.frame_db_router,
