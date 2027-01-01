@@ -1,0 +1,5 @@
+defaults:
+  - /schema/workload/failover@_here_
+
+rounds: 2
+disconnect: true

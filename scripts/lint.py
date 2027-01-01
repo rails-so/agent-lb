@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON_ROOTS = ("app", "clients", "config", "scripts", "tests")
+PYTHON_ROOTS = ("app", "benchmark", "clients", "config", "scripts", "tests")
 PROXY_ARCH_PREFIXES = (
     "app/modules/proxy/service.py",
     "app/modules/proxy/_service/",

@@ -1,0 +1,5 @@
+defaults:
+  - /schema/scenario/failover@_here_
+
+name: failover
+close_delay_s: 1.5

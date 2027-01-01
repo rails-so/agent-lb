@@ -1,0 +1,5 @@
+defaults:
+  - /schema/workload/storage@_here_
+
+sessions: 3
+input_mib: 1
