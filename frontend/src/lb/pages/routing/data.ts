@@ -85,10 +85,6 @@ const Menu = z.object({
     }),
   ),
 });
-const PolicyVersions = z.object({
-  activeVersion: z.number().nullable(),
-  versions: z.array(z.object({ version: z.number() })),
-});
 const Summary = z.object({
   totals: z.object({
     requests: z.number(),
@@ -125,8 +121,6 @@ export const useRouteDecisions = (since: string, taskClass = "", outcome = "") =
   return useRoutingQuery("decisions", `/api/route-decisions?${params}`, Decisions);
 };
 export const useMenu = () => useRoutingQuery("menu", "/api/menu", Menu, 0);
-export const useRoutingPolicy = () =>
-  useRoutingQuery("policy", "/api/routing-policy/versions", PolicyVersions);
 export const useTodaySummary = () =>
   useRoutingQuery(
     "summary",

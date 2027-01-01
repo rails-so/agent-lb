@@ -71,7 +71,6 @@ from app.modules.receipts import api as receipts_api
 from app.modules.reports import api as reports_api
 from app.modules.request_logs import api as request_logs_api
 from app.modules.request_logs.pending import drain_request_log_tasks
-from app.modules.routing_policy import api as routing_policy_api
 from app.modules.routing_view import api as routing_view_api
 from app.modules.runtime import api as runtime_api
 from app.modules.sessions import api as sessions_api
@@ -395,7 +394,6 @@ def configure_app(app: FastAPI, settings) -> None:
         request_logs_api.factory_router,
         receipts_api.router,
         routing_view_api.router,
-        routing_policy_api.router,
         sessions_api.router,
         sessions_api.short_link_router,
         pools_headroom.router,
