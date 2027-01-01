@@ -147,7 +147,6 @@ async def scenario(
         "account_pulse",
         "usage_refresh",
         "model_registry",
-        "auth_guardian",
         "reset_credit_auto_redeem",
         "reset_credit_expiry_redeem",
         "accounts_cache_warmer",

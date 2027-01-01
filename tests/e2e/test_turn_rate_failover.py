@@ -101,7 +101,6 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity, reserv
             "AGENT_LB_USAGE_REFRESH_ENABLED": "false",
             "AGENT_LB_MODEL_REGISTRY_ENABLED": "false",
             "AGENT_LB_ACCOUNT_PULSE_ENABLED": "false",
-            "AGENT_LB_AUTH_GUARDIAN_ENABLED": "false",
             "AGENT_LB_QUOTA_PLANNER_SCHEDULER_ENABLED": "false",
             "AGENT_LB_ACCOUNTS_CACHE_WARMER_ENABLED": "false",
             "AGENT_LB_RESET_CREDIT_AUTO_REDEEM_ENABLED": "false",
