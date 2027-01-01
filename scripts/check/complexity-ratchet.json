@@ -615,13 +615,7 @@
     "PLR0915": 1
   },
   "app/modules/api_keys/repository.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0913": 1,
     "PLR1702": 4
-  },
-  "app/modules/api_keys/repository_protocol.py": {
-    "PLR0913": 2
   },
   "app/modules/api_keys/reservation_pricing.py": {
     "PLR0913": 1
@@ -638,9 +632,7 @@
     "PLR1702": 2
   },
   "app/modules/api_keys/service.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0915": 1
+    "C901": 1
   },
   "app/modules/dashboard/service.py": {
     "C901": 1,
@@ -1423,7 +1415,7 @@
     "PLR0913": 1
   },
   "app/modules/team/service.py": {
-    "C901": 2
+    "C901": 1
   },
   "app/modules/usage/account_sync.py": {
     "C901": 1,
