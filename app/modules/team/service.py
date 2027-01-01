@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
 from datetime import datetime
 
 from app.core.auth.api_key_cache import get_api_key_cache
@@ -13,19 +12,33 @@ from app.core.utils.time import to_utc_naive, utcnow
 from app.db.access_models import TeamMember, TeamMemberStatus
 from app.db.request_models import ApiKey
 from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.proxy.schemas import (
+    V1UsageMemberResponse,
+    V1UsageMemberWindowResponse,
+    V1UsagePoolWindowResponse,
+)
 from app.modules.team import provider_pool_share
 from app.modules.team.member_policy import (
-    GATE_OK,
-    cap_for,
     compute_gate,
+    cost_cap_for,
     deserialize_allowed_models,
     model_is_allowed,
     serialize_allowed_models,
     status_value,
+    token_cap_for,
 )
-from app.modules.team.pool_share import PoolWindow, reset_pool_share_cache
-from app.modules.team.provider_pool_share import PoolShareUpdate
-from app.modules.team.repository import TeamRepository, TeamUsageDayRow, TeamUsageModelRow, TeamUsageTotals
+from app.modules.team.pool_share import reset_pool_share_cache
+from app.modules.team.repository import TeamRepository
+from app.modules.team.schemas import (
+    TeamMemberCreateRequest,
+    TeamMemberKeyResponse,
+    TeamMemberResponse,
+    TeamMemberUpdateRequest,
+    TeamMemberUsageResponse,
+    TeamPoolWindowResponse,
+    TeamUsageResponse,
+    TeamUsageWindowResponse,
+)
 from app.modules.team.windows import TEAM_WINDOWS, window_end, window_start
 
 logger = logging.getLogger(__name__)
@@ -33,6 +46,18 @@ logger = logging.getLogger(__name__)
 _AGGREGATE_CACHE_TTL_SECONDS = 5.0
 
 MEMBER_CONTACT_LINE = "Text Alex if you have any questions."
+
+_SPECIAL_MEMBER_UPDATE_FIELDS = frozenset(
+    {
+        "name",
+        "email",
+        "status",
+        "allowed_models",
+        "notes",
+        "pool_share_percent_by_provider",
+        "pool_share_account_ids",
+    }
+)
 
 
 class TeamMemberNotFoundError(ValueError):
@@ -47,7 +72,7 @@ def _monotonic() -> float:
     return time.monotonic()
 
 
-_aggregate_cache: dict[tuple[str, str], tuple[float, datetime, TeamUsageTotals]] = {}
+_aggregate_cache: dict[tuple[str, str], tuple[float, datetime, TeamUsageWindowResponse]] = {}
 
 
 def reset_team_usage_cache() -> None:
@@ -55,7 +80,6 @@ def reset_team_usage_cache() -> None:
 
 
 def invalidate_team_member_caches() -> None:
-
     reset_team_usage_cache()
     reset_pool_share_cache()
     get_api_key_cache().clear()
@@ -65,125 +89,6 @@ async def bump_api_key_cache_namespace() -> None:
     poller = get_cache_invalidation_poller()
     if poller is not None:
         await poller.bump(NAMESPACE_API_KEY)
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberCaps:
-    cost_cap_day_usd: float | None = None
-    cost_cap_week_usd: float | None = None
-    cost_cap_month_usd: float | None = None
-    token_cap_day: int | None = None
-    token_cap_week: int | None = None
-    token_cap_month: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberCreateData:
-    name: str
-    email: str | None = None
-    caps: TeamMemberCaps = field(default_factory=TeamMemberCaps)
-    allowed_models: list[str] | None = None
-    notes: str | None = None
-    status: str = TeamMemberStatus.ACTIVE.value
-    pool_share_percent: float | None = None
-    pool_share_percent_by_provider: dict[str, float | None] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberUpdateData:
-    name: str | None = None
-    name_set: bool = False
-    email: str | None = None
-    email_set: bool = False
-    status: str | None = None
-    status_set: bool = False
-    cost_cap_day_usd: float | None = None
-    cost_cap_day_usd_set: bool = False
-    cost_cap_week_usd: float | None = None
-    cost_cap_week_usd_set: bool = False
-    cost_cap_month_usd: float | None = None
-    cost_cap_month_usd_set: bool = False
-    token_cap_day: int | None = None
-    token_cap_day_set: bool = False
-    token_cap_week: int | None = None
-    token_cap_week_set: bool = False
-    token_cap_month: int | None = None
-    token_cap_month_set: bool = False
-    allowed_models: list[str] | None = None
-    allowed_models_set: bool = False
-    notes: str | None = None
-    notes_set: bool = False
-    pool_share: PoolShareUpdate = field(default_factory=PoolShareUpdate)
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberKeyData:
-    id: str
-    name: str
-    key_prefix: str
-    is_active: bool
-    last_used_at: datetime | None
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberData:
-    id: str
-    name: str
-    email: str | None
-    status: str
-    cost_cap_day_usd: float | None
-    cost_cap_week_usd: float | None
-    cost_cap_month_usd: float | None
-    token_cap_day: int | None
-    token_cap_week: int | None
-    token_cap_month: int | None
-    allowed_models: list[str] | None
-    notes: str | None
-    created_at: datetime
-    updated_at: datetime
-    usage: dict[str, TeamUsageTotals] = field(default_factory=dict)
-    gate: str = GATE_OK
-    keys: list[TeamMemberKeyData] = field(default_factory=list)
-    pool_share_percent: float | None = None
-    pool_share_percent_by_provider: dict[str, float] | None = None
-    pool_share: list[PoolWindow] = field(default_factory=list)
-    pool_share_known: bool = False
-    pool_share_account_ids: list[str] | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberWindowStatus:
-    window: str
-    cost_cap_usd: float | None
-    token_cap: int | None
-    cost_usd: float
-    tokens: int
-    window_start: datetime
-    window_end: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberSelfStatus:
-    id: str
-    name: str
-    status: str
-    gate: str
-    allowed_models: list[str] | None
-    windows: list[TeamMemberWindowStatus]
-    pool_share_percent: float | None = None
-    pool_share_percent_by_provider: dict[str, float] | None = None
-    pool_windows: list[PoolWindow] = field(default_factory=list)
-
-
-@dataclass(frozen=True, slots=True)
-class TeamMemberUsageDetail:
-    member_id: str
-    window: str
-    window_start: datetime
-    window_end: datetime
-    totals: TeamUsageTotals
-    models: list[TeamUsageModelRow]
-    series: list[TeamUsageDayRow]
 
 
 class TeamService:
@@ -223,8 +128,8 @@ class TeamService:
 
         now = utcnow()
         for window in TEAM_WINDOWS:
-            cost_cap = cap_for(member, window, "cost")
-            token_cap = cap_for(member, window, "token")
+            cost_cap = cost_cap_for(member, window)
+            token_cap = token_cap_for(member, window)
             if cost_cap is None and token_cap is None:
                 continue
 
@@ -243,7 +148,7 @@ class TeamService:
             contact_line=MEMBER_CONTACT_LINE,
         )
 
-    async def _usage_for_window(self, member_id: str, window: str, *, now: datetime) -> TeamUsageTotals:
+    async def _usage_for_window(self, member_id: str, window: str, *, now: datetime) -> TeamUsageWindowResponse:
         cache_key = (member_id, window)
         cached = _aggregate_cache.get(cache_key)
         clock = _monotonic()
@@ -255,13 +160,13 @@ class TeamService:
         _aggregate_cache[cache_key] = (clock + _AGGREGATE_CACHE_TTL_SECONDS, since, totals)
         return totals
 
-    async def list_members(self) -> list[TeamMemberData]:
+    async def list_members(self) -> list[TeamMemberResponse]:
         members = await self._repository.list_all()
         if not members:
             return []
         keys_by_member = await self._repository.list_keys_by_members([member.id for member in members])
         now = utcnow()
-        results: list[TeamMemberData] = []
+        results: list[TeamMemberResponse] = []
         for member in members:
             usage = {
                 window: await self._repository.aggregate_usage(member.id, since=window_start(window, now))
@@ -271,7 +176,7 @@ class TeamService:
                 self._repository._session, member, now=now
             )
             results.append(
-                _to_member_data(
+                _to_member_response(
                     member,
                     usage=usage,
                     keys=keys_by_member.get(member.id, []),
@@ -280,7 +185,7 @@ class TeamService:
             )
         return results
 
-    async def get_member(self, member_id: str) -> TeamMemberData:
+    async def get_member(self, member_id: str) -> TeamMemberResponse:
         member = await self._require_member(member_id)
         now = utcnow()
         usage = {
@@ -289,9 +194,9 @@ class TeamService:
         }
         keys = await self._repository.list_keys_by_member(member.id)
         pool_windows = await provider_pool_share.member_pool_share_windows(self._repository._session, member, now=now)
-        return _to_member_data(member, usage=usage, keys=keys, pool_windows=pool_windows)
+        return _to_member_response(member, usage=usage, keys=keys, pool_windows=pool_windows)
 
-    async def create_member(self, payload: TeamMemberCreateData) -> TeamMemberData:
+    async def create_member(self, payload: TeamMemberCreateRequest) -> TeamMemberResponse:
         name = _normalize_name(payload.name)
         if await self._repository.get_by_name(name) is not None:
             raise TeamValidationError(f"Team member already exists: {name}")
@@ -301,12 +206,12 @@ class TeamService:
             name=name,
             email=_normalize_optional_text(payload.email),
             status=TeamMemberStatus(_normalize_status(payload.status)),
-            cost_cap_day_usd=payload.caps.cost_cap_day_usd,
-            cost_cap_week_usd=payload.caps.cost_cap_week_usd,
-            cost_cap_month_usd=payload.caps.cost_cap_month_usd,
-            token_cap_day=payload.caps.token_cap_day,
-            token_cap_week=payload.caps.token_cap_week,
-            token_cap_month=payload.caps.token_cap_month,
+            cost_cap_day_usd=payload.cost_cap_day_usd,
+            cost_cap_week_usd=payload.cost_cap_week_usd,
+            cost_cap_month_usd=payload.cost_cap_month_usd,
+            token_cap_day=payload.token_cap_day,
+            token_cap_week=payload.token_cap_week,
+            token_cap_month=payload.token_cap_month,
             allowed_models=serialize_allowed_models(payload.allowed_models),
             notes=_normalize_optional_text(payload.notes),
             pool_share_percent=payload.pool_share_percent,
@@ -320,38 +225,22 @@ class TeamService:
         invalidate_team_member_caches()
         await bump_api_key_cache_namespace()
         pool_windows = await provider_pool_share.member_pool_share_windows(self._repository._session, created, now=now)
-        return _to_member_data(created, usage=_empty_usage(), keys=[], pool_windows=pool_windows)
+        return _to_member_response(created, usage=_empty_usage(), keys=[], pool_windows=pool_windows)
 
-    async def update_member(self, member_id: str, payload: TeamMemberUpdateData) -> TeamMemberData:
+    async def update_member(self, member_id: str, payload: TeamMemberUpdateRequest) -> TeamMemberResponse:
         member = await self._require_member(member_id)
-
-        if payload.name_set and payload.name is not None:
+        changes: dict[str, object] = payload.model_dump(
+            exclude_unset=True,
+            exclude=_SPECIAL_MEMBER_UPDATE_FIELDS,
+        )
+        if "name" in payload.model_fields_set and payload.name is not None:
             name = _normalize_name(payload.name)
             existing = await self._repository.get_by_name(name)
             if existing is not None and existing.id != member.id:
                 raise TeamValidationError(f"Team member already exists: {name}")
-            member.name = name
-        if payload.email_set:
-            member.email = _normalize_optional_text(payload.email)
-        if payload.status_set and payload.status is not None:
-            member.status = TeamMemberStatus(_normalize_status(payload.status))
-        if payload.cost_cap_day_usd_set:
-            member.cost_cap_day_usd = payload.cost_cap_day_usd
-        if payload.cost_cap_week_usd_set:
-            member.cost_cap_week_usd = payload.cost_cap_week_usd
-        if payload.cost_cap_month_usd_set:
-            member.cost_cap_month_usd = payload.cost_cap_month_usd
-        if payload.token_cap_day_set:
-            member.token_cap_day = payload.token_cap_day
-        if payload.token_cap_week_set:
-            member.token_cap_week = payload.token_cap_week
-        if payload.token_cap_month_set:
-            member.token_cap_month = payload.token_cap_month
-        if payload.allowed_models_set:
-            member.allowed_models = serialize_allowed_models(payload.allowed_models)
-        if payload.notes_set:
-            member.notes = _normalize_optional_text(payload.notes)
-        provider_pool_share.apply_pool_share_update(member, payload.pool_share)
+            changes["name"] = name
+        changes |= _special_member_changes(member, payload)
+        self._repository.apply_changes(member, changes)
         member.updated_at = utcnow()
 
         await self._repository.commit()
@@ -367,13 +256,13 @@ class TeamService:
         invalidate_team_member_caches()
         await bump_api_key_cache_namespace()
 
-    async def get_member_usage(self, member_id: str, window: str) -> TeamMemberUsageDetail:
+    async def get_member_usage(self, member_id: str, window: str) -> TeamMemberUsageResponse:
         member = await self._require_member(member_id)
         if window not in TEAM_WINDOWS:
             raise TeamValidationError(f"Unknown window: {window}")
         now = utcnow()
         since = window_start(window, now)
-        return TeamMemberUsageDetail(
+        return TeamMemberUsageResponse(
             member_id=member.id,
             window=window,
             window_start=since,
@@ -383,8 +272,7 @@ class TeamService:
             series=await self._repository.aggregate_usage_by_day(member.id, since=since),
         )
 
-    async def get_member_self_status(self, member_id: str) -> TeamMemberSelfStatus | None:
-
+    async def get_member_self_status(self, member_id: str) -> V1UsageMemberResponse | None:
         member = await self._repository.get_by_id(member_id)
         if member is None:
             return None
@@ -392,24 +280,33 @@ class TeamService:
         now = utcnow()
         usage = {window: await self._usage_for_window(member.id, window, now=now) for window in TEAM_WINDOWS}
         pool_windows = await provider_pool_share.member_pool_share_windows(self._repository._session, member, now=now)
-        return TeamMemberSelfStatus(
+        return V1UsageMemberResponse(
             id=member.id,
             name=member.name,
             status=status_value(member.status),
             gate=compute_gate(member, usage, pool_windows),
-            pool_share_percent=_optional_float(member.pool_share_percent),
-            pool_share_percent_by_provider=provider_pool_share.member_pool_share_percent_by_provider(member),
-            pool_windows=pool_windows,
             allowed_models=deserialize_allowed_models(member.allowed_models),
+            pool_share_percent=None if member.pool_share_percent is None else float(member.pool_share_percent),
+            pool_share_percent_by_provider=provider_pool_share.member_pool_share_percent_by_provider(member),
+            pool_windows=[
+                V1UsagePoolWindowResponse(
+                    window=pool_window.window,
+                    used_percent=pool_window.used_percent,
+                    limit_percent=pool_window.limit_percent,
+                    reset_at=pool_window.reset_at.isoformat() + "Z",
+                    provider=pool_window.provider,
+                )
+                for pool_window in pool_windows
+            ],
             windows=[
-                TeamMemberWindowStatus(
+                V1UsageMemberWindowResponse(
                     window=window,
-                    cost_cap_usd=_optional_float(cap_for(member, window, "cost")),
-                    token_cap=_optional_int(cap_for(member, window, "token")),
+                    cost_cap_usd=_optional_float(cost_cap_for(member, window)),
+                    token_cap=_optional_int(token_cap_for(member, window)),
                     cost_usd=usage[window].cost_usd,
                     tokens=usage[window].tokens,
-                    window_start=window_start(window, now),
-                    window_end=window_end(window, now),
+                    window_start=window_start(window, now).isoformat() + "Z",
+                    window_end=window_end(window, now).isoformat() + "Z",
                 )
                 for window in TEAM_WINDOWS
             ],
@@ -420,6 +317,27 @@ class TeamService:
         if member is None:
             raise TeamMemberNotFoundError(f"Team member not found: {member_id}")
         return member
+
+
+def _special_member_changes(member: TeamMember, payload: TeamMemberUpdateRequest) -> dict[str, object]:
+    fields = payload.model_fields_set
+    changes: dict[str, object] = {}
+    if "email" in fields:
+        changes["email"] = _normalize_optional_text(payload.email)
+    if "status" in fields and payload.status is not None:
+        changes["status"] = TeamMemberStatus(_normalize_status(payload.status))
+    if "allowed_models" in fields:
+        changes["allowed_models"] = serialize_allowed_models(payload.allowed_models)
+    if "notes" in fields:
+        changes["notes"] = _normalize_optional_text(payload.notes)
+    if "pool_share_percent_by_provider" in fields:
+        changes["pool_share_percent_by_provider"] = provider_pool_share.merge_pool_share_percent_by_provider(
+            member,
+            payload.pool_share_percent_by_provider,
+        )
+    if "pool_share_account_ids" in fields:
+        changes["pool_share_account_ids"] = sorted(set(payload.pool_share_account_ids or [])) or None
+    return changes
 
 
 def _normalize_status(status: str | None) -> str:
@@ -443,8 +361,8 @@ def _normalize_optional_text(value: str | None) -> str | None:
     return normalized or None
 
 
-def _empty_usage() -> dict[str, TeamUsageTotals]:
-    return {window: TeamUsageTotals(cost_usd=0.0, tokens=0) for window in TEAM_WINDOWS}
+def _empty_usage() -> dict[str, TeamUsageWindowResponse]:
+    return {window: TeamUsageWindowResponse(cost_usd=0.0, tokens=0) for window in TEAM_WINDOWS}
 
 
 def _over_cap_error(window: str, now: datetime, detail: str) -> TeamMemberOverCapError:
@@ -457,23 +375,22 @@ def _over_cap_error(window: str, now: datetime, detail: str) -> TeamMemberOverCa
 
 
 def _reset_text(reset_at: datetime) -> str:
-
     return reset_at.strftime("%a %H:%M UTC")
 
 
-def _to_member_data(
+def _to_member_response(
     member: TeamMember,
     *,
-    usage: dict[str, TeamUsageTotals],
+    usage: dict[str, TeamUsageWindowResponse],
     keys: list[ApiKey],
-    pool_windows: list[PoolWindow] | None = None,
-) -> TeamMemberData:
-    status = status_value(member.status)
-    return TeamMemberData(
+    pool_windows: list[TeamPoolWindowResponse] | None = None,
+) -> TeamMemberResponse:
+    empty = TeamUsageWindowResponse(cost_usd=0.0, tokens=0)
+    return TeamMemberResponse(
         id=member.id,
         name=member.name,
         email=member.email,
-        status=status,
+        status=status_value(member.status),
         cost_cap_day_usd=_optional_float(member.cost_cap_day_usd),
         cost_cap_week_usd=_optional_float(member.cost_cap_week_usd),
         cost_cap_month_usd=_optional_float(member.cost_cap_month_usd),
@@ -484,7 +401,11 @@ def _to_member_data(
         notes=member.notes,
         created_at=to_utc_naive(member.created_at),
         updated_at=to_utc_naive(member.updated_at),
-        usage=usage,
+        usage=TeamUsageResponse(
+            day=usage.get("day", empty),
+            week=usage.get("week", empty),
+            month=usage.get("month", empty),
+        ),
         gate=compute_gate(member, usage, pool_windows),
         pool_share_percent=_optional_float(member.pool_share_percent),
         pool_share_percent_by_provider=provider_pool_share.member_pool_share_percent_by_provider(member),
@@ -492,7 +413,7 @@ def _to_member_data(
         pool_share_known=bool(pool_windows),
         pool_share_account_ids=member.pool_share_account_ids,
         keys=[
-            TeamMemberKeyData(
+            TeamMemberKeyResponse(
                 id=key.id,
                 name=key.name,
                 key_prefix=key.key_prefix,
@@ -504,9 +425,9 @@ def _to_member_data(
     )
 
 
-def _optional_float(value: object) -> float | None:
-    return None if value is None else float(value)  # type: ignore[arg-type]
+def _optional_float(value: float | None) -> float | None:
+    return None if value is None else float(value)
 
 
-def _optional_int(value: object) -> int | None:
-    return None if value is None else int(value)  # type: ignore[arg-type]
+def _optional_int(value: int | None) -> int | None:
+    return None if value is None else int(value)

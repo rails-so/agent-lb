@@ -1,14 +1,44 @@
 from __future__ import annotations
 
+import math
+import re
+from collections.abc import Mapping
 from datetime import date, datetime
 
 from pydantic import Field, field_validator
 
 from app.modules.shared.schemas import DashboardModel
-from app.modules.team.provider_pool_share import validate_pool_share_percent_by_provider
 
 TEAM_STATUS_PATTERN = r"^(active|suspended)$"
 TEAM_WINDOW_PATTERN = r"^(day|week|month)$"
+_PROVIDER_KEY_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def _validate_share_value(value: object, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{label} must be a number")
+    numeric = float(value)
+    if not math.isfinite(numeric) or numeric < 0.001 or numeric > 100:
+        raise ValueError(f"{label} must be between 0.001 and 100")
+    if abs(numeric * 1000 - round(numeric * 1000)) > 1e-8:
+        raise ValueError(f"{label} must have at most three decimal places")
+    return numeric
+
+
+def validate_pool_share_percent_by_provider(
+    raw: Mapping[str, float | None] | None,
+) -> dict[str, float | None] | None:
+    if raw is None:
+        return None
+    validated: dict[str, float | None] = {}
+    for key, value in raw.items():
+        provider = key.strip().lower() if isinstance(key, str) else ""
+        if not provider or not _PROVIDER_KEY_PATTERN.match(provider):
+            raise ValueError(f"Invalid provider key for pool_share_percent_by_provider: {key!r}")
+        validated[provider] = (
+            None if value is None else _validate_share_value(value, f"pool_share_percent_by_provider[{provider}]")
+        )
+    return validated
 
 
 class TeamUsageWindowResponse(DashboardModel):
@@ -63,7 +93,20 @@ class TeamMemberResponse(DashboardModel):
     keys: list[TeamMemberKeyResponse] = Field(default_factory=list)
 
 
-class _PoolShareRequest(DashboardModel):
+class _TeamMemberRequestBase(DashboardModel):
+    email: str | None = Field(default=None, max_length=320)
+    status: str | None = Field(default=None, pattern=TEAM_STATUS_PATTERN)
+    cost_cap_day_usd: float | None = Field(default=None, gt=0)
+    cost_cap_week_usd: float | None = Field(default=None, gt=0)
+    cost_cap_month_usd: float | None = Field(default=None, gt=0)
+    token_cap_day: int | None = Field(default=None, gt=0)
+    token_cap_week: int | None = Field(default=None, gt=0)
+    token_cap_month: int | None = Field(default=None, gt=0)
+    pool_share_percent: float | None = Field(default=None, ge=0.001, le=100)
+    pool_share_percent_by_provider: dict[str, float | None] | None = None
+    allowed_models: list[str] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+
     @field_validator("pool_share_percent", check_fields=False)
     @classmethod
     def validate_pool_share_precision(cls, value: float | None) -> float | None:
@@ -77,37 +120,13 @@ class _PoolShareRequest(DashboardModel):
         return validate_pool_share_percent_by_provider(value)
 
 
-class TeamMemberCreateRequest(_PoolShareRequest):
+class TeamMemberCreateRequest(_TeamMemberRequestBase):
     name: str = Field(min_length=1, max_length=128)
-    email: str | None = Field(default=None, max_length=320)
-    status: str | None = Field(default=None, pattern=TEAM_STATUS_PATTERN)
-    cost_cap_day_usd: float | None = Field(default=None, gt=0)
-    cost_cap_week_usd: float | None = Field(default=None, gt=0)
-    cost_cap_month_usd: float | None = Field(default=None, gt=0)
-    token_cap_day: int | None = Field(default=None, gt=0)
-    token_cap_week: int | None = Field(default=None, gt=0)
-    token_cap_month: int | None = Field(default=None, gt=0)
-    pool_share_percent: float | None = Field(default=None, ge=0.001, le=100)
-    pool_share_percent_by_provider: dict[str, float | None] | None = None
-    allowed_models: list[str] | None = None
-    notes: str | None = Field(default=None, max_length=4000)
 
 
-class TeamMemberUpdateRequest(_PoolShareRequest):
+class TeamMemberUpdateRequest(_TeamMemberRequestBase):
     name: str | None = Field(default=None, min_length=1, max_length=128)
-    email: str | None = Field(default=None, max_length=320)
-    status: str | None = Field(default=None, pattern=TEAM_STATUS_PATTERN)
-    cost_cap_day_usd: float | None = Field(default=None, gt=0)
-    cost_cap_week_usd: float | None = Field(default=None, gt=0)
-    cost_cap_month_usd: float | None = Field(default=None, gt=0)
-    token_cap_day: int | None = Field(default=None, gt=0)
-    token_cap_week: int | None = Field(default=None, gt=0)
-    token_cap_month: int | None = Field(default=None, gt=0)
-    pool_share_percent: float | None = Field(default=None, ge=0.001, le=100)
-    pool_share_percent_by_provider: dict[str, float | None] | None = None
     pool_share_account_ids: list[str] | None = None
-    allowed_models: list[str] | None = None
-    notes: str | None = Field(default=None, max_length=4000)
 
 
 class TeamMemberKeyCreateRequest(DashboardModel):

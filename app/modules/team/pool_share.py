@@ -11,18 +11,10 @@ from app.core.usage import capacity_for_plan
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, RequestLog
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
+from app.modules.team.schemas import TeamPoolWindowResponse
 
 _CACHE_SECONDS = 5.0
 _CACHE_SIZE = 1024
-
-
-@dataclass(frozen=True, slots=True)
-class PoolWindow:
-    window: str
-    used_percent: float
-    limit_percent: float
-    reset_at: datetime
-    provider: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,7 +36,7 @@ class _Totals:
 
 
 _CacheKey = tuple[str, float, tuple[str, ...] | None, str | None]
-_members: dict[_CacheKey, tuple[float, list[PoolWindow]]] = {}
+_members: dict[_CacheKey, tuple[float, list[TeamPoolWindowResponse]]] = {}
 _cache_generation = 0
 
 
@@ -54,7 +46,7 @@ def reset_pool_share_cache() -> None:
     _members.clear()
 
 
-def _cache_put(key: _CacheKey, value: tuple[float, list[PoolWindow]], now: float) -> None:
+def _cache_put(key: _CacheKey, value: tuple[float, list[TeamPoolWindowResponse]], now: float) -> None:
 
     for expired in [entry for entry, (deadline, _) in _members.items() if deadline <= now]:
         _members.pop(expired, None)
@@ -223,7 +215,7 @@ async def pool_share_windows(
     now: datetime,
     account_ids: list[str] | None = None,
     provider: str | None = None,
-) -> list[PoolWindow]:
+) -> list[TeamPoolWindowResponse]:
     clock = time.monotonic()
     generation = _cache_generation
     cache_key = (member_id, limit, None if account_ids is None else tuple(sorted(account_ids)), provider)
@@ -257,11 +249,11 @@ async def pool_share_windows(
             ),
         )
         result.append(
-            PoolWindow(
-                _window_label(length),
-                sum(value for _, value in entries) / len(entries),
-                limit,
-                reset,
+            TeamPoolWindowResponse(
+                window=_window_label(length),
+                used_percent=sum(value for _, value in entries) / len(entries),
+                limit_percent=limit,
+                reset_at=reset,
                 provider=provider,
             )
         )

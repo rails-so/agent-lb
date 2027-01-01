@@ -11,29 +11,17 @@ from app.dependencies import TeamContext, get_team_context
 from app.modules.api_keys.api import _to_response as _api_key_to_response
 from app.modules.api_keys.schemas import ApiKeyCreateResponse
 from app.modules.api_keys.service_data import ApiKeyCreateData, ApiKeyValidationError, MemberKeyScopeRequiredError
-from app.modules.team.provider_pool_share import PoolShareUpdate
 from app.modules.team.schemas import (
     TeamMemberCreateRequest,
     TeamMemberKeyCreateRequest,
-    TeamMemberKeyResponse,
     TeamMemberResponse,
     TeamMemberUpdateRequest,
     TeamMemberUsageResponse,
     TeamOnboardingResponse,
     TeamOnboardingSnippets,
-    TeamPoolWindowResponse,
-    TeamUsageDayResponse,
-    TeamUsageModelResponse,
-    TeamUsageResponse,
-    TeamUsageWindowResponse,
 )
 from app.modules.team.service import (
-    TeamMemberCaps,
-    TeamMemberCreateData,
-    TeamMemberData,
     TeamMemberNotFoundError,
-    TeamMemberUpdateData,
-    TeamMemberUsageDetail,
     TeamValidationError,
     bump_api_key_cache_namespace,
     invalidate_team_member_caches,
@@ -46,99 +34,11 @@ router = APIRouter(
 )
 
 
-def _to_member_response(member: TeamMemberData) -> TeamMemberResponse:
-    return TeamMemberResponse(
-        id=member.id,
-        name=member.name,
-        email=member.email,
-        status=member.status,
-        cost_cap_day_usd=member.cost_cap_day_usd,
-        cost_cap_week_usd=member.cost_cap_week_usd,
-        cost_cap_month_usd=member.cost_cap_month_usd,
-        token_cap_day=member.token_cap_day,
-        token_cap_week=member.token_cap_week,
-        token_cap_month=member.token_cap_month,
-        allowed_models=member.allowed_models,
-        notes=member.notes,
-        created_at=member.created_at,
-        updated_at=member.updated_at,
-        usage=TeamUsageResponse(
-            day=_to_window_response(member, "day"),
-            week=_to_window_response(member, "week"),
-            month=_to_window_response(member, "month"),
-        ),
-        gate=member.gate,
-        pool_share_percent=member.pool_share_percent,
-        pool_share_percent_by_provider=member.pool_share_percent_by_provider,
-        pool_share_known=member.pool_share_known,
-        pool_share_account_ids=member.pool_share_account_ids,
-        pool_share=[
-            TeamPoolWindowResponse(
-                window=window.window,
-                used_percent=window.used_percent,
-                limit_percent=window.limit_percent,
-                reset_at=window.reset_at,
-                provider=window.provider,
-            )
-            for window in member.pool_share
-        ],
-        keys=[
-            TeamMemberKeyResponse(
-                id=key.id,
-                name=key.name,
-                key_prefix=key.key_prefix,
-                is_active=key.is_active,
-                last_used_at=key.last_used_at,
-            )
-            for key in member.keys
-        ],
-    )
-
-
-def _to_window_response(member: TeamMemberData, window: str) -> TeamUsageWindowResponse:
-    totals = member.usage.get(window)
-    if totals is None:
-        return TeamUsageWindowResponse(cost_usd=0.0, tokens=0)
-    return TeamUsageWindowResponse(cost_usd=totals.cost_usd, tokens=totals.tokens)
-
-
-def _to_usage_response(detail: TeamMemberUsageDetail) -> TeamMemberUsageResponse:
-    return TeamMemberUsageResponse(
-        member_id=detail.member_id,
-        window=detail.window,
-        window_start=detail.window_start,
-        window_end=detail.window_end,
-        totals=TeamUsageWindowResponse(cost_usd=detail.totals.cost_usd, tokens=detail.totals.tokens),
-        models=[
-            TeamUsageModelResponse(
-                model=row.model,
-                cost_usd=row.cost_usd,
-                tokens=row.tokens,
-                requests=row.requests,
-            )
-            for row in detail.models
-        ],
-        series=[TeamUsageDayResponse(day=row.day, cost_usd=row.cost_usd, tokens=row.tokens) for row in detail.series],
-    )
-
-
-def _caps_from_payload(payload: TeamMemberCreateRequest) -> TeamMemberCaps:
-    return TeamMemberCaps(
-        cost_cap_day_usd=payload.cost_cap_day_usd,
-        cost_cap_week_usd=payload.cost_cap_week_usd,
-        cost_cap_month_usd=payload.cost_cap_month_usd,
-        token_cap_day=payload.token_cap_day,
-        token_cap_week=payload.token_cap_week,
-        token_cap_month=payload.token_cap_month,
-    )
-
-
 @router.get("/members", response_model=list[TeamMemberResponse])
 async def list_team_members(
     context: TeamContext = Depends(get_team_context),
 ) -> list[TeamMemberResponse]:
-    members = await context.service.list_members()
-    return [_to_member_response(member) for member in members]
+    return await context.service.list_members()
 
 
 @router.post("/members", response_model=TeamMemberResponse)
@@ -148,18 +48,7 @@ async def create_team_member(
     context: TeamContext = Depends(get_team_context),
 ) -> TeamMemberResponse:
     try:
-        member = await context.service.create_member(
-            TeamMemberCreateData(
-                name=payload.name,
-                email=payload.email,
-                caps=_caps_from_payload(payload),
-                allowed_models=payload.allowed_models,
-                notes=payload.notes,
-                status=payload.status or "active",
-                pool_share_percent=payload.pool_share_percent,
-                pool_share_percent_by_provider=payload.pool_share_percent_by_provider,
-            )
-        )
+        member = await context.service.create_member(payload)
     except TeamValidationError as exc:
         raise DashboardBadRequestError(str(exc), code="invalid_team_member_payload") from exc
     AuditService.log_async(
@@ -167,7 +56,7 @@ async def create_team_member(
         actor_ip=resolve_request_client_host(request),
         details={"member_id": member.id},
     )
-    return _to_member_response(member)
+    return member
 
 
 @router.patch("/members/{member_id}", response_model=TeamMemberResponse)
@@ -177,41 +66,8 @@ async def update_team_member(
     payload: TeamMemberUpdateRequest = Body(...),
     context: TeamContext = Depends(get_team_context),
 ) -> TeamMemberResponse:
-    fields = payload.model_fields_set
-    update = TeamMemberUpdateData(
-        name=payload.name,
-        name_set="name" in fields,
-        email=payload.email,
-        email_set="email" in fields,
-        status=payload.status,
-        status_set="status" in fields,
-        cost_cap_day_usd=payload.cost_cap_day_usd,
-        cost_cap_day_usd_set="cost_cap_day_usd" in fields,
-        cost_cap_week_usd=payload.cost_cap_week_usd,
-        cost_cap_week_usd_set="cost_cap_week_usd" in fields,
-        cost_cap_month_usd=payload.cost_cap_month_usd,
-        cost_cap_month_usd_set="cost_cap_month_usd" in fields,
-        token_cap_day=payload.token_cap_day,
-        token_cap_day_set="token_cap_day" in fields,
-        token_cap_week=payload.token_cap_week,
-        token_cap_week_set="token_cap_week" in fields,
-        token_cap_month=payload.token_cap_month,
-        token_cap_month_set="token_cap_month" in fields,
-        allowed_models=payload.allowed_models,
-        allowed_models_set="allowed_models" in fields,
-        notes=payload.notes,
-        notes_set="notes" in fields,
-        pool_share=PoolShareUpdate(
-            percent=payload.pool_share_percent,
-            percent_set="pool_share_percent" in fields,
-            percent_by_provider=payload.pool_share_percent_by_provider,
-            percent_by_provider_set="pool_share_percent_by_provider" in fields,
-            account_ids=payload.pool_share_account_ids,
-            account_ids_set="pool_share_account_ids" in fields,
-        ),
-    )
     try:
-        member = await context.service.update_member(member_id, update)
+        member = await context.service.update_member(member_id, payload)
     except TeamMemberNotFoundError as exc:
         raise DashboardNotFoundError(str(exc)) from exc
     except TeamValidationError as exc:
@@ -219,9 +75,9 @@ async def update_team_member(
     AuditService.log_async(
         "team_member_updated",
         actor_ip=resolve_request_client_host(request),
-        details={"member_id": member.id, "changed_fields": sorted(fields)},
+        details={"member_id": member.id, "changed_fields": sorted(payload.model_fields_set)},
     )
-    return _to_member_response(member)
+    return member
 
 
 @router.delete("/members/{member_id}")
@@ -291,12 +147,11 @@ async def get_team_member_usage(
     context: TeamContext = Depends(get_team_context),
 ) -> TeamMemberUsageResponse:
     try:
-        detail = await context.service.get_member_usage(member_id, window)
+        return await context.service.get_member_usage(member_id, window)
     except TeamMemberNotFoundError as exc:
         raise DashboardNotFoundError(str(exc)) from exc
     except TeamValidationError as exc:
         raise DashboardBadRequestError(str(exc), code="invalid_team_window") from exc
-    return _to_usage_response(detail)
 
 
 @router.get("/members/{member_id}/onboarding", response_model=TeamOnboardingResponse)

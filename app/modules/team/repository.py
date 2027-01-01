@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
 from datetime import date, datetime
 
 from sqlalchemy import func, select
@@ -9,27 +9,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.access_models import TeamMember
 from app.db.request_models import ApiKey, RequestLog
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
+from app.modules.team.schemas import TeamUsageDayResponse, TeamUsageModelResponse, TeamUsageWindowResponse
 
-
-@dataclass(frozen=True, slots=True)
-class TeamUsageTotals:
-    cost_usd: float
-    tokens: int
-
-
-@dataclass(frozen=True, slots=True)
-class TeamUsageModelRow:
-    model: str
-    cost_usd: float
-    tokens: int
-    requests: int
-
-
-@dataclass(frozen=True, slots=True)
-class TeamUsageDayRow:
-    day: date
-    cost_usd: float
-    tokens: int
+_PROTECTED_COLUMNS = frozenset({"id", "created_at", "updated_at"})
+_UPDATABLE_COLUMNS = frozenset(TeamMember.__table__.columns.keys()) - _PROTECTED_COLUMNS
 
 
 def _total_tokens_expression():
@@ -60,6 +43,12 @@ class TeamRepository:
     async def list_all(self) -> list[TeamMember]:
         result = await self._session.execute(select(TeamMember).order_by(TeamMember.name.asc()))
         return list(result.scalars().all())
+
+    def apply_changes(self, member: TeamMember, changes: Mapping[str, object]) -> None:
+        for field_name, value in changes.items():
+            if field_name not in _UPDATABLE_COLUMNS:
+                raise ValueError(f"Unknown team member field: {field_name}")
+            setattr(member, field_name, value)
 
     async def delete(self, member_id: str) -> bool:
         row = await self.get_by_id(member_id)
@@ -96,7 +85,7 @@ class TeamRepository:
                 grouped.setdefault(row.member_id, []).append(row)
         return grouped
 
-    async def aggregate_usage(self, member_id: str, *, since: datetime) -> TeamUsageTotals:
+    async def aggregate_usage(self, member_id: str, *, since: datetime) -> TeamUsageWindowResponse:
         member_key_ids = select(ApiKey.id).where(ApiKey.member_id == member_id)
         stmt = select(
             func.coalesce(func.sum(RequestLog.cost_usd), 0.0),
@@ -107,9 +96,9 @@ class TeamRepository:
             exclude_forwarded_edge_logs(),
         )
         cost_usd, tokens = (await self._session.execute(stmt)).one()
-        return TeamUsageTotals(cost_usd=float(cost_usd or 0.0), tokens=int(tokens or 0))
+        return TeamUsageWindowResponse(cost_usd=float(cost_usd or 0.0), tokens=int(tokens or 0))
 
-    async def aggregate_usage_by_model(self, member_id: str, *, since: datetime) -> list[TeamUsageModelRow]:
+    async def aggregate_usage_by_model(self, member_id: str, *, since: datetime) -> list[TeamUsageModelResponse]:
         member_key_ids = select(ApiKey.id).where(ApiKey.member_id == member_id)
         stmt = (
             select(
@@ -128,7 +117,7 @@ class TeamRepository:
         )
         rows = (await self._session.execute(stmt)).all()
         return [
-            TeamUsageModelRow(
+            TeamUsageModelResponse(
                 model=str(model),
                 cost_usd=float(cost_usd or 0.0),
                 tokens=int(tokens or 0),
@@ -137,7 +126,7 @@ class TeamRepository:
             for model, cost_usd, tokens, requests in rows
         ]
 
-    async def aggregate_usage_by_day(self, member_id: str, *, since: datetime) -> list[TeamUsageDayRow]:
+    async def aggregate_usage_by_day(self, member_id: str, *, since: datetime) -> list[TeamUsageDayResponse]:
         member_key_ids = select(ApiKey.id).where(ApiKey.member_id == member_id)
         day_expression = func.date(RequestLog.requested_at)
         stmt = (
@@ -156,7 +145,7 @@ class TeamRepository:
         )
         rows = (await self._session.execute(stmt)).all()
         return [
-            TeamUsageDayRow(
+            TeamUsageDayResponse(
                 day=_coerce_date(day_value),
                 cost_usd=float(cost_usd or 0.0),
                 tokens=int(tokens or 0),

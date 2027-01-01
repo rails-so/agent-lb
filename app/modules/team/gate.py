@@ -2,8 +2,9 @@ from __future__ import annotations
 
 from app.db.session import get_background_session
 from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.proxy.schemas import V1UsageMemberResponse
 from app.modules.team.repository import TeamRepository
-from app.modules.team.service import TeamMemberSelfStatus, TeamService
+from app.modules.team.service import TeamService
 
 
 async def check_member_gate(
@@ -12,7 +13,6 @@ async def check_member_gate(
     model: str | None,
     provider: str | None = None,
 ) -> None:
-
     if api_key is None or getattr(api_key, "member_id", None) is None:
         return
 
@@ -20,8 +20,7 @@ async def check_member_gate(
         await TeamService(TeamRepository(session)).check_member_gate(api_key, model, provider=provider)
 
 
-async def get_member_self_status(api_key: ApiKeyData | None) -> TeamMemberSelfStatus | None:
-
+async def get_member_self_status(api_key: ApiKeyData | None) -> V1UsageMemberResponse | None:
     member_id = None if api_key is None else getattr(api_key, "member_id", None)
     if member_id is None:
         return None
