@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import inspect
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from datetime import datetime
 from hashlib import sha256
@@ -354,26 +353,3 @@ def clean_optional(value: str | None) -> str | None:
         return None
     cleaned = value.strip()
     return cleaned or None
-
-
-async def call_with_supported_optional_kwargs(
-    func: Callable[..., Awaitable[Any]],
-    /,
-    *args: Any,
-    optional_kwargs: Mapping[str, Any],
-    **required_kwargs: Any,
-) -> Any:
-    kwargs = dict(required_kwargs)
-    kwargs.update(optional_kwargs)
-    try:
-        signature = inspect.signature(func)
-    except (TypeError, ValueError):
-        signature = None
-    accepts_var_keyword = signature is not None and any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in signature.parameters.values()
-    )
-    if signature is not None and not accepts_var_keyword:
-        for name in optional_kwargs:
-            if name not in signature.parameters:
-                kwargs.pop(name, None)
-    return await func(*args, **kwargs)

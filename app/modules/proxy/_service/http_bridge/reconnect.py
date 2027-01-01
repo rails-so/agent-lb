@@ -189,7 +189,6 @@ class _HTTPBridgeReconnectMixin:
                         account,
                         connect_headers,
                         timeout_seconds=_remaining_budget_seconds(deadline),
-                        request_state=request_state,
                     )
                     _record_same_account_takeover(
                         preferred_account_id=session.account.id,
@@ -214,7 +213,6 @@ class _HTTPBridgeReconnectMixin:
                             account,
                             connect_headers,
                             timeout_seconds=_remaining_budget_seconds(deadline),
-                            request_state=request_state,
                         )
                         _record_same_account_takeover(
                             preferred_account_id=session.account.id,

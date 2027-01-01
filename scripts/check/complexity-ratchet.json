@@ -501,7 +501,7 @@
     "FBT002": 2
   },
   "app/modules/accounts/auth_exchange.py": {
-    "ANN401": 4,
+    "ANN401": 1,
     "C901": 1,
     "FBT003": 10,
     "PLR0912": 1,

@@ -37,8 +37,6 @@ class SettingsRepository:
             id=_SETTINGS_ID,
             sticky_threads_enabled=True,
             upstream_stream_transport="default",
-            upstream_proxy_routing_enabled=False,
-            upstream_proxy_default_pool_id=None,
             prefer_earlier_reset_accounts=True,
             prefer_earlier_reset_window="secondary",
             routing_strategy="capacity_weighted",

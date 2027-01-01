@@ -197,9 +197,6 @@ from app.modules.proxy.service_helpers import (
     _await_cancelled_task as _await_cancelled_task,
 )
 from app.modules.proxy.service_helpers import (
-    _call_with_supported_optional_kwargs as _call_with_supported_optional_kwargs,
-)
-from app.modules.proxy.service_helpers import (
     _estimated_lease_tokens_from_request_usage_budget as _estimated_lease_tokens_from_request_usage_budget,
 )
 from app.modules.proxy.service_helpers import (
@@ -240,9 +237,6 @@ from app.modules.proxy.service_helpers import (
 )
 from app.modules.proxy.service_helpers import (
     _service_tier_from_event_payload as _service_tier_from_event_payload,
-)
-from app.modules.proxy.service_helpers import (
-    _supported_optional_kwargs as _supported_optional_kwargs,
 )
 from app.modules.proxy.work_admission import WorkAdmissionController
 

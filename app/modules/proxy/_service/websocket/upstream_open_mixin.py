@@ -126,11 +126,9 @@ class _WebSocketUpstreamOpenMixin:
                     request_state=request_state,
                 )
                 return None
-            upstream = await _facade()._call_with_supported_optional_kwargs(
-                proxy._open_upstream_websocket_with_budget,
+            upstream = await proxy._open_upstream_websocket_with_budget(
                 account,
                 headers,
-                optional_kwargs={"request_state": request_state},
                 timeout_seconds=remaining_budget,
             )
             return account, upstream
@@ -259,7 +257,6 @@ class _WebSocketUpstreamOpenMixin:
                 account,
                 headers,
                 timeout_seconds=remaining_budget,
-                request_state=request_state,
             )
         except ProxyResponseError as exc:
             if _facade()._is_proxy_budget_exhausted_error(exc):
@@ -333,14 +330,13 @@ class _WebSocketUpstreamOpenMixin:
         headers: dict[str, str],
         *,
         timeout_seconds: float,
-        request_state: "_WebSocketRequestState | None" = None,
     ) -> UpstreamResponsesWebSocket:
         proxy = cast(_WebSocketServiceProtocol, self)
         _ = proxy
         started_at = time.monotonic()
         try:
             with anyio.fail_after(timeout_seconds):
-                return await proxy._open_upstream_websocket(account, headers, request_state=request_state)
+                return await proxy._open_upstream_websocket(account, headers)
         except TimeoutError:
             if time.monotonic() - started_at < timeout_seconds:
                 raise
@@ -350,8 +346,6 @@ class _WebSocketUpstreamOpenMixin:
         self,
         account: Account,
         headers: dict[str, str],
-        *,
-        request_state: "_WebSocketRequestState | None" = None,
     ) -> UpstreamResponsesWebSocket:
         proxy = cast(_WebSocketServiceProtocol, self)
         _ = proxy

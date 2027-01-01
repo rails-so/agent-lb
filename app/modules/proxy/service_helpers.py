@@ -1,10 +1,9 @@
 from __future__ import annotations
 
 import asyncio
-import inspect
 import logging
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Mapping
 from typing import NoReturn, TypeVar
 
 from app.core.balancer import ResetPreferenceWindow, RoutingStrategy
@@ -32,7 +31,6 @@ logger = logging.getLogger("app.modules.proxy.service")
 
 _TASK_CANCEL_TIMEOUT_SECONDS = 1.0
 _TaskResultT = TypeVar("_TaskResultT")
-_CallResultT = TypeVar("_CallResultT")
 _DEFAULT_PROXY_ADMISSION_WAIT_TIMEOUT_SECONDS = 10.0
 
 _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE = "security_work_authorization_required"
@@ -192,40 +190,6 @@ def _routing_strategy(settings: DashboardSettings) -> RoutingStrategy:
     if value == "fill_first":
         return "fill_first"
     return "capacity_weighted"
-
-
-async def _call_with_supported_optional_kwargs(
-    func: Callable[..., Awaitable[_CallResultT]],
-    /,
-    *args: object,
-    optional_kwargs: Mapping[str, object],
-    **required_kwargs: object,
-) -> _CallResultT:
-    return await func(*args, **_supported_optional_kwargs(func, optional_kwargs, required_kwargs))
-
-
-def _supported_optional_kwargs(
-    func: Callable[..., object],
-    optional_kwargs: Mapping[str, object],
-    required_kwargs: Mapping[str, object],
-) -> dict[str, object]:
-    kwargs: dict[str, object] = dict(required_kwargs)
-    kwargs.update(optional_kwargs)
-    if not optional_kwargs:
-        return kwargs
-    try:
-        signature = inspect.signature(func)
-    except (TypeError, ValueError):
-        return kwargs
-    accepts_var_keyword = any(
-        parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in signature.parameters.values()
-    )
-    if accepts_var_keyword:
-        return kwargs
-    for name in optional_kwargs:
-        if name not in signature.parameters:
-            kwargs.pop(name, None)
-    return kwargs
 
 
 def _prefer_earlier_reset_window(settings: DashboardSettings) -> ResetPreferenceWindow:

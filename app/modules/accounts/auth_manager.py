@@ -13,7 +13,6 @@ from app.core.auth import token_expiry_epoch_ms
 from app.core.auth.refresh import (
     RefreshError,
     TokenRefreshResult,
-    refresh_access_token,
     should_refresh,
 )
 from app.core.config.settings import Settings, get_settings
@@ -208,7 +207,6 @@ _REFRESH_SINGLEFLIGHT = _RefreshSingleflight()
 
 
 from app.modules.accounts.auth_exchange import (
-    call_with_supported_optional_kwargs,
     exchange_timeout_seconds,
     refresh_account_locked,
     refresh_token_material_fingerprint,
@@ -325,19 +323,7 @@ class AuthManager:
                 if on_exchange_start:
                     on_exchange_start()
                 return await provider.refresh_access_token(refresh_token)
-            if provider.name != OPENAI_PROVIDER_NAME:
-                return await call_with_supported_optional_kwargs(
-                    provider.refresh_access_token,
-                    refresh_token,
-                    optional_kwargs={"on_exchange_start": on_exchange_start},
-                )
-            return await call_with_supported_optional_kwargs(
-                refresh_access_token,
-                refresh_token,
-                optional_kwargs={
-                    "on_exchange_start": on_exchange_start,
-                },
-            )
+            return await provider.refresh_access_token(refresh_token, on_exchange_start=on_exchange_start)
         finally:
             if refresh_lease is not None:
                 refresh_lease.release()
