@@ -195,7 +195,6 @@ from app.modules.proxy.helpers import (
 from app.modules.proxy.load_balancer import AccountLease, AccountLeaseKind, AccountSelection, LoadBalancer
 from app.modules.proxy.mirror_tokens import pull_mirrored_account
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
-from app.modules.proxy.ring_membership import RingMembershipService
 from app.modules.proxy.selection_diagnostics import enrich_selection_error
 from app.modules.proxy.service_helpers import (
     _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE as _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE,
@@ -362,7 +361,6 @@ class ProxyService(
         self._repo_factory = repo_factory
         self._encryptor = TokenEncryptor()
         self._load_balancer = LoadBalancer(repo_factory)
-        self._ring_membership = RingMembershipService(SessionLocal)
         self._durable_bridge = DurableBridgeSessionCoordinator(SessionLocal)
         self._http_bridge_sessions: dict[_HTTPBridgeSessionKey, _HTTPBridgeSession] = {}
         self._http_bridge_inflight_sessions: dict[_HTTPBridgeSessionKey, asyncio.Future[_HTTPBridgeSession]] = {}

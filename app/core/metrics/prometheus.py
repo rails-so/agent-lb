@@ -133,16 +133,6 @@ if PROMETHEUS_AVAILABLE:
         ["outcome"],
         registry=REGISTRY,
     )
-    bridge_prompt_cache_locality_miss_total = Counter(
-        "agent_lb_bridge_prompt_cache_locality_miss_total",
-        "Total prompt-cache bridge locality misses tolerated via gateway-safe handling",
-        registry=REGISTRY,
-    )
-    bridge_soft_local_rebind_total = Counter(
-        "agent_lb_bridge_soft_local_rebind_total",
-        "Total soft-affinity bridge sessions rebound locally on a non-owner instance",
-        registry=REGISTRY,
-    )
     bridge_durable_recover_total = Counter(
         "agent_lb_bridge_durable_recover_total",
         "Total durable bridge recoveries by path",
@@ -169,18 +159,6 @@ if PROMETHEUS_AVAILABLE:
     bridge_drain_recovery_allowed_total = Counter(
         "agent_lb_bridge_drain_recovery_allowed_total",
         "Total continuity recoveries allowed while bridge drain is active",
-        registry=REGISTRY,
-    )
-    bridge_owner_mismatch_total = Counter(
-        "agent_lb_bridge_owner_mismatch_total",
-        "Total bridge owner mismatches by key strength",
-        ["strength"],
-        registry=REGISTRY,
-    )
-    bridge_local_rebind_total = Counter(
-        "agent_lb_bridge_local_rebind_total",
-        "Total bridge local rebinds by reason",
-        ["reason"],
         registry=REGISTRY,
     )
     bridge_public_contract_error_total = Counter(
@@ -306,15 +284,11 @@ else:
     circuit_breaker_state: GaugeLike | None = None
     accounts_total: GaugeLike | None = None
     bridge_instance_mismatch_total: CounterLike | None = None
-    bridge_prompt_cache_locality_miss_total: CounterLike | None = None
-    bridge_soft_local_rebind_total: CounterLike | None = None
     bridge_durable_recover_total: CounterLike | None = None
     bridge_same_account_takeover_total: CounterLike | None = None
     bridge_reattach_total: CounterLike | None = None
     bridge_first_turn_timeout_total: CounterLike | None = None
     bridge_drain_recovery_allowed_total: CounterLike | None = None
-    bridge_owner_mismatch_total: CounterLike | None = None
-    bridge_local_rebind_total: CounterLike | None = None
     bridge_public_contract_error_total: CounterLike | None = None
     continuity_owner_resolution_total: CounterLike | None = None
     continuity_fail_closed_total: CounterLike | None = None
@@ -356,13 +330,9 @@ __all__ = [
     "bridge_durable_recover_total",
     "bridge_drain_recovery_allowed_total",
     "bridge_first_turn_timeout_total",
-    "bridge_local_rebind_total",
-    "bridge_owner_mismatch_total",
     "bridge_public_contract_error_total",
-    "bridge_prompt_cache_locality_miss_total",
     "bridge_reattach_total",
     "bridge_same_account_takeover_total",
-    "bridge_soft_local_rebind_total",
     "circuit_breaker_state",
     "continuity_fail_closed_total",
     "continuity_owner_resolution_total",

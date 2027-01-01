@@ -1,23 +1,17 @@
 from __future__ import annotations
 
-from datetime import timedelta
 from hashlib import sha256
 from ipaddress import ip_address
 
 from fastapi import APIRouter, HTTPException, Request
-from sqlalchemy import select as sa_select
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.request_locality import is_trusted_client
-from app.core.utils.time import utcnow
-from app.db.federation_models import BridgeRingMember
 from app.db.pool_depth import pool_depth
 from app.db.session import get_session
 from app.modules.health.schemas import BridgeRingInfo, HealthCheckResponse, HealthResponse
-from app.modules.proxy.ring_membership import RING_STALE_THRESHOLD_SECONDS
 
 router = APIRouter(tags=["health"])
 
@@ -71,8 +65,8 @@ async def health_ready() -> HealthCheckResponse:
                 checks = {"database": "ok"}
                 status = "ok"
 
-                bridge_ring = await _get_bridge_ring_info(session)
-                failure_detail = _bridge_readiness_failure_detail(bridge_ring)
+                bridge_ring = _get_bridge_ring_info()
+                failure_detail = _bridge_readiness_failure_detail()
                 if failure_detail is not None:
                     raise HTTPException(status_code=503, detail=failure_detail)
 
@@ -137,7 +131,7 @@ async def internal_oauth_pending(request: Request) -> dict[str, object]:
     return {"pending": len(ages), "ages_seconds": ages}
 
 
-def _bridge_readiness_failure_detail(bridge_ring: BridgeRingInfo) -> str | None:
+def _bridge_readiness_failure_detail() -> str | None:
     import app.core.startup as startup_module
 
     settings = get_settings()
@@ -145,47 +139,19 @@ def _bridge_readiness_failure_detail(bridge_ring: BridgeRingInfo) -> str | None:
         return None
     if not startup_module._bridge_durable_schema_ready:
         return "Service bridge durable schema is not ready"
-    if not startup_module._bridge_registration_complete:
-        return "Service bridge registration is not complete"
-    if bridge_ring.error is not None:
-        return "Service bridge ring metadata is unavailable"
-    if bridge_ring.ring_size == 0:
-        return None
-    if bridge_ring.is_member:
-        return None
-    return "Service is not an active bridge ring member"
+    return None
 
 
-async def _get_bridge_ring_info(session: AsyncSession) -> BridgeRingInfo:
-    try:
-        settings = get_settings()
-        instance_id = getattr(settings, "http_responses_session_bridge_instance_id", None)
-
-        cutoff = utcnow() - timedelta(seconds=RING_STALE_THRESHOLD_SECONDS)
-        result = await session.execute(
-            sa_select(BridgeRingMember.instance_id)
-            .where(BridgeRingMember.last_heartbeat_at >= cutoff)
-            .order_by(BridgeRingMember.instance_id)
-        )
-        active_members = list(result.scalars().all())
-        data = ",".join(sorted(active_members))
-        fingerprint = sha256(data.encode()).hexdigest()
-        is_member = instance_id in active_members if instance_id else False
-
-        return BridgeRingInfo(
-            ring_fingerprint=fingerprint,
-            ring_size=len(active_members),
-            instance_id=instance_id,
-            is_member=is_member,
-        )
-    except Exception as e:
-        return BridgeRingInfo(
-            ring_fingerprint=None,
-            ring_size=0,
-            instance_id=None,
-            is_member=False,
-            error=f"unavailable: {type(e).__name__}",
-        )
+def _get_bridge_ring_info() -> BridgeRingInfo:
+    settings = get_settings()
+    instance_id = getattr(settings, "http_responses_session_bridge_instance_id", None)
+    fingerprint = sha256((instance_id or "").encode()).hexdigest()
+    return BridgeRingInfo(
+        ring_fingerprint=fingerprint,
+        ring_size=1,
+        instance_id=instance_id,
+        is_member=True,
+    )
 
 
 @router.get("/health/startup", response_model=HealthCheckResponse)

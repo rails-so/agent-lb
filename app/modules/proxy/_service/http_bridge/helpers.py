@@ -4,11 +4,8 @@ import json
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from ipaddress import ip_address
 from typing import Literal, Mapping
-from urllib.parse import urlparse
 
-from app.core.balancer.rendezvous_hash import select_node
 from app.core.clients.proxy import ProxyResponseError
 from app.core.config.settings import Settings
 from app.core.errors import (
@@ -64,15 +61,12 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     _parse_openai_error,
 )
-from app.modules.proxy.ring_membership import (
-    RING_STALE_THRESHOLD_SECONDS,
-    RingMembershipService,
-)
 from app.modules.proxy.service_helpers import (
     _http_bridge_request_counts_against_queue,
 )
 
 logger = logging.getLogger("app.modules.proxy.service")
+_DURABLE_BRIDGE_LEASE_TTL_SECONDS = 30.0
 
 
 def _partial_output_proxy_error_event_block(
@@ -130,7 +124,6 @@ class _HTTPBridgeRuntimeConfig:
     max_sessions: int
     queue_limit: int
     prompt_cache_idle_ttl_seconds: float
-    gateway_safe_mode: bool
     response_create_concurrency: int = 64
 
 
@@ -432,30 +425,6 @@ def _make_http_bridge_session_key(
     )
 
 
-async def _http_bridge_should_wait_for_registration(
-    self,
-    key: _HTTPBridgeSessionKey,
-    settings: Settings,
-) -> bool:
-    import app.core.startup as startup_module
-
-    if startup_module._bridge_registration_complete:
-        return False
-    if key.strength != "hard":
-        return False
-    if _http_bridge_requires_cluster_registration(settings):
-        return True
-    if self._ring_membership is None:
-        return False
-    try:
-        active_members = await self._ring_membership.list_active()
-    except Exception:
-        logger.debug("Skipping bridge registration gate because active ring lookup failed", exc_info=True)
-        return False
-    current_instance = settings.http_responses_session_bridge_instance_id
-    return any(member != current_instance for member in active_members)
-
-
 def _durable_bridge_lookup_active_owner(lookup: DurableBridgeLookup | None) -> str | None:
     if lookup is None:
         return None
@@ -482,9 +451,15 @@ def _durable_bridge_lookup_allows_local_reuse(
     return owner_instance == current_instance
 
 
-def _http_bridge_allow_durable_takeover(lookup: DurableBridgeLookup | None) -> bool:
+def _http_bridge_allow_durable_takeover(
+    lookup: DurableBridgeLookup | None,
+    *,
+    current_instance: str | None = None,
+) -> bool:
     owner_instance = _durable_bridge_lookup_active_owner(lookup)
     if owner_instance is None:
+        return True
+    if current_instance is not None and owner_instance != current_instance:
         return True
     if lookup is None:
         return False
@@ -504,68 +479,6 @@ def _http_bridge_has_durable_recovery_anchor(
     if durable_lookup is None or durable_lookup.latest_response_id is None:
         return False
     return durable_lookup.canonical_kind in {"turn_state_header", "session_header"}
-
-
-def _http_bridge_can_local_recover_without_ring(
-    *,
-    key: _HTTPBridgeSessionKey,
-    headers: Mapping[str, str],
-    previous_response_id: str | None,
-    durable_lookup: DurableBridgeLookup | None,
-) -> bool:
-    if _http_bridge_has_durable_recovery_anchor(
-        previous_response_id=previous_response_id,
-        durable_lookup=durable_lookup,
-    ):
-        return True
-    return (
-        key.affinity_kind == "session_header"
-        and previous_response_id is None
-        and _sticky_key_from_turn_state_header(headers) is None
-    )
-
-
-def _http_bridge_can_single_instance_owner_takeover_without_anchor(
-    *,
-    key: _HTTPBridgeSessionKey,
-    owner_instance: str | None,
-    current_instance: str,
-    ring: tuple[str, ...],
-) -> bool:
-    if key.strength != "hard":
-        return False
-    if owner_instance is None or owner_instance == current_instance:
-        return False
-    if len(ring) != 1:
-        return False
-    if ring[0] != current_instance:
-        return False
-    return owner_instance not in ring
-
-
-def _http_bridge_can_single_instance_prompt_cache_takeover_without_anchor(
-    *,
-    key: _HTTPBridgeSessionKey,
-    owner_instance: str | None,
-    current_instance: str,
-    ring: tuple[str, ...],
-) -> bool:
-    if key.affinity_kind != "prompt_cache":
-        return False
-    if owner_instance is None or owner_instance == current_instance:
-        return False
-    if len(ring) != 1:
-        return False
-    if ring[0] != current_instance:
-        return False
-    return owner_instance not in ring
-
-
-def _http_bridge_endpoint_matches_current_instance(owner_endpoint: str, settings: Settings) -> bool:
-    current_endpoint = settings.http_responses_session_bridge_advertise_base_url
-    if current_endpoint is None:
-        return False
-    return owner_endpoint.strip().rstrip("/") == current_endpoint.strip().rstrip("/")
 
 
 def _http_bridge_can_recover_during_drain(
@@ -620,23 +533,7 @@ def _is_missing_durable_bridge_table_error(exc: Exception) -> bool:
 
 
 def _http_bridge_durable_lease_ttl_seconds() -> float:
-    return float(RING_STALE_THRESHOLD_SECONDS)
-
-
-def _http_bridge_requires_cluster_registration(settings: Settings) -> bool:
-    if len(settings.http_responses_session_bridge_instance_ring) > 1:
-        return True
-    advertise_base_url = settings.http_responses_session_bridge_advertise_base_url
-    if advertise_base_url is None:
-        return False
-    hostname = urlparse(advertise_base_url).hostname
-    if hostname is None:
-        return False
-    try:
-        parsed_ip = ip_address(hostname)
-    except ValueError:
-        return True
-    return not parsed_ip.is_loopback
+    return _DURABLE_BRIDGE_LEASE_TTL_SECONDS
 
 
 def _effective_http_bridge_idle_ttl_seconds(
@@ -678,14 +575,6 @@ def _http_bridge_previous_response_error_envelope(
 
 def _http_bridge_continuity_lost_error_envelope() -> OpenAIErrorEnvelope:
     return previous_response_stream_incomplete_error()
-
-
-def _http_bridge_owner_lookup_unavailable_error_envelope() -> OpenAIErrorEnvelope:
-    return openai_error(
-        "upstream_unavailable",
-        "HTTP bridge owner metadata unavailable; retry later.",
-        error_type="server_error",
-    )
 
 
 def _http_bridge_should_attempt_local_previous_response_recovery(exc: ProxyResponseError) -> bool:
@@ -760,54 +649,6 @@ def _http_bridge_should_rollover_after_context_overflow(
     return True
 
 
-def _normalized_http_bridge_instance_ring(settings: Settings) -> tuple[str, tuple[str, ...]]:
-    instance_id = settings.http_responses_session_bridge_instance_id.strip()
-    if not instance_id:
-        instance_id = "agent-lb"
-    ring_entries: list[str] = []
-    for entry in settings.http_responses_session_bridge_instance_ring:
-        stripped = entry.strip()
-        if stripped:
-            ring_entries.append(stripped)
-    if not ring_entries:
-        ring_entries.append(instance_id)
-    return instance_id, tuple(sorted(set(ring_entries)))
-
-
-async def _active_http_bridge_instance_ring(
-    settings: Settings,
-    ring_membership: RingMembershipService | None,
-) -> tuple[str, tuple[str, ...]]:
-    instance_id, static_ring = _normalized_http_bridge_instance_ring(settings)
-    if ring_membership is None:
-        return instance_id, static_ring
-    try:
-        active_members = await ring_membership.list_active(require_endpoint=True)
-    except Exception:
-        logger.warning("Bridge ring lookup failed — refusing to fall back to static ring", exc_info=True)
-        raise
-    if not active_members:
-        return instance_id, (instance_id,)
-    normalized_members = tuple(
-        sorted({member.strip() for member in active_members if isinstance(member, str) and member.strip()})
-    )
-    if not normalized_members:
-        return instance_id, static_ring
-    return instance_id, normalized_members
-
-
-async def _http_bridge_owner_instance(
-    key: _HTTPBridgeSessionKey,
-    settings: Settings,
-    ring_membership: RingMembershipService | None = None,
-) -> str | None:
-    instance_id, ring = await _active_http_bridge_instance_ring(settings, ring_membership)
-    if len(ring) <= 1:
-        return instance_id
-    hash_input = f"{key.affinity_kind}:{key.affinity_key}:{key.api_key_id or ''}"
-    return select_node(hash_input, ring)
-
-
 def _http_bridge_runtime_config(
     dashboard_settings: DashboardSettings,
     app_settings: Settings,
@@ -826,18 +667,7 @@ def _http_bridge_runtime_config(
         prompt_cache_idle_ttl_seconds=float(
             dashboard_settings.http_responses_session_bridge_prompt_cache_idle_ttl_seconds,
         ),
-        gateway_safe_mode=dashboard_settings.http_responses_session_bridge_gateway_safe_mode,
     )
-
-
-def _http_bridge_owner_check_required(
-    key: _HTTPBridgeSessionKey,
-    *,
-    gateway_safe_mode: bool,
-) -> bool:
-    if key.strength == "hard":
-        return True
-    return gateway_safe_mode and key.affinity_kind == "sticky_thread"
 
 
 def _http_bridge_key_strength(key: _HTTPBridgeSessionKey) -> str:
@@ -866,8 +696,6 @@ def _log_http_bridge_event(
         "reconnect",
         "terminal_error",
         "capacity_exhausted_active_sessions",
-        "owner_mismatch",
-        "prompt_cache_locality_miss",
         "reallocation_orphan",
         "context_overflow_rollover",
     }:

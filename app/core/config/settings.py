@@ -6,13 +6,11 @@ import json
 import logging
 import os
 import re
-import socket
 import unicodedata
 from collections.abc import Mapping
 from functools import lru_cache
-from ipaddress import ip_address, ip_network
+from ipaddress import ip_network
 from pathlib import Path
-from urllib.parse import urlparse
 
 from pydantic import field_validator, model_validator
 
@@ -245,34 +243,6 @@ class Settings(SettingsFields):
             raise TypeError("dashboard_auth_proxy_header must be a string")
         return normalize_dashboard_auth_proxy_header(value)
 
-    @field_validator("http_responses_session_bridge_instance_ring", mode="before")
-    @classmethod
-    def _normalize_http_bridge_instance_ring(cls, value: StringListInput) -> list[str]:
-        if value is None:
-            return []
-        if isinstance(value, str):
-            entries = [entry.strip() for entry in value.split(",")]
-            return [entry for entry in entries if entry]
-        if isinstance(value, list):
-            normalized: list[str] = []
-            for entry in value:
-                if isinstance(entry, str):
-                    instance_id = entry.strip()
-                    if instance_id:
-                        normalized.append(instance_id)
-            return normalized
-        raise TypeError("http_responses_session_bridge_instance_ring must be a list or comma-separated string")
-
-    @field_validator("http_responses_session_bridge_advertise_base_url", mode="before")
-    @classmethod
-    def _normalize_http_bridge_advertise_base_url(cls, value: OptionalStringInput) -> str | None:
-        if value is None:
-            return None
-        if isinstance(value, str):
-            stripped = value.strip().rstrip("/")
-            return stripped or None
-        raise TypeError("http_responses_session_bridge_advertise_base_url must be a string")
-
     @field_validator("federation_peer_url", mode="before")
     @classmethod
     def _normalize_federation_peer_url(cls, value: OptionalStringInput) -> str | None:
@@ -387,29 +357,6 @@ class Settings(SettingsFields):
         return self
 
     @model_validator(mode="after")
-    def _validate_http_bridge_instance_configuration(self) -> "Settings":
-        ring = self.http_responses_session_bridge_instance_ring
-        if ring and self.http_responses_session_bridge_instance_id not in ring:
-            raise ValueError(
-                "http_responses_session_bridge_instance_id must be explicitly present in "
-                "http_responses_session_bridge_instance_ring"
-            )
-        advertise_base_url = self.http_responses_session_bridge_advertise_base_url
-        if advertise_base_url is not None:
-            hostname = urlparse(advertise_base_url).hostname
-            if hostname is None:
-                raise ValueError("http_responses_session_bridge_advertise_base_url must include a valid hostname")
-            if not bridge_advertise_hostname_is_replica_specific(
-                hostname,
-                instance_id=self.http_responses_session_bridge_instance_id,
-                multi_replica_intent=len(ring) > 1,
-            ):
-                raise ValueError(
-                    "http_responses_session_bridge_advertise_base_url must be replica-specific for bridge routing"
-                )
-        return self
-
-    @model_validator(mode="after")
     def _normalize_bulkhead_limits(self) -> "Settings":
         if self.bulkhead_proxy_http_limit is None:
             self.bulkhead_proxy_http_limit = self.bulkhead_proxy_limit
@@ -444,32 +391,3 @@ class Settings(SettingsFields):
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     return Settings()
-
-
-def bridge_advertise_hostname_is_replica_specific(
-    hostname: str,
-    *,
-    instance_id: str,
-    multi_replica_intent: bool = False,
-) -> bool:
-    pod_ip = os.getenv("POD_IP")
-    if pod_ip and hostname == pod_ip:
-        return True
-    try:
-        parsed_ip = ip_address(hostname)
-    except ValueError:
-        labels = set(hostname.split("."))
-        pod_name = os.getenv("POD_NAME", "").strip()
-        host_name = os.getenv("HOSTNAME", "").strip()
-        allowed_labels = {
-            label
-            for label in {
-                instance_id.strip(),
-                pod_name,
-                host_name,
-                socket.gethostname().strip(),
-            }
-            if label
-        }
-        return bool(labels & allowed_labels)
-    return parsed_ip.is_loopback and not multi_replica_intent

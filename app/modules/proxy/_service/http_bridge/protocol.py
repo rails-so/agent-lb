@@ -14,7 +14,6 @@ class _HTTPBridgeServiceProtocol(Protocol):
     _encryptor: Any
     _load_balancer: Any
     _http_client: Any
-    _ring_membership: Any
     _durable_bridge: Any
     _durable_bridge_coordinator: Any
     _http_bridge_sessions: Any

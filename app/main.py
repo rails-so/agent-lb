@@ -59,12 +59,6 @@ from app.modules.proxy.gemini_routes import router as gemini_router
 from app.modules.proxy.meta_service import close_http_client as close_meta_http_client
 from app.modules.proxy.models_api import router as models
 from app.modules.proxy.rate_limit_cache import get_rate_limit_headers_cache
-from app.modules.proxy.ring_membership import (
-    RING_HEARTBEAT_INTERVAL_SECONDS,
-    RING_STALE_GRACE_SECONDS,
-    RING_STALE_THRESHOLD_SECONDS,
-    RingMembershipService,
-)
 from app.modules.public_usage import api as public_usage_api
 from app.modules.quota_planner import api as quota_planner_api
 from app.modules.quota_planner.scheduler import build_quota_planner_scheduler
@@ -95,18 +89,14 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     import app.core.startup as startup_module
-    from app.bridge_startup import wait_for_bridge_advertise_endpoint
 
     startup_recorder = startup_module.StartupRecorder()
     shutdown_state = import_module("app.core.shutdown")
     metrics_server = None
     metrics_server_task: asyncio.Task[None] | None = None
-    ring_service = None
-    heartbeat_task: asyncio.Task[None] | None = None
-    instance_id = None
 
     startup_module.startup_complete = False
-    startup_module.reset_bridge_registration()
+    startup_module.reset_bridge_durable_schema_ready()
     shutdown_state.reset()
     async with startup_recorder.phase("settings_and_caches"):
         await get_settings_cache().invalidate()
@@ -114,7 +104,6 @@ async def lifespan(app: FastAPI):
         reload_additional_quota_registry()
         settings = get_settings()
     node_cache = IdentityNodeCache(settings)
-    bridge_endpoint_base_url = settings.http_responses_session_bridge_advertise_base_url
     if settings.otel_enabled:
         from app.core.tracing.otel import init_tracing
 
@@ -178,56 +167,6 @@ async def lifespan(app: FastAPI):
         await event_loop_lag_monitor.start()
     metrics_server, metrics_server_task = start_metrics_server(settings)
 
-    async def _complete_bridge_registration(svc: RingMembershipService, iid: str) -> None:
-        from app.bridge_startup import validate_bridge_advertise_endpoint_for_multi_replica
-
-        if bridge_endpoint_base_url is None:
-            await _activate_bridge_membership(svc, iid)
-            startup_module.mark_bridge_registration_complete()
-            return
-        await validate_bridge_advertise_endpoint_for_multi_replica(
-            svc=svc,
-            settings=settings,
-            instance_id=iid,
-            endpoint_base_url=bridge_endpoint_base_url,
-        )
-        await svc.register(iid, endpoint_base_url=None)
-        await wait_for_bridge_advertise_endpoint(
-            bridge_endpoint_base_url,
-            connect_timeout_seconds=settings.upstream_connect_timeout_seconds,
-        )
-        await svc.heartbeat(iid, endpoint_base_url=bridge_endpoint_base_url)
-        startup_module.mark_bridge_registration_complete()
-
-    async def _heartbeat_only(svc: RingMembershipService, iid: str) -> None:
-        while True:
-            await asyncio.sleep(RING_HEARTBEAT_INTERVAL_SECONDS)
-            try:
-                await svc.heartbeat(iid, endpoint_base_url=bridge_endpoint_base_url)
-            except Exception:
-                logger.warning("Ring heartbeat failed", exc_info=True)
-
-    async def _register_and_heartbeat(svc: RingMembershipService, iid: str) -> None:
-        attempt = 0
-        while True:
-            attempt += 1
-            try:
-                await _complete_bridge_registration(svc, iid)
-                startup_recorder.ready()
-                logger.info("Registered in bridge ring", extra={"instance_id": iid, "attempt": attempt})
-                break
-            except Exception:
-                delay = min(5.0 * (2 ** min(attempt - 1, 5)), 60.0)
-                logger.warning("Ring attempt %d failed; retry in %.0fs", attempt, delay, exc_info=True)
-                await asyncio.sleep(delay)
-        await _heartbeat_only(svc, iid)
-
-    async def _activate_bridge_membership(svc: RingMembershipService, iid: str) -> None:
-        if bridge_endpoint_base_url is None:
-            await svc.register(iid, endpoint_base_url=None)
-            return
-        await svc.register(iid, endpoint_base_url=bridge_endpoint_base_url)
-
     from app.core.auth.api_key_cache import get_api_key_cache
     from app.core.cache.invalidation import (
         NAMESPACE_API_KEY,
@@ -248,15 +187,10 @@ async def lifespan(app: FastAPI):
         accounts_cache_warmer = build_accounts_cache_warmer()
         await accounts_cache_warmer.start()
 
-    ring_service: RingMembershipService | None = None
-    instance_id: str | None = None
-    heartbeat_task: asyncio.Task[None] | None = None
-    ring_service = RingMembershipService(SessionLocal)
-    instance_id = settings.http_responses_session_bridge_instance_id
-    heartbeat_task = asyncio.create_task(_register_and_heartbeat(ring_service, instance_id))
     await node_cache.start()
     startup_module.startup_complete = True
     startup_recorder.complete("ok")
+    startup_recorder.ready()
 
     try:
         yield
@@ -278,30 +212,6 @@ async def lifespan(app: FastAPI):
                 await proxy_service.close_all_http_bridge_sessions()
             except Exception:
                 logger.warning("HTTP bridge close failed", exc_info=True)
-
-        if heartbeat_task is not None:
-            heartbeat_task.cancel()
-            try:
-                await asyncio.wait_for(heartbeat_task, timeout=2)
-            except (asyncio.CancelledError, TimeoutError):
-                pass
-
-        if ring_service is not None and instance_id is not None:
-            try:
-                await asyncio.wait_for(
-                    ring_service.mark_stale(
-                        instance_id,
-                        stale_threshold_seconds=RING_STALE_THRESHOLD_SECONDS,
-                        grace_seconds=RING_STALE_GRACE_SECONDS,
-                    ),
-                    timeout=3,
-                )
-                logger.info(
-                    "Marked bridge ring membership stale for shutdown",
-                    extra={"instance_id": instance_id},
-                )
-            except Exception:
-                logger.warning("Failed to mark bridge ring membership stale during shutdown", exc_info=True)
 
         if metrics_server is not None:
             metrics_server.should_exit = True

@@ -252,7 +252,6 @@ class _HTTPBridgeStreamingMixin:
         del suppress_text_done_events
         request_id = ensure_request_id()
         dashboard_settings = await get_settings_cache().get()
-        runtime_config = _http_bridge_runtime_config(dashboard_settings, get_settings())
         incoming_turn_state_header = _sticky_key_from_turn_state_header(headers)
         incoming_session_header = _sticky_key_from_session_header(headers)
         had_prompt_cache_key = _prompt_cache_key_from_request_model(payload) is not None
@@ -443,7 +442,6 @@ class _HTTPBridgeStreamingMixin:
             max_sessions=max_sessions,
             response_create_concurrency=response_create_concurrency,
             previous_response_id=request_state.previous_response_id,
-            gateway_safe_mode=runtime_config.gateway_safe_mode,
             allow_forward_to_owner=True,
             durable_lookup=durable_lookup,
             request_stage=request_state.request_stage,
@@ -624,7 +622,6 @@ class _HTTPBridgeStreamingMixin:
                     max_sessions=max_sessions,
                     response_create_concurrency=response_create_concurrency,
                     previous_response_id=None,
-                    gateway_safe_mode=runtime_config.gateway_safe_mode,
                     allow_forward_to_owner=False,
                     durable_lookup=None,
                     request_stage=request_state.request_stage,
@@ -750,7 +747,6 @@ class _HTTPBridgeStreamingMixin:
                 max_sessions=max_sessions,
                 response_create_concurrency=response_create_concurrency,
                 previous_response_id=retry_previous_response_id,
-                gateway_safe_mode=runtime_config.gateway_safe_mode,
                 allow_forward_to_owner=False,
                 allow_previous_response_recovery_rebind=allow_previous_response_recovery_rebind,
                 durable_lookup=durable_lookup,
