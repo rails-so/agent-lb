@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from unittest.mock import AsyncMock
 
@@ -9,21 +9,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.utils.time import utcnow
 from app.db.models import Account, UsageHistory
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, ApiKeyLimit, LimitType
-from app.modules.api_keys.repository_data import (  # noqa: I001  # fmt: skip
-    _UNSET,
-    ApiKeyUsageSummary,
+from app.modules.api_keys.repository import ApiKeysRepository
+from app.modules.api_keys.repository_data import (
     ReservationResult,
     UsageReservationData,
     UsageReservationItemData,
-    _Unset,
 )
-from app.modules.api_keys.repository_protocol import ApiKeysRepositoryProtocol
+from app.modules.api_keys.schemas import ApiKeyCreateRequest, ApiKeyUsageSummaryResponse, LimitRuleCreate
 from app.modules.api_keys.service import ApiKeysService
-from app.modules.api_keys.service_data import ApiKeyCreateData, LimitRuleInput
 from app.modules.usage.repository import UsageRepository
 
 
-class _FakeApiKeysRepository(ApiKeysRepositoryProtocol):
+class _FakeApiKeysRepository(ApiKeysRepository):
     def __init__(self) -> None:
         self._session = AsyncMock(spec=AsyncSession)
         self.rows: dict[str, ApiKey] = {}
@@ -81,49 +78,21 @@ class _FakeApiKeysRepository(ApiKeysRepositoryProtocol):
         self.list_all_accounts_calls += 1
         return list(self._accounts.values())
 
-    async def list_usage_summary_by_key(self) -> dict[str, ApiKeyUsageSummary]:
+    async def list_usage_summary_by_key(self) -> dict[str, ApiKeyUsageSummaryResponse]:
         return {}
 
     async def update(
         self,
         key_id: str,
+        changes: Mapping[str, object],
         *,
-        name: str | _Unset = _UNSET,
-        allowed_models: str | None | _Unset = _UNSET,
-        apply_to_codex_model: bool | _Unset = _UNSET,
-        enforced_model: str | None | _Unset = _UNSET,
-        enforced_reasoning_effort: str | None | _Unset = _UNSET,
-        enforced_service_tier: str | None | _Unset = _UNSET,
-        traffic_class: str | _Unset = _UNSET,
-        account_assignment_scope_enabled: bool | _Unset = _UNSET,
-        expires_at: datetime | None | _Unset = _UNSET,
-        is_active: bool | _Unset = _UNSET,
-        key_hash: str | _Unset = _UNSET,
-        key_prefix: str | _Unset = _UNSET,
-        member_id: str | None | _Unset = _UNSET,
         commit: bool = True,
     ) -> ApiKey | None:
         del commit
         row = self.rows.get(key_id)
         if row is None:
             return None
-        for field, value in {
-            "name": name,
-            "allowed_models": allowed_models,
-            "apply_to_codex_model": apply_to_codex_model,
-            "enforced_model": enforced_model,
-            "enforced_reasoning_effort": enforced_reasoning_effort,
-            "enforced_service_tier": enforced_service_tier,
-            "traffic_class": traffic_class,
-            "account_assignment_scope_enabled": account_assignment_scope_enabled,
-            "expires_at": expires_at,
-            "is_active": is_active,
-            "key_hash": key_hash,
-            "key_prefix": key_prefix,
-            "member_id": member_id,
-        }.items():
-            if value is _UNSET:
-                continue
+        for field, value in changes.items():
             setattr(row, field, value)
         row.limits = self._limits.get(key_id, [])
         return row
@@ -510,11 +479,11 @@ def _make_usage_history(
 
 async def _cost_capped_key(service: ApiKeysService, name: str, *, max_value: int = 10_000_000) -> str:
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name=name,
             allowed_models=None,
             expires_at=None,
-            limits=[LimitRuleInput(limit_type="cost_usd", limit_window="daily", max_value=max_value)],
+            limits=[LimitRuleCreate(limit_type="cost_usd", limit_window="daily", max_value=max_value)],
         )
     )
     return created.id

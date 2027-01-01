@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
 from app.core.auth.api_key_cache import get_api_key_cache
 from app.core.cache.invalidation import NAMESPACE_API_KEY, get_cache_invalidation_poller
 from app.core.utils.time import utcnow
 from app.db.request_models import ApiKey, ApiKeyLimit
-from app.modules.api_keys.key_validation import (  # noqa: I001  # fmt: skip
+from app.modules.api_keys.key_validation import (
     _build_limit_rows_for_update,
     _build_reset_limit_rows,
     _deserialize_allowed_models,
@@ -23,22 +24,25 @@ from app.modules.api_keys.key_validation import (  # noqa: I001  # fmt: skip
     _normalize_reasoning_effort,
     _normalize_service_tier,
     _normalize_traffic_class,
+    _resolve_limit_rules,
     _serialize_allowed_models,
+    _to_api_key_create_response,
     _to_api_key_data,
-    _to_created_data,
-    _to_usage_summary_data,
+    _to_api_key_response,
     _validate_model_enforcement,
 )
-from app.modules.api_keys.repository_data import _UNSET, _Unset
-from app.modules.api_keys.repository_protocol import ApiKeysRepositoryProtocol
+from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.reservation_service import ApiKeyReservationService
-from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
-    ApiKeyCreateData,
-    ApiKeyCreatedData,
+from app.modules.api_keys.schemas import (
+    ApiKeyCreateRequest,
+    ApiKeyCreateResponse,
+    ApiKeyResponse,
+    ApiKeyUpdateRequest,
+)
+from app.modules.api_keys.service_data import (
     ApiKeyData,
     ApiKeyInvalidError,
     ApiKeyNotFoundError,
-    ApiKeyUpdateData,
     ApiKeyValidationError,
     MemberKeyScopeRequiredError,
     PooledCreditData,
@@ -48,26 +52,73 @@ from app.modules.api_keys.usage_service import ApiKeyUsageService
 from app.modules.usage.repository import UsageRepository
 
 
+def _scalar_key_changes(payload: ApiKeyUpdateRequest) -> dict[str, object]:
+    fields = payload.model_fields_set
+    changes: dict[str, object] = {}
+    if "apply_to_codex_model" in fields and payload.apply_to_codex_model is not None:
+        changes["apply_to_codex_model"] = payload.apply_to_codex_model
+    if "enforced_reasoning_effort" in fields:
+        changes["enforced_reasoning_effort"] = _normalize_reasoning_effort(payload.enforced_reasoning_effort)
+    if "enforced_service_tier" in fields:
+        changes["enforced_service_tier"] = _normalize_service_tier(payload.enforced_service_tier)
+    if "traffic_class" in fields:
+        changes["traffic_class"] = _normalize_traffic_class(payload.traffic_class)
+    if "expires_at" in fields:
+        changes["expires_at"] = _normalize_expires_at(payload.expires_at)
+    if "is_active" in fields and payload.is_active is not None:
+        changes["is_active"] = payload.is_active
+    return changes
+
+
+def _model_policy_changes(existing: ApiKey, payload: ApiKeyUpdateRequest) -> dict[str, object]:
+    fields = payload.model_fields_set
+    if "allowed_models" not in fields and "enforced_model" not in fields:
+        return {}
+    allowed_models = (
+        _normalize_allowed_models(payload.allowed_models)
+        if "allowed_models" in fields
+        else _deserialize_allowed_models(existing.allowed_models)
+    )
+    enforced_model = (
+        _normalize_model_slug(payload.enforced_model)
+        if "enforced_model" in fields
+        else _normalize_model_slug(existing.enforced_model)
+    )
+    _validate_model_enforcement(enforced_model=enforced_model, allowed_models=allowed_models)
+    changes: dict[str, object] = {}
+    if "allowed_models" in fields:
+        changes["allowed_models"] = _serialize_allowed_models(allowed_models)
+    if "enforced_model" in fields:
+        changes["enforced_model"] = enforced_model
+    return changes
+
+
 class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
-    def __init__(self, repository: ApiKeysRepositoryProtocol, usage_repository: UsageRepository | None = None) -> None:
+    def __init__(self, repository: ApiKeysRepository, usage_repository: UsageRepository | None = None) -> None:
         self._repository = repository
         self._usage_repository = usage_repository
 
-    async def create_key(self, payload: ApiKeyCreateData) -> ApiKeyCreatedData:
+    async def create_key(
+        self,
+        payload: ApiKeyCreateRequest,
+        *,
+        member_id: str | None = None,
+    ) -> ApiKeyCreateResponse:
         now = utcnow()
         expires_at = _normalize_expires_at(payload.expires_at)
         plain_key = _generate_plain_key()
         normalized_allowed_models = _normalize_allowed_models(payload.allowed_models)
         assigned_account_ids = await self._resolve_assigned_account_ids(payload.assigned_account_ids)
-        if payload.member_id is not None and not assigned_account_ids:
+        if member_id is not None and not assigned_account_ids:
             raise MemberKeyScopeRequiredError("A team member key needs at least one assigned account")
         enforced_model = _normalize_model_slug(payload.enforced_model)
         enforced_reasoning_effort = _normalize_reasoning_effort(payload.enforced_reasoning_effort)
         enforced_service_tier = _normalize_service_tier(payload.enforced_service_tier)
         traffic_class = _normalize_traffic_class(payload.traffic_class)
         _validate_model_enforcement(enforced_model=enforced_model, allowed_models=normalized_allowed_models)
+        limit_rules = _resolve_limit_rules(payload)
         row = ApiKey(
-            id=str(__import__("uuid").uuid4()),
+            id=str(uuid.uuid4()),
             name=_normalize_name(payload.name),
             key_hash=_hash_key(plain_key),
             key_prefix=plain_key[:15],
@@ -82,7 +133,7 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
             is_active=True,
             created_at=now,
             last_used_at=None,
-            member_id=payload.member_id,
+            member_id=member_id,
         )
         try:
             created = await self._repository.create(row, commit=False)
@@ -90,8 +141,8 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
             if assigned_account_ids:
                 await self._repository.replace_account_assignments(created.id, assigned_account_ids, commit=False)
 
-            if payload.limits:
-                limit_rows = [_limit_input_to_row(li, created.id, now) for li in payload.limits]
+            if limit_rules:
+                limit_rows = [_limit_input_to_row(li, created.id, now) for li in limit_rules]
                 await self._repository.upsert_limits(created.id, limit_rows, commit=False)
 
             await self._repository.commit()
@@ -103,9 +154,9 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
         if created is None:
             raise ValueError("Failed to create API key")
 
-        return _to_created_data(_to_api_key_data(created), plain_key)
+        return _to_api_key_create_response(created, plain_key)
 
-    async def list_keys(self) -> list[ApiKeyData]:
+    async def list_keys(self) -> list[ApiKeyResponse]:
         rows = await self._repository.list_all()
         usage_summary_by_key = await self._repository.list_usage_summary_by_key()
 
@@ -136,137 +187,70 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
                 )
 
         return [
-            _to_api_key_data(
+            _to_api_key_response(
                 row,
-                usage_summary=_to_usage_summary_data(usage_summary_by_key.get(row.id)),
+                usage_summary=usage_summary_by_key.get(row.id),
                 pooled_credits=pooled_by_key.get(row.id),
             )
             for row in rows
         ]
 
-    async def update_key(self, key_id: str, payload: ApiKeyUpdateData) -> ApiKeyData:
-        expires_at = _normalize_expires_at(payload.expires_at) if payload.expires_at_set else None
+    async def _resolve_update_limit_rows(
+        self,
+        key_id: str,
+        payload: ApiKeyUpdateRequest,
+    ) -> list[ApiKeyLimit] | None:
+        fields = payload.model_fields_set
+        limits_set = "limits" in fields or "weekly_token_limit" in fields
+        reset_usage = bool(payload.reset_usage)
+        if not limits_set and not reset_usage:
+            return None
+        now = utcnow()
+        existing_limits = await self._repository.get_limits_by_key(key_id)
+        if limits_set:
+            return _build_limit_rows_for_update(
+                key_id=key_id,
+                now=now,
+                submitted_limits=_resolve_limit_rules(payload),
+                existing_limits=existing_limits,
+                reset_usage=reset_usage,
+            )
+        return _build_reset_limit_rows(key_id=key_id, now=now, existing_limits=existing_limits)
+
+    async def update_key(self, key_id: str, payload: ApiKeyUpdateRequest) -> ApiKeyResponse:
         existing = await self._repository.get_by_id(key_id)
         if existing is None:
             raise ApiKeyNotFoundError(f"API key not found: {key_id}")
 
-        if payload.allowed_models_set:
-            allowed_models = _normalize_allowed_models(payload.allowed_models)
-        else:
-            allowed_models = None
-        if payload.assigned_account_ids_set:
+        fields = payload.model_fields_set
+        changes: dict[str, object] = {}
+        assigned_account_ids: list[str] | None = None
+        if "assigned_account_ids" in fields:
             assigned_account_ids = await self._resolve_assigned_account_ids(payload.assigned_account_ids)
             if existing.member_id is not None and not assigned_account_ids:
                 raise MemberKeyScopeRequiredError("A team member key needs at least one assigned account")
-            account_assignment_scope_enabled: bool | _Unset = bool(assigned_account_ids)
-        else:
-            assigned_account_ids = None
-            account_assignment_scope_enabled = _UNSET
+            changes["account_assignment_scope_enabled"] = bool(assigned_account_ids)
 
-        if payload.enforced_model_set:
-            enforced_model = _normalize_model_slug(payload.enforced_model)
-        else:
-            enforced_model = None
-
-        apply_to_codex_model: bool | _Unset
-        if payload.apply_to_codex_model_set:
-            if payload.apply_to_codex_model is None:
-                apply_to_codex_model = _UNSET
-            else:
-                apply_to_codex_model = payload.apply_to_codex_model
-        else:
-            apply_to_codex_model = _UNSET
-
-        if payload.enforced_reasoning_effort_set:
-            enforced_reasoning_effort = _normalize_reasoning_effort(payload.enforced_reasoning_effort)
-        else:
-            enforced_reasoning_effort = None
-
-        if payload.enforced_service_tier_set:
-            enforced_service_tier = _normalize_service_tier(payload.enforced_service_tier)
-        else:
-            enforced_service_tier = None
-
-        traffic_class_update: str | _Unset = _UNSET
-        if payload.traffic_class_set:
-            traffic_class_update = _normalize_traffic_class(payload.traffic_class)
-
-        if payload.allowed_models_set or payload.enforced_model_set:
-            effective_allowed_models = (
-                allowed_models if payload.allowed_models_set else _deserialize_allowed_models(existing.allowed_models)
-            )
-            effective_enforced_model = (
-                enforced_model if payload.enforced_model_set else _normalize_model_slug(existing.enforced_model)
-            )
-            _validate_model_enforcement(
-                enforced_model=effective_enforced_model,
-                allowed_models=effective_allowed_models,
-            )
-
-        limit_rows: list[ApiKeyLimit] | None = None
-        if payload.limits_set:
-            now = utcnow()
-            existing_limits = await self._repository.get_limits_by_key(key_id)
-            submitted_limits = payload.limits or []
-            limit_rows = _build_limit_rows_for_update(
-                key_id=key_id,
-                now=now,
-                submitted_limits=submitted_limits,
-                existing_limits=existing_limits,
-                reset_usage=payload.reset_usage,
-            )
-        elif payload.reset_usage:
-            now = utcnow()
-            existing_limits = await self._repository.get_limits_by_key(key_id)
-            limit_rows = _build_reset_limit_rows(key_id=key_id, now=now, existing_limits=existing_limits)
+        changes |= _scalar_key_changes(payload)
+        changes |= _model_policy_changes(existing, payload)
+        limit_rows = await self._resolve_update_limit_rows(key_id, payload)
+        if "name" in fields:
+            changes["name"] = _normalize_name(payload.name or "")
 
         try:
-            row = await self._repository.update(
-                key_id,
-                name=_normalize_name(payload.name or "") if payload.name_set else _UNSET,
-                allowed_models=_serialize_allowed_models(allowed_models) if payload.allowed_models_set else _UNSET,
-                apply_to_codex_model=apply_to_codex_model,
-                enforced_model=enforced_model if payload.enforced_model_set else _UNSET,
-                enforced_reasoning_effort=(
-                    enforced_reasoning_effort if payload.enforced_reasoning_effort_set else _UNSET
-                ),
-                enforced_service_tier=(enforced_service_tier if payload.enforced_service_tier_set else _UNSET),
-                traffic_class=traffic_class_update,
-                account_assignment_scope_enabled=account_assignment_scope_enabled,
-                expires_at=expires_at if payload.expires_at_set else _UNSET,
-                is_active=(payload.is_active if payload.is_active_set and payload.is_active is not None else _UNSET),
-                member_id=payload.member_id if payload.member_id_set else _UNSET,
-                commit=False,
-            )
+            row = await self._repository.update(key_id, changes, commit=False)
             if row is None:
                 raise ApiKeyNotFoundError(f"API key not found: {key_id}")
-
-            if payload.assigned_account_ids_set:
-                assert assigned_account_ids is not None
+            if assigned_account_ids is not None:
                 await self._repository.replace_account_assignments(key_id, assigned_account_ids, commit=False)
-
             if limit_rows is not None:
                 await self._repository.upsert_limits(key_id, limit_rows, commit=False)
-
             await self._repository.commit()
         except Exception:
             await self._repository.rollback()
             raise
 
-        if (
-            payload.assigned_account_ids_set
-            or limit_rows is not None
-            or payload.name_set
-            or payload.allowed_models_set
-            or payload.apply_to_codex_model_set
-            or payload.enforced_model_set
-            or payload.enforced_reasoning_effort_set
-            or payload.enforced_service_tier_set
-            or payload.traffic_class_set
-            or payload.expires_at_set
-            or payload.is_active_set
-            or payload.member_id_set
-        ):
+        if fields:
             row = await self._repository.get_by_id(key_id)
             if row is None:
                 raise ApiKeyNotFoundError(f"API key not found: {key_id}")
@@ -275,7 +259,7 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
         poller = get_cache_invalidation_poller()
         if poller is not None:
             await poller.bump(NAMESPACE_API_KEY)
-        return _to_api_key_data(row)
+        return _to_api_key_response(row)
 
     async def _resolve_assigned_account_ids(self, account_ids: list[str] | None) -> list[str]:
         normalized_account_ids = _normalize_assigned_account_ids(account_ids)
@@ -301,7 +285,7 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
         if poller is not None:
             await poller.bump(NAMESPACE_API_KEY)
 
-    async def regenerate_key(self, key_id: str) -> ApiKeyCreatedData:
+    async def regenerate_key(self, key_id: str) -> ApiKeyCreateResponse:
         row = await self._repository.get_by_id(key_id)
         if row is None:
             raise ApiKeyNotFoundError(f"API key not found: {key_id}")
@@ -309,8 +293,10 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
         plain_key = _generate_plain_key()
         updated = await self._repository.update(
             key_id,
-            key_hash=_hash_key(plain_key),
-            key_prefix=plain_key[:15],
+            {
+                "key_hash": _hash_key(plain_key),
+                "key_prefix": plain_key[:15],
+            },
         )
         if updated is None:
             raise ApiKeyNotFoundError(f"API key not found: {key_id}")
@@ -318,7 +304,7 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
         poller = get_cache_invalidation_poller()
         if poller is not None:
             await poller.bump(NAMESPACE_API_KEY)
-        return _to_created_data(_to_api_key_data(updated), plain_key)
+        return _to_api_key_create_response(updated, plain_key)
 
     async def validate_key(self, plain_key: str) -> ApiKeyData:
         if not plain_key:

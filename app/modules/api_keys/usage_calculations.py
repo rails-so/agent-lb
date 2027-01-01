@@ -5,7 +5,8 @@ from datetime import datetime, timedelta, timezone
 from app.core.usage.types import UsageWindowRow
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.modules.api_keys.repository_data import ApiKeyTrendBucket
-from app.modules.api_keys.service_data import ApiKeyTrendsData, ApiKeyTrendsPoint, PooledCreditData
+from app.modules.api_keys.schemas import ApiKeyTrendPoint, ApiKeyTrendsResponse
+from app.modules.api_keys.service_data import PooledCreditData
 
 
 def _compute_pooled_credits(
@@ -80,11 +81,11 @@ def _build_api_key_trends(
     since: datetime,
     until: datetime,
     bucket_seconds: int,
-) -> ApiKeyTrendsData:
+) -> ApiKeyTrendsResponse:
     since_utc = since.replace(tzinfo=timezone.utc) if since.tzinfo is None else since.astimezone(timezone.utc)
     until_utc = until.replace(tzinfo=timezone.utc) if until.tzinfo is None else until.astimezone(timezone.utc)
     if until_utc <= since_utc:
-        return ApiKeyTrendsData(key_id=key_id)
+        return ApiKeyTrendsResponse(key_id=key_id)
 
     start_epoch = (int(since_utc.timestamp()) // bucket_seconds) * bucket_seconds
 
@@ -98,11 +99,11 @@ def _build_api_key_trends(
         cost_by_bucket[b.bucket_epoch] = b.total_cost_usd
         tokens_by_bucket[b.bucket_epoch] = b.total_tokens
 
-    cost_points: list[ApiKeyTrendsPoint] = []
-    tokens_points: list[ApiKeyTrendsPoint] = []
+    cost_points: list[ApiKeyTrendPoint] = []
+    tokens_points: list[ApiKeyTrendPoint] = []
     for epoch in time_grid:
         dt = datetime.fromtimestamp(epoch, tz=timezone.utc)
-        cost_points.append(ApiKeyTrendsPoint(t=dt, v=round(cost_by_bucket.get(epoch, 0.0), 6)))
-        tokens_points.append(ApiKeyTrendsPoint(t=dt, v=float(tokens_by_bucket.get(epoch, 0))))
+        cost_points.append(ApiKeyTrendPoint(t=dt, v=round(cost_by_bucket.get(epoch, 0.0), 6)))
+        tokens_points.append(ApiKeyTrendPoint(t=dt, v=float(tokens_by_bucket.get(epoch, 0))))
 
-    return ApiKeyTrendsData(key_id=key_id, cost=cost_points, tokens=tokens_points)
+    return ApiKeyTrendsResponse(key_id=key_id, cost=cost_points, tokens=tokens_points)

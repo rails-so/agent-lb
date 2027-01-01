@@ -4,8 +4,8 @@ import pytest
 
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus
+from app.modules.api_keys.schemas import ApiKeyCreateRequest, ApiKeyUpdateRequest
 from app.modules.api_keys.service import ApiKeysService
-from app.modules.api_keys.service_data import ApiKeyCreateData, ApiKeyUpdateData
 from tests.floor.api_keys_service_support import (
     _FakeApiKeysRepository,
     _TransactionalAssignmentFailureRepo,
@@ -33,7 +33,7 @@ async def test_update_key_tracks_assignment_scope_after_clear() -> None:
     }
 
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="assignment-scope",
             allowed_models=None,
             expires_at=None,
@@ -42,9 +42,8 @@ async def test_update_key_tracks_assignment_scope_after_clear() -> None:
 
     scoped = await service.update_key(
         created.id,
-        ApiKeyUpdateData(
+        ApiKeyUpdateRequest(
             assigned_account_ids=["acc-a"],
-            assigned_account_ids_set=True,
         ),
     )
     assert scoped.account_assignment_scope_enabled is True
@@ -52,9 +51,8 @@ async def test_update_key_tracks_assignment_scope_after_clear() -> None:
 
     cleared = await service.update_key(
         created.id,
-        ApiKeyUpdateData(
+        ApiKeyUpdateRequest(
             assigned_account_ids=[],
-            assigned_account_ids_set=True,
         ),
     )
     assert cleared.account_assignment_scope_enabled is False
@@ -81,7 +79,7 @@ async def test_create_key_rolls_back_when_account_assignment_write_fails() -> No
 
     with pytest.raises(RuntimeError, match="assignment insert failed"):
         await service.create_key(
-            ApiKeyCreateData(
+            ApiKeyCreateRequest(
                 name="assignment-scope",
                 allowed_models=None,
                 expires_at=None,
@@ -101,7 +99,7 @@ async def test_create_key_rejects_unknown_assigned_accounts() -> None:
 
     with pytest.raises(ValueError, match="Unknown account ids: missing-account"):
         await service.create_key(
-            ApiKeyCreateData(
+            ApiKeyCreateRequest(
                 name="assignment-scope",
                 allowed_models=None,
                 expires_at=None,

@@ -9,13 +9,12 @@ from sqlalchemy.exc import OperationalError
 from app.core.utils.time import utcnow
 from app.db.request_models import LimitType
 from app.modules.api_keys.repository_data import UsageReservationItemData
+from app.modules.api_keys.schemas import ApiKeyCreateRequest, LimitRuleCreate
 from app.modules.api_keys.service import ApiKeysService
-from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
-    ApiKeyCreateData,
+from app.modules.api_keys.service_data import (
     ApiKeyInvalidError,
     ApiKeyRateLimitExceededError,
     ApiKeyRequestUsageBudget,
-    LimitRuleInput,
 )
 from tests.floor.api_keys_service_support import _async_noop, _FakeApiKeysRepository
 
@@ -27,12 +26,12 @@ async def test_validate_key_checks_expiry_and_limit() -> None:
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="limited-key",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=10),
+                LimitRuleCreate(limit_type="total_tokens", limit_window="weekly", max_value=10),
             ],
         )
     )
@@ -59,12 +58,12 @@ async def test_validate_key_advances_reset_strictly_into_future(monkeypatch: pyt
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="boundary-key",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=10),
+                LimitRuleCreate(limit_type="total_tokens", limit_window="weekly", max_value=10),
             ],
         )
     )
@@ -87,13 +86,13 @@ async def test_validate_key_multi_limit_all_must_pass() -> None:
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="multi-limit-key",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=100),
-                LimitRuleInput(limit_type="cost_usd", limit_window="daily", max_value=5_000_000),
+                LimitRuleCreate(limit_type="total_tokens", limit_window="weekly", max_value=100),
+                LimitRuleCreate(limit_type="cost_usd", limit_window="daily", max_value=5_000_000),
             ],
         )
     )
@@ -117,12 +116,12 @@ async def test_enforce_limits_reserves_tier_aware_cost_budget() -> None:
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     priority_created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="priority-cost-reserve-key",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="cost_usd", limit_window="weekly", max_value=1_000_000),
+                LimitRuleCreate(limit_type="cost_usd", limit_window="weekly", max_value=1_000_000),
             ],
         )
     )
@@ -140,12 +139,12 @@ async def test_enforce_limits_reserves_tier_aware_cost_budget() -> None:
     assert priority_cost_limit.current_value == 286_720
 
     standard_created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="standard-cost-reserve-key",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="cost_usd", limit_window="weekly", max_value=1_000_000),
+                LimitRuleCreate(limit_type="cost_usd", limit_window="weekly", max_value=1_000_000),
             ],
         )
     )
@@ -167,11 +166,11 @@ async def test_enforce_limits_default_budget_allows_eight_priority_lanes_under_f
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="priority-lanes",
             allowed_models=None,
             expires_at=None,
-            limits=[LimitRuleInput(limit_type="cost_usd", limit_window="weekly", max_value=5_000_000)],
+            limits=[LimitRuleCreate(limit_type="cost_usd", limit_window="weekly", max_value=5_000_000)],
         )
     )
 
@@ -198,15 +197,15 @@ async def test_enforce_limits_request_budget_bounds_token_and_cost_reservations(
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="bounded-request",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="input_tokens", limit_window="weekly", max_value=1_000_000),
-                LimitRuleInput(limit_type="output_tokens", limit_window="weekly", max_value=1_000_000),
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=1_000_000),
-                LimitRuleInput(limit_type="cost_usd", limit_window="weekly", max_value=1_000_000),
+                LimitRuleCreate(limit_type="input_tokens", limit_window="weekly", max_value=1_000_000),
+                LimitRuleCreate(limit_type="output_tokens", limit_window="weekly", max_value=1_000_000),
+                LimitRuleCreate(limit_type="total_tokens", limit_window="weekly", max_value=1_000_000),
+                LimitRuleCreate(limit_type="cost_usd", limit_window="weekly", max_value=1_000_000),
             ],
         )
     )
@@ -231,11 +230,11 @@ async def test_finalize_usage_reservation_accounts_for_zero_reserved_limit_item(
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="zero-output-reserve",
             allowed_models=None,
             expires_at=None,
-            limits=[LimitRuleInput(limit_type="output_tokens", limit_window="weekly", max_value=1_000)],
+            limits=[LimitRuleCreate(limit_type="output_tokens", limit_window="weekly", max_value=1_000)],
         )
     )
 
@@ -287,7 +286,7 @@ async def test_enforce_limits_retries_sqlite_busy_reservation_commit(monkeypatch
     repo = _BusyRepo()
     service = ApiKeysService(repo)
     monkeypatch.setattr("app.modules.api_keys.reservation_service.asyncio.sleep", _async_noop)
-    created = await service.create_key(ApiKeyCreateData(name="busy-retry-key", allowed_models=None, expires_at=None))
+    created = await service.create_key(ApiKeyCreateRequest(name="busy-retry-key", allowed_models=None, expires_at=None))
     initial_commit_count = repo.commit_count
 
     reservation = await service.enforce_limits_for_request(created.id, request_model="gpt-5.1")
@@ -325,12 +324,12 @@ async def test_enforce_limits_retries_sqlite_busy_during_lazy_reset_rolls_back(m
     service = ApiKeysService(repo)
     monkeypatch.setattr("app.modules.api_keys.reservation_service.asyncio.sleep", _async_noop)
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="busy-lazy-reset-retry-key",
             allowed_models=None,
             expires_at=None,
             limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=10_000),
+                LimitRuleCreate(limit_type="total_tokens", limit_window="weekly", max_value=10_000),
             ],
         )
     )

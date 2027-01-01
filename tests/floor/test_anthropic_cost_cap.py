@@ -15,8 +15,9 @@ from app.db.models import Account, AccountStatus
 from app.db.request_models import LimitType
 from app.db.session import SessionLocal
 from app.modules.api_keys.repository import ApiKeysRepository
+from app.modules.api_keys.schemas import ApiKeyCreateRequest, LimitRuleCreate
 from app.modules.api_keys.service import ApiKeysService
-from app.modules.api_keys.service_data import ApiKeyCreateData, ApiKeyRequestUsageBudget, LimitRuleInput
+from app.modules.api_keys.service_data import ApiKeyRequestUsageBudget
 
 pytestmark = pytest.mark.integration
 
@@ -229,11 +230,11 @@ async def test_cost_cap_keeps_reservation_for_usage_it_cannot_price(db_setup):
     async with SessionLocal() as session:
         service = ApiKeysService(ApiKeysRepository(session))
         created = await service.create_key(
-            ApiKeyCreateData(
+            ApiKeyCreateRequest(
                 name="unpriced-usage",
                 allowed_models=None,
                 expires_at=None,
-                limits=[LimitRuleInput(limit_type="cost_usd", limit_window="daily", max_value=10_000_000)],
+                limits=[LimitRuleCreate(limit_type="cost_usd", limit_window="daily", max_value=10_000_000)],
             )
         )
         consumed = await service.enforce_limits_for_request(created.id, request_model=None, request_usage_budget=budget)

@@ -8,9 +8,8 @@ from app.core.config.settings_cache import get_settings_cache
 from app.core.exceptions import DashboardBadRequestError, DashboardNotFoundError
 from app.core.request_locality import resolve_request_client_host
 from app.dependencies import TeamContext, get_team_context
-from app.modules.api_keys.api import _to_response as _api_key_to_response
-from app.modules.api_keys.schemas import ApiKeyCreateResponse
-from app.modules.api_keys.service_data import ApiKeyCreateData, ApiKeyValidationError, MemberKeyScopeRequiredError
+from app.modules.api_keys.schemas import ApiKeyCreateRequest, ApiKeyCreateResponse
+from app.modules.api_keys.service_data import ApiKeyValidationError, MemberKeyScopeRequiredError
 from app.modules.team.schemas import (
     TeamMemberCreateRequest,
     TeamMemberKeyCreateRequest,
@@ -112,13 +111,13 @@ async def create_team_member_key(
 
     try:
         created = await context.api_keys_service.create_key(
-            ApiKeyCreateData(
+            ApiKeyCreateRequest(
                 name=payload.name or member.name,
                 allowed_models=None,
                 expires_at=payload.expires_at,
-                member_id=member.id,
                 assigned_account_ids=payload.assigned_account_ids,
-            )
+            ),
+            member_id=member.id,
         )
     except MemberKeyScopeRequiredError as exc:
         raise DashboardBadRequestError(str(exc), code="member_key_scope_required") from exc
@@ -136,8 +135,7 @@ async def create_team_member_key(
             "assigned_account_count": len(created.assigned_account_ids),
         },
     )
-    response = _api_key_to_response(created)
-    return ApiKeyCreateResponse(**response.model_dump(), key=created.key)
+    return created
 
 
 @router.get("/members/{member_id}/usage", response_model=TeamMemberUsageResponse)

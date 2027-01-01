@@ -7,8 +7,8 @@ from sqlalchemy.exc import OperationalError
 from app.db.request_models import LimitType
 from app.db.session import sqlite_writer_section
 from app.modules.api_keys.key_validation import _ensure_valid_api_key_row, _lazy_reset_expired_limits
+from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.repository_data import UsageReservationItemData
-from app.modules.api_keys.repository_protocol import ApiKeysRepositoryProtocol
 from app.modules.api_keys.reservation_pricing import (  # noqa: I001  # fmt: skip
     _calculate_cost_microdollars,
     _compute_increment_for_limit_type,
@@ -31,7 +31,7 @@ from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
 
 
 class ApiKeyReservationService:
-    _repository: ApiKeysRepositoryProtocol
+    _repository: ApiKeysRepository
 
     async def enforce_limits_for_request(
         self,
