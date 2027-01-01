@@ -18,7 +18,6 @@ from app.modules.usage.additional_quota_keys import (
     list_additional_quota_definitions,
 )
 
-_NULLABLE_STRING_FIELDS = frozenset({"upstream_proxy_default_pool_id", "team_public_base_url"})
 _SPECIAL_UPDATE_FIELDS = frozenset(
     {
         "upstream_proxy_default_pool_id",
@@ -66,67 +65,68 @@ class SettingsService:
 
     async def update_settings(self, payload: DashboardSettingsUpdateRequest) -> DashboardSettingsResponse:
         current = await self._repository.get_or_create()
-        provided = payload.model_dump(exclude_unset=True)
-
-        totp_required = provided.get("totp_required_on_login")
-        effective_totp_required = current.totp_required_on_login if totp_required is None else bool(totp_required)
-        if effective_totp_required and current.totp_secret_encrypted is None:
-            raise ValueError("Configure TOTP before enabling login enforcement")
-
-        legacy_threshold = provided.get("sticky_reallocation_budget_threshold_pct")
-        primary_threshold = provided.get("sticky_reallocation_primary_budget_threshold_pct")
-        if legacy_threshold is not None and primary_threshold is not None:
-            if legacy_threshold != primary_threshold and (
-                legacy_threshold != current.sticky_reallocation_budget_threshold_pct
-                or primary_threshold != current.sticky_reallocation_primary_budget_threshold_pct
-            ):
-                raise DashboardBadRequestError(
-                    "stickyReallocationBudgetThresholdPct and "
-                    "stickyReallocationPrimaryBudgetThresholdPct must match when both are provided",
-                    code="conflicting_sticky_reallocation_thresholds",
-                )
-
-        resolved_primary = (
-            primary_threshold
-            if primary_threshold is not None
-            else (
-                legacy_threshold
-                if legacy_threshold is not None
-                else current.sticky_reallocation_primary_budget_threshold_pct
-            )
-        )
-        resolved_legacy = legacy_threshold if legacy_threshold is not None else resolved_primary
-
+        _require_configured_totp(payload, current)
         changes: dict[str, object] = {
-            "sticky_reallocation_budget_threshold_pct": resolved_legacy,
-            "sticky_reallocation_primary_budget_threshold_pct": resolved_primary,
+            name: value
+            for name, value in payload.model_dump(exclude_unset=True, exclude=_SPECIAL_UPDATE_FIELDS).items()
+            if value is not None
         }
-        for field_name in MUTABLE_SETTINGS_FIELDS:
-            if field_name in _SPECIAL_UPDATE_FIELDS:
-                continue
-            value = provided.get(field_name)
-            if value is not None:
-                changes[field_name] = value
+        changes |= _sticky_threshold_changes(payload, current)
+        changes |= _nullable_string_changes(payload, current)
+        changes |= _single_account_changes(payload, current)
+        if payload.additional_quota_routing_policies is not None:
+            changes["additional_quota_routing_policies_json"] = _dump_additional_quota_routing_policies(
+                payload.additional_quota_routing_policies
+            )
+        return _to_response(await self._repository.update(changes))
 
-        for field_name in _NULLABLE_STRING_FIELDS:
-            if field_name in provided:
-                changes[field_name] = provided[field_name] or None
-            else:
-                changes[field_name] = getattr(current, field_name) or None
 
-        effective_strategy = provided.get("routing_strategy") or current.routing_strategy
-        next_single_account_id = (
-            provided["single_account_id"] if "single_account_id" in provided else current.single_account_id
+def _require_configured_totp(payload: DashboardSettingsUpdateRequest, current: DashboardSettings) -> None:
+    requested = payload.totp_required_on_login
+    required = current.totp_required_on_login if requested is None else requested
+    if required and current.totp_secret_encrypted is None:
+        raise ValueError("Configure TOTP before enabling login enforcement")
+
+
+def _sticky_threshold_changes(payload: DashboardSettingsUpdateRequest, current: DashboardSettings) -> dict[str, float]:
+    legacy = payload.sticky_reallocation_budget_threshold_pct
+    primary = payload.sticky_reallocation_primary_budget_threshold_pct
+    stored = (
+        current.sticky_reallocation_budget_threshold_pct,
+        current.sticky_reallocation_primary_budget_threshold_pct,
+    )
+    if legacy is not None and primary is not None and legacy != primary and (legacy, primary) != stored:
+        raise DashboardBadRequestError(
+            "stickyReallocationBudgetThresholdPct and "
+            "stickyReallocationPrimaryBudgetThresholdPct must match when both are provided",
+            code="conflicting_sticky_reallocation_thresholds",
         )
-        if next_single_account_id is not None or effective_strategy == "single_account":
-            changes["single_account_id"] = next_single_account_id
+    resolved = next(value for value in (primary, legacy, stored[1]) if value is not None)
+    return {
+        "sticky_reallocation_budget_threshold_pct": resolved if legacy is None else legacy,
+        "sticky_reallocation_primary_budget_threshold_pct": resolved,
+    }
 
-        policies = provided.get("additional_quota_routing_policies")
-        if policies is not None:
-            changes["additional_quota_routing_policies_json"] = _dump_additional_quota_routing_policies(policies)
 
-        row = await self._repository.update(changes)
-        return _to_response(row)
+def _nullable_string_changes(
+    payload: DashboardSettingsUpdateRequest, current: DashboardSettings
+) -> dict[str, str | None]:
+    pool_source = payload if "upstream_proxy_default_pool_id" in payload.model_fields_set else current
+    url_source = payload if "team_public_base_url" in payload.model_fields_set else current
+    return {
+        "upstream_proxy_default_pool_id": pool_source.upstream_proxy_default_pool_id or None,
+        "team_public_base_url": url_source.team_public_base_url or None,
+    }
+
+
+def _single_account_changes(
+    payload: DashboardSettingsUpdateRequest, current: DashboardSettings
+) -> dict[str, str | None]:
+    source = payload if "single_account_id" in payload.model_fields_set else current
+    strategy = payload.routing_strategy or current.routing_strategy
+    if source.single_account_id is None and strategy != "single_account":
+        return {}
+    return {"single_account_id": source.single_account_id}
 
 
 _ROUTING_POLICIES = frozenset({"inherit", "normal", "burn_first", "preserve"})
