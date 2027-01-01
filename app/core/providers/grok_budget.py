@@ -6,7 +6,7 @@ from decimal import Decimal
 from math import ceil
 from typing import Any
 
-from app.core.providers.grok import canonical_grok_model
+from app.core.providers.grok import GROK_MODEL_SPECS, canonical_grok_model
 from app.core.usage.pricing import get_pricing_for_model
 
 GROK_IMAGE_INPUT_TOKENS = 4_096
@@ -87,15 +87,39 @@ def _is_image_block(node: Mapping[str, Any]) -> bool:
                 or _is_image_mime(candidate.get("media_type"))
                 or _is_image_mime(candidate.get("mime_type"))
             )
-    return "image_url" in node
+    return False
+
+
+def _estimate_image_block_tokens(node: Mapping[str, Any]) -> int:
+    total = GROK_IMAGE_INPUT_TOKENS
+    for key, value in node.items():
+        if key in {"type", "detail", "media_type", "mime_type"}:
+            continue
+        if key == "image_url":
+            if isinstance(value, str):
+                continue
+            if isinstance(value, Mapping):
+                for sub_key, sub_val in value.items():
+                    if sub_key in {"url", "detail"}:
+                        continue
+                    total += len(str(sub_key).encode("utf-8")) + _estimate_node_tokens(sub_val)
+                continue
+        if key in {"url", "file_data"} and isinstance(value, str):
+            continue
+        if key == "file" and isinstance(value, Mapping):
+            for sub_key, sub_val in value.items():
+                if sub_key in {"file_data", "url", "media_type", "mime_type", "filename"}:
+                    continue
+                total += len(str(sub_key).encode("utf-8")) + _estimate_node_tokens(sub_val)
+            continue
+        total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value)
+    return total
 
 
 def _estimate_node_tokens(node: Any) -> int:
     if node is None:
         return 0
     if isinstance(node, str):
-        if _is_image_data_uri(node):
-            return GROK_IMAGE_INPUT_TOKENS
         return len(node.encode("utf-8"))
     if isinstance(node, bool):
         return 4
@@ -103,7 +127,7 @@ def _estimate_node_tokens(node: Any) -> int:
         return len(str(node))
     if isinstance(node, Mapping):
         if _is_image_block(node):
-            return GROK_IMAGE_INPUT_TOKENS
+            return _estimate_image_block_tokens(node)
         total = GROK_ITEM_OVERHEAD_TOKENS
         for key, value in node.items():
             total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value)
@@ -116,11 +140,11 @@ def _estimate_node_tokens(node: Any) -> int:
     return len(str(node).encode("utf-8"))
 
 
-def _grok_long_context_threshold(model: str) -> int:
-    resolved = get_pricing_for_model(canonical_grok_model(model))
-    if resolved is not None and resolved[1].long_context_threshold_tokens is not None:
-        return int(resolved[1].long_context_threshold_tokens)
-    return 200_000
+def _grok_max_context_tokens(model: str) -> int:
+    spec = GROK_MODEL_SPECS.get(canonical_grok_model(model))
+    if spec is not None and spec.context_length > 0:
+        return int(spec.context_length)
+    return 576_000
 
 
 def estimate_grok_input_tokens(body: Mapping[str, Any], *, model: str) -> int:
@@ -131,18 +155,33 @@ def estimate_grok_input_tokens(body: Mapping[str, Any], *, model: str) -> int:
         total += len(str(key).encode("utf-8")) + _estimate_node_tokens(value)
     previous_response_id = body.get("previous_response_id")
     if isinstance(previous_response_id, str) and previous_response_id.strip():
-        total = max(total, _grok_long_context_threshold(model))
+        total = max(total, _grok_max_context_tokens(model))
     return total
 
 
-def grok_reasoning_token_reserve(body: Mapping[str, Any], *, model: str) -> int:
-    effort: object = body.get("reasoning_effort")
+def _effort_reserve(effort: object) -> int | None:
     if effort is None:
-        reasoning = body.get("reasoning")
-        if isinstance(reasoning, Mapping):
-            effort = reasoning.get("effort")
-    if isinstance(effort, str) and effort.strip():
-        return GROK_REASONING_TOKEN_RESERVES.get(effort.strip().lower(), _MAX_REASONING_TOKEN_RESERVE)
+        return None
+    if isinstance(effort, str):
+        normalized = effort.strip().lower()
+        if not normalized:
+            return None
+        return GROK_REASONING_TOKEN_RESERVES.get(normalized, _MAX_REASONING_TOKEN_RESERVE)
+    return _MAX_REASONING_TOKEN_RESERVE
+
+
+def grok_reasoning_token_reserve(body: Mapping[str, Any], *, model: str) -> int:
+    candidates: list[int] = []
+    top_reserve = _effort_reserve(body.get("reasoning_effort"))
+    if top_reserve is not None:
+        candidates.append(top_reserve)
+    reasoning = body.get("reasoning")
+    if isinstance(reasoning, Mapping):
+        nested_reserve = _effort_reserve(reasoning.get("effort"))
+        if nested_reserve is not None:
+            candidates.append(nested_reserve)
+    if candidates:
+        return max(candidates)
     default_effort = GROK_DEFAULT_REASONING_EFFORT.get(canonical_grok_model(model), "high")
     return GROK_REASONING_TOKEN_RESERVES[default_effort]
 

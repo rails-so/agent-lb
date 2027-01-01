@@ -14,6 +14,7 @@ from app.core.openai.requests import ResponsesRequest
 from app.core.openai.v1_requests import V1ResponsesRequest
 from app.core.parsed_body import ParsedBodyRoute
 from app.core.providers.anthropic_compat import routes_grok_responses
+from app.core.providers.grok import is_grok_model
 from app.core.types import JsonValue
 from app.core.utils.client_session import FACTORY_ATTRIBUTION
 from app.dependencies import ProxyContext, get_proxy_context, get_proxy_websocket_context
@@ -96,6 +97,17 @@ async def responses(
         )
         return logged_error_json_response(request, 400, error)
 
+    raw_model = payload.get("model")
+    if isinstance(raw_model, str) and is_grok_model(effective_model_for_api_key(api_key, raw_model)):
+        return logged_error_json_response(
+            request,
+            400,
+            openai_error(
+                "invalid_request_error",
+                "Grok models are not supported on /backend-api/codex/responses. Use /v1/responses or /v1/chat/completions.",
+                error_type="invalid_request_error",
+            ),
+        )
     return await stream_responses(
         request,
         responses_payload,

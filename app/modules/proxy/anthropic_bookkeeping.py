@@ -173,7 +173,12 @@ class AnthropicBookkeepingMixin:
     ) -> None:
         if reservation is None:
             return
-        if usage is None:
+        if usage is None or (
+            is_grok_model(model)
+            and usage.input_tokens is None
+            and usage.output_tokens is None
+            and usage.cost is None
+        ):
             if is_grok_model(model):
                 await self._forfeit_api_key_reservation(reservation)
             else:
@@ -192,6 +197,7 @@ class AnthropicBookkeepingMixin:
                 cache_read_input_tokens=usage.cache_read_input_tokens or 0,
                 cache_creation_tier=cache_creation_tier,
                 cache_creation_1h_input_tokens=cache_creation_1h_tokens(usage),
+                upstream_cost_usd=usage.cost,
             )
 
     async def _record_stall(

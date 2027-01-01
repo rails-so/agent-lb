@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
+from math import ceil
 
 from sqlalchemy.exc import OperationalError
 
@@ -176,6 +178,7 @@ class ApiKeyReservationService:
         cache_read_input_tokens: int | None = None,
         cache_creation_tier: str | None = None,
         cache_creation_1h_input_tokens: int | None = None,
+        upstream_cost_usd: float | None = None,
     ) -> None:
         for attempt in range(_SQLITE_BUSY_RETRY_ATTEMPTS):
             try:
@@ -191,6 +194,7 @@ class ApiKeyReservationService:
                     cache_read_input_tokens=cache_read_input_tokens,
                     cache_creation_tier=cache_creation_tier,
                     cache_creation_1h_input_tokens=cache_creation_1h_input_tokens,
+                    upstream_cost_usd=upstream_cost_usd,
                 )
                 return
             except OperationalError as exc:
@@ -245,6 +249,7 @@ class ApiKeyReservationService:
         cache_read_input_tokens: int | None = None,
         cache_creation_tier: str | None = None,
         cache_creation_1h_input_tokens: int | None = None,
+        upstream_cost_usd: float | None = None,
     ) -> None:
         async with sqlite_writer_section(self._repository.session):
             reservation = await self._repository.get_usage_reservation(reservation_id)
@@ -274,6 +279,9 @@ class ApiKeyReservationService:
                 cache_creation_tier=cache_creation_tier,
                 cache_creation_1h_input_tokens=cache_creation_1h_input_tokens,
             )
+            if is_grok_model(model) and upstream_cost_usd is not None and upstream_cost_usd >= 0:
+                upstream_microdollars = int(ceil(Decimal(str(upstream_cost_usd)) * Decimal(1_000_000)))
+                cost_microdollars = max(cost_microdollars or 0, upstream_microdollars)
 
             consumed_tokens = (
                 effective_input_tokens
