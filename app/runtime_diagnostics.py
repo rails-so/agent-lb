@@ -63,13 +63,11 @@ def _runtime_diagnostic_fingerprint(settings, *, bridge_durable_schema_ready: bo
         "proxy_account_response_create_limit": settings.proxy_account_response_create_limit,
         "proxy_account_stream_limit": settings.proxy_account_stream_limit,
         "http_responses_session_bridge_enabled": settings.http_responses_session_bridge_enabled,
-        "http_responses_session_bridge_instance_ring_size": len(settings.http_responses_session_bridge_instance_ring),
         "http_responses_session_bridge_max_sessions": settings.http_responses_session_bridge_max_sessions,
         "http_responses_session_bridge_queue_limit": settings.http_responses_session_bridge_queue_limit,
         "http_responses_session_bridge_response_create_concurrency": (
             settings.http_responses_session_bridge_response_create_concurrency
         ),
-        "bridge_advertise_base_url_configured": settings.http_responses_session_bridge_advertise_base_url is not None,
         "bridge_schema_status": _bridge_schema_status(
             settings.http_responses_session_bridge_enabled,
             bridge_durable_schema_ready,

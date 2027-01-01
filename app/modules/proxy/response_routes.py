@@ -5,27 +5,23 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.core.auth.dependencies import validate_proxy_api_key
-from app.core.config.settings import get_settings
 from app.core.errors import openai_error
 from app.core.exceptions import TeamMemberOverCapError, TeamMemberSuspendedError, TeamModelNotAllowedError
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.models import OpenAIResponseResult
-from app.core.openai.requests import ResponsesRequest
 from app.core.openai.v1_requests import V1ResponsesRequest
 from app.core.parsed_body import ParsedBodyRoute
 from app.core.types import JsonValue
-from app.core.utils.client_session import FACTORY_ATTRIBUTION
 from app.dependencies import ProxyContext, get_proxy_context, get_proxy_websocket_context
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy import affinity as proxy_affinity_module
 from app.modules.proxy._service.support import request_input_contains_compaction_trigger
-from app.modules.proxy.connection_auth import validate_internal_bridge_api_key, validate_proxy_websocket_request
+from app.modules.proxy.connection_auth import validate_proxy_websocket_request
 from app.modules.proxy.control_routes import (
     compaction_retry_breaker_response,
     has_openai_responses_shape,
     is_openai_sdk_request,
 )
-from app.modules.proxy.http_bridge_forwarding import parse_forwarded_request
 from app.modules.proxy.payload_rejections import rejected_payload_error
 from app.modules.proxy.request_admission import opportunistic_admission_denial
 from app.modules.proxy.request_policy import (
@@ -36,7 +32,7 @@ from app.modules.proxy.request_policy import (
     openai_validation_error,
 )
 from app.modules.proxy.response_errors import logged_error_json_response
-from app.modules.proxy.response_requests import collect_responses, stream_responses, strip_internal_bridge_headers
+from app.modules.proxy.response_requests import collect_responses, stream_responses
 from app.modules.proxy.responses_tool_output import cap_responses_tool_outputs
 from app.modules.team.gate import check_member_gate
 
@@ -47,9 +43,6 @@ response_routes_ws_router = APIRouter(prefix="/backend-api/codex")
 
 
 response_routes_v1_router = APIRouter(prefix="/v1", route_class=ParsedBodyRoute)
-
-
-response_routes_internal_router = APIRouter(prefix="/internal/bridge")
 
 
 response_routes_v1_ws_router = APIRouter(prefix="/v1")
@@ -200,60 +193,6 @@ async def v1_responses(
         codex_session_affinity=True,
         openai_cache_affinity=True,
         prefer_http_bridge=True,
-    )
-
-
-@response_routes_internal_router.post(
-    "/responses",
-    include_in_schema=False,
-    responses={
-        200: {
-            "content": {
-                "text/event-stream": {
-                    "schema": {"type": "string"},
-                }
-            }
-        }
-    },
-)
-async def internal_bridge_responses(
-    request: Request,
-    payload: ResponsesRequest = Body(...),
-    context: ProxyContext = Depends(get_proxy_context),
-) -> Response:
-    forwarded_request_context, internal_error = parse_forwarded_request(
-        request.headers,
-        payload=payload,
-        current_instance=get_settings().http_responses_session_bridge_instance_id,
-    )
-    if internal_error is not None or forwarded_request_context is None:
-        assert internal_error is not None
-        return logged_error_json_response(request, internal_error.status_code, internal_error.payload)
-    forward = forwarded_request_context.context
-    FACTORY_ATTRIBUTION.set(forward.factory_attribution)
-    api_key, auth_error = await validate_internal_bridge_api_key(request)
-    if auth_error is not None:
-        return auth_error
-    skip_limit_enforcement = api_key is None or forward.reservation is not None
-    forwarded_headers = strip_internal_bridge_headers(request.headers)
-    return await stream_responses(
-        request,
-        payload,
-        context,
-        api_key,
-        codex_session_affinity=forward.codex_session_affinity,
-        openai_cache_affinity=True,
-        prefer_http_bridge=True,
-        skip_limit_enforcement=skip_limit_enforcement,
-        api_key_reservation_override=forward.reservation,
-        include_rate_limit_headers=False,
-        forwarded_request=True,
-        forwarded_identity=forward.identity,
-        forwarded_headers=forwarded_headers,
-        forwarded_downstream_turn_state=forward.downstream_turn_state,
-        forwarded_affinity_kind=forward.original_affinity_kind,
-        forwarded_affinity_key=forward.original_affinity_key,
-        enforce_openai_sdk_contract=False,
     )
 
 

@@ -6,12 +6,10 @@ from fastapi import Request, WebSocket
 from fastapi.responses import JSONResponse
 
 from app.core.auth.dependencies import (
-    select_member_key_authorization,
     select_proxy_authorization,
     validate_proxy_api_key_authorization,
 )
 from app.core.config.settings import get_settings
-from app.core.config.settings_cache import get_settings_cache
 from app.core.errors import openai_error
 from app.core.exceptions import ProxyAuthError
 from app.core.middleware.api_firewall import resolve_connection_client_ip
@@ -49,29 +47,6 @@ async def validate_proxy_websocket_request(
         api_key = await validate_proxy_api_key_authorization_for_connection(
             select_proxy_authorization(websocket.headers.get("authorization"), websocket.headers.get("x-api-key")),
             websocket,
-        )
-    except ProxyAuthError as exc:
-        return None, JSONResponse(
-            status_code=exc.status_code,
-            content=openai_error(exc.code, exc.message, error_type=exc.error_type),
-            headers=exc.headers,
-        )
-    return api_key, None
-
-
-async def validate_internal_bridge_api_key(
-    request: Request,
-) -> tuple[ApiKeyData | None, JSONResponse | None]:
-    dashboard_settings = await get_settings_cache().get()
-    try:
-        if not dashboard_settings.api_key_auth_enabled:
-            member_authorization = select_member_key_authorization(request.headers.get("authorization"), None)
-            if member_authorization is None:
-                return None, None
-            return await validate_proxy_api_key_authorization(member_authorization), None
-        api_key = await validate_proxy_api_key_authorization_for_connection(
-            request.headers.get("authorization"),
-            request,
         )
     except ProxyAuthError as exc:
         return None, JSONResponse(

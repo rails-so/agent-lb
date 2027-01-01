@@ -7,13 +7,12 @@ from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.clients.proxy import ProxyResponseError
 from app.core.config.settings import get_settings
-from app.core.identity import RequestIdentity
 from app.core.openai.models import OpenAIResponsePayload
 from app.core.openai.requests import ResponsesReasoning, ResponsesRequest
 from app.core.utils.request_id import get_request_id
 from app.core.utils.sse import CODEX_KEEPALIVE_FRAME, SSE_KEEPALIVE_FRAME, inject_sse_keepalives
 from app.dependencies import ProxyContext
-from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
+from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy import affinity as proxy_affinity_module
 from app.modules.proxy import service as proxy_service_module
 from app.modules.proxy._service.http_bridge.retryable_overload import retryable_overload_stream
@@ -49,15 +48,7 @@ async def stream_responses(
     openai_cache_affinity: bool = False,
     suppress_text_done_events: bool = False,
     prefer_http_bridge: bool = False,
-    skip_limit_enforcement: bool = False,
-    api_key_reservation_override: ApiKeyUsageReservationData | None = None,
-    include_rate_limit_headers: bool = True,
-    forwarded_request: bool = False,
-    forwarded_identity: RequestIdentity | None = None,
     forwarded_headers: Mapping[str, str] | None = None,
-    forwarded_downstream_turn_state: str | None = None,
-    forwarded_affinity_kind: str | None = None,
-    forwarded_affinity_key: str | None = None,
     enforce_openai_sdk_contract: bool = True,
     client_session_id: str | None = None,
     locked_model: str | None = None,
@@ -75,28 +66,19 @@ async def stream_responses(
     admission_denial = await opportunistic_admission_denial(request, context, api_key, model=payload.model)
     if admission_denial is not None:
         return admission_denial
-    owns_reservation = api_key_reservation_override is None
-    reservation = (
-        api_key_reservation_override
-        if skip_limit_enforcement
-        else await enforce_request_limits(
-            api_key,
-            request_model=payload.model,
-            request_service_tier=payload.service_tier,
-            request_usage_budget=None if api_key is None else estimate_api_key_request_usage(payload),
-            provider="openai",
-        )
+    reservation = await enforce_request_limits(
+        api_key,
+        request_model=payload.model,
+        request_service_tier=payload.service_tier,
+        request_usage_budget=None if api_key is None else estimate_api_key_request_usage(payload),
+        provider="openai",
     )
 
-    rate_limit_headers = await context.service.rate_limit_headers() if include_rate_limit_headers else {}
+    rate_limit_headers = await context.service.rate_limit_headers()
     bridge_active = prefer_http_bridge and proxy_service_module.get_settings().http_responses_session_bridge_enabled
     effective_headers = forwarded_headers or request.headers
     downstream_turn_state = (
-        forwarded_downstream_turn_state
-        if bridge_active and forwarded_downstream_turn_state is not None
-        else proxy_affinity_module.ensure_http_downstream_turn_state(effective_headers)
-        if bridge_active
-        else None
+        proxy_affinity_module.ensure_http_downstream_turn_state(effective_headers) if bridge_active else None
     )
     turn_state_headers = (
         proxy_affinity_module.build_downstream_turn_state_response_headers(downstream_turn_state)
@@ -115,10 +97,6 @@ async def stream_responses(
             api_key_reservation=reservation,
             suppress_text_done_events=suppress_text_done_events,
             downstream_turn_state=downstream_turn_state,
-            forwarded_request=forwarded_request,
-            forwarded_identity=forwarded_identity,
-            forwarded_affinity_kind=forwarded_affinity_kind,
-            forwarded_affinity_key=forwarded_affinity_key,
             retry_protocol_only_failures=enforce_openai_sdk_contract,
             client_session_id=client_session_id,
         )
@@ -143,8 +121,7 @@ async def stream_responses(
         ),
     )
     if startup_error is not None:
-        if owns_reservation:
-            await release_reservation(reservation)
+        await release_reservation(reservation)
         return stream_startup_error_response(
             request,
             startup_error,
@@ -154,7 +131,7 @@ async def stream_responses(
         retryable_overload_stream(
             stream_response_error_events(
                 startup_stream,
-                owns_reservation=owns_reservation,
+                owns_reservation=True,
                 reservation=reservation,
             )
         ),
@@ -184,10 +161,6 @@ async def stream_responses(
         media_type="text/event-stream",
         headers=headers,
     )
-
-
-def strip_internal_bridge_headers(headers: Mapping[str, str]) -> dict[str, str]:
-    return {key: value for key, value in headers.items() if not key.lower().startswith("x-codex-bridge-")}
 
 
 async def collect_responses(

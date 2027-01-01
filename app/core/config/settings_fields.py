@@ -192,7 +192,6 @@ class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     http_responses_session_bridge_max_sessions: int = Field(default=1024, gt=0)
     http_responses_session_bridge_queue_limit: int = Field(default=64, gt=0)
     http_responses_session_bridge_response_create_concurrency: int = Field(default=64, gt=0)
-    http_responses_session_bridge_gateway_safe_mode: bool = False
     http_responses_session_bridge_instance_id: str = Field(default_factory=_default_http_bridge_instance_id)
 
     local_instance_id: str = Field(default_factory=_default_local_instance_id)
@@ -221,8 +220,6 @@ class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     federation_push_interval_seconds: int = Field(default=300, gt=0)
     federation_push_sources_path: Path = DEFAULT_HOME_DIR / "federation-push-sources.json"
     federation_tailscale_bin: str | None = None
-    http_responses_session_bridge_instance_ring: Annotated[list[str], NoDecode] = Field(default_factory=list)
-    http_responses_session_bridge_advertise_base_url: str | None = None
     accounts_cache_warmer_enabled: bool = True
     accounts_cache_warmer_interval_seconds: float = Field(default=10.0, gt=0)
     accounts_cache_warmer_startup_timeout_seconds: float = Field(default=30.0, gt=0)

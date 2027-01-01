@@ -417,11 +417,10 @@ def build_account_pulse_scheduler() -> AccountPulseScheduler:
     from app.core.config.settings import get_settings
 
     settings = get_settings()
-    multi_replica = len(settings.http_responses_session_bridge_instance_ring) > 1
     return AccountPulseScheduler(
         interval_seconds=settings.account_pulse_interval_seconds,
         recovery_interval_seconds=settings.account_pulse_recovery_interval_seconds,
-        enabled=settings.account_pulse_enabled and (settings.leader_election_enabled or not multi_replica),
+        enabled=settings.account_pulse_enabled,
         concurrency=settings.account_pulse_concurrency,
         jitter_seconds=settings.account_pulse_jitter_seconds,
         failure_backoff_base_seconds=settings.account_pulse_failure_backoff_base_seconds,

@@ -44,10 +44,6 @@
     "PLR0915": 1,
     "PLR1702": 4
   },
-  "app/bridge_startup.py": {
-    "C901": 1,
-    "PLR1702": 1
-  },
   "app/claude_signin.py": {
     "ANN401": 1
   },
@@ -269,7 +265,7 @@
   },
   "app/core/config/settings.py": {
     "C901": 1,
-    "PLR1702": 3
+    "PLR1702": 2
   },
   "app/core/context_parts/measure.py": {
     "C901": 2,
@@ -929,7 +925,7 @@
   "app/modules/proxy/_service/http_bridge/helpers.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR0913": 3,
+    "PLR0913": 2,
     "PLR0915": 1,
     "PLR1702": 4
   },
@@ -941,12 +937,7 @@
     "PLR0912": 2,
     "PLR0913": 2,
     "PLR0915": 2,
-    "PLR1702": 49
-  },
-  "app/modules/proxy/_service/http_bridge/owner_forwarding.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0913": 1
+    "PLR1702": 34
   },
   "app/modules/proxy/_service/http_bridge/protocol.py": {
     "ANN401": 36
@@ -969,7 +960,7 @@
     "PLR0912": 2,
     "PLR0913": 4,
     "PLR0915": 2,
-    "PLR1702": 22
+    "PLR1702": 15
   },
   "app/modules/proxy/_service/http_bridge/upstream_events.py": {
     "C901": 2,
@@ -1259,9 +1250,6 @@
   },
   "app/modules/proxy/helpers.py": {
     "C901": 1
-  },
-  "app/modules/proxy/http_bridge_forwarding.py": {
-    "PLR1702": 1
   },
   "app/modules/proxy/image_hosts.py": {
     "C901": 1

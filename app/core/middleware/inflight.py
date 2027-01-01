@@ -11,7 +11,6 @@ _DRAIN_ALLOWED_HTTP_PATHS = frozenset(
         "/health/live",
         "/internal/drain/status",
         "/internal/oauth/pending",
-        "/internal/bridge/responses",
     }
 )
 

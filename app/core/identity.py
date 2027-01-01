@@ -67,9 +67,6 @@ DISABLED_IDENTITY = RequestIdentity(None, None, None, None)
 _UNRESOLVED_IDENTITY = RequestIdentity(USER_UNKNOWN, USER_UNKNOWN, MACHINE_REMOTE, MACHINE_REMOTE)
 
 
-UNATTRIBUTED_FORWARD_IDENTITY = _UNRESOLVED_IDENTITY
-
-
 class NodeLookup(Protocol):
     def get(self, ip: str, /) -> str | None: ...
 
