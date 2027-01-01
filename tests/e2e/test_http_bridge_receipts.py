@@ -59,9 +59,10 @@ async def _bridge_server(
     upstream_listener.bind(("127.0.0.1", 0))
     upstream_port = upstream_listener.getsockname()[1]
     await web.SockSite(runner, upstream_listener).start()
-    with socket.socket() as port_probe:
-        port_probe.bind(("127.0.0.1", 0))
-        port = port_probe.getsockname()[1]
+    held_port = socket.socket()
+    held_port.bind(("127.0.0.1", 0))
+    held_port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    port = held_port.getsockname()[1]
 
     env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_LB_")}
     env.update(
@@ -83,7 +84,7 @@ async def _bridge_server(
         AGENT_LB_SSE_KEEPALIVE_INTERVAL_SECONDS="0.1",
     )
     root = Path(__file__).resolve().parents[2]
-    with (tmp_path / "server.log").open("w+") as log:
+    with held_port, (tmp_path / "server.log").open("w+") as log:
         server = subprocess.Popen(
             [
                 sys.executable,

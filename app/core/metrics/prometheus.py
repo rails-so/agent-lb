@@ -127,12 +127,6 @@ if PROMETHEUS_AVAILABLE:
         registry=REGISTRY,
         **({"multiprocess_mode": "liveall"} if MULTIPROCESS_MODE else {}),
     )
-    bridge_instance_mismatch_total = Counter(
-        "agent_lb_bridge_instance_mismatch_total",
-        "Total bridge instance mismatches handled via graceful fallback",
-        ["outcome"],
-        registry=REGISTRY,
-    )
     bridge_durable_recover_total = Counter(
         "agent_lb_bridge_durable_recover_total",
         "Total durable bridge recoveries by path",
@@ -283,7 +277,6 @@ else:
     rate_limit_hits_total: CounterLike | None = None
     circuit_breaker_state: GaugeLike | None = None
     accounts_total: GaugeLike | None = None
-    bridge_instance_mismatch_total: CounterLike | None = None
     bridge_durable_recover_total: CounterLike | None = None
     bridge_same_account_takeover_total: CounterLike | None = None
     bridge_reattach_total: CounterLike | None = None
@@ -326,7 +319,6 @@ __all__ = [
     "anthropic_model_mismatches_total",
     "anthropic_model_rewrites_total",
     "anthropic_refusals_total",
-    "bridge_instance_mismatch_total",
     "bridge_durable_recover_total",
     "bridge_drain_recovery_allowed_total",
     "bridge_first_turn_timeout_total",

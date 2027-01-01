@@ -3,11 +3,11 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import HttpBridgeSessionState
+from app.modules.proxy.durable_bridge_renewal import DurableBridgeRenewal
 from app.modules.proxy.durable_bridge_repository import (
     DurableBridgeRepository,
     DurableBridgeSessionSnapshot,
@@ -28,7 +28,6 @@ class DurableBridgeLookup:
     account_id: str | None
     owner_instance_id: str | None
     owner_epoch: int
-    lease_expires_at: datetime | None
     state: HttpBridgeSessionState
     latest_turn_state: str | None
     latest_response_id: str | None
@@ -100,7 +99,6 @@ class DurableBridgeSessionCoordinator:
         service_tier: str | None,
         latest_turn_state: str | None,
         latest_response_id: str | None,
-        allow_takeover: bool,
     ) -> DurableBridgeLookup:
         api_key_scope = durable_bridge_api_key_scope(api_key_id)
         async with self._session() as session:
@@ -115,7 +113,6 @@ class DurableBridgeSessionCoordinator:
                 service_tier=service_tier,
                 latest_turn_state=latest_turn_state,
                 latest_response_id=latest_response_id,
-                allow_takeover=allow_takeover,
             )
         return _to_lookup(snapshot)
 
@@ -123,28 +120,19 @@ class DurableBridgeSessionCoordinator:
         self,
         *,
         session_id: str,
-        api_key_id: str | None,
-        instance_id: str,
         owner_epoch: int,
         lease_ttl_seconds: float,
-        latest_turn_state: str | None = None,
-        latest_response_id: str | None = None,
-        latest_input_item_count: int | None = None,
-        latest_input_full_fingerprint: str | None = None,
-        state: HttpBridgeSessionState | None = None,
+        latest_turn_state: str | None,
     ) -> DurableBridgeLookup | None:
-        del api_key_id
+        renewal = DurableBridgeRenewal(
+            owner_epoch=owner_epoch,
+            lease_ttl_seconds=lease_ttl_seconds,
+            latest_turn_state=latest_turn_state,
+        )
         async with self._session() as session:
             snapshot = await DurableBridgeRepository(session).renew_session(
                 session_id=session_id,
-                instance_id=instance_id,
-                owner_epoch=owner_epoch,
-                lease_ttl_seconds=lease_ttl_seconds,
-                latest_turn_state=latest_turn_state,
-                latest_response_id=latest_response_id,
-                latest_input_item_count=latest_input_item_count,
-                latest_input_full_fingerprint=latest_input_full_fingerprint,
-                state=state,
+                renewal=renewal,
             )
         if snapshot is None:
             return None
@@ -154,14 +142,12 @@ class DurableBridgeSessionCoordinator:
         self,
         *,
         session_id: str,
-        instance_id: str,
         owner_epoch: int,
         draining: bool,
     ) -> DurableBridgeLookup | None:
         async with self._session() as session:
             snapshot = await DurableBridgeRepository(session).release_session(
                 session_id=session_id,
-                instance_id=instance_id,
                 owner_epoch=owner_epoch,
                 draining=draining,
             )
@@ -178,7 +164,6 @@ class DurableBridgeSessionCoordinator:
         *,
         session_id: str,
         api_key_id: str | None,
-        instance_id: str,
         owner_epoch: int,
         turn_state: str,
         lease_ttl_seconds: float,
@@ -190,12 +175,11 @@ class DurableBridgeSessionCoordinator:
                 alias_kind=_DURABLE_TURN_STATE_ALIAS,
                 alias_value=turn_state,
                 api_key_scope=api_key_scope,
-                renewal={
-                    "instance_id": instance_id,
-                    "owner_epoch": owner_epoch,
-                    "lease_ttl_seconds": lease_ttl_seconds,
-                    "latest_turn_state": turn_state,
-                },
+                renewal=DurableBridgeRenewal(
+                    owner_epoch=owner_epoch,
+                    lease_ttl_seconds=lease_ttl_seconds,
+                    latest_turn_state=turn_state,
+                ),
             )
 
     async def register_previous_response_id(
@@ -203,7 +187,6 @@ class DurableBridgeSessionCoordinator:
         *,
         session_id: str,
         api_key_id: str | None,
-        instance_id: str,
         owner_epoch: int,
         response_id: str,
         lease_ttl_seconds: float,
@@ -217,14 +200,13 @@ class DurableBridgeSessionCoordinator:
                 alias_kind=_DURABLE_PREVIOUS_RESPONSE_ALIAS,
                 alias_value=response_id,
                 api_key_scope=api_key_scope,
-                renewal={
-                    "instance_id": instance_id,
-                    "owner_epoch": owner_epoch,
-                    "lease_ttl_seconds": lease_ttl_seconds,
-                    "latest_response_id": response_id,
-                    "latest_input_item_count": input_item_count,
-                    "latest_input_full_fingerprint": input_full_fingerprint,
-                },
+                renewal=DurableBridgeRenewal(
+                    owner_epoch=owner_epoch,
+                    lease_ttl_seconds=lease_ttl_seconds,
+                    latest_response_id=response_id,
+                    latest_input_item_count=input_item_count,
+                    latest_input_full_fingerprint=input_full_fingerprint,
+                ),
             )
 
     async def register_session_header(
@@ -261,7 +243,6 @@ def _to_lookup(snapshot: DurableBridgeSessionSnapshot) -> DurableBridgeLookup:
         account_id=snapshot.account_id,
         owner_instance_id=snapshot.owner_instance_id,
         owner_epoch=snapshot.owner_epoch,
-        lease_expires_at=snapshot.lease_expires_at,
         state=snapshot.state,
         latest_turn_state=snapshot.latest_turn_state,
         latest_response_id=snapshot.latest_response_id,

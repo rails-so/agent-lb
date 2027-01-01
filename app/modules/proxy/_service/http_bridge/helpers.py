@@ -32,10 +32,8 @@ from app.core.resilience.overload import local_overload_error
 from app.core.types import JsonValue
 from app.core.utils.request_id import get_request_id
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
-from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import (
     DashboardSettings,
-    HttpBridgeSessionState,
     StickySessionKind,
 )
 from app.modules.api_keys.service_data import ApiKeyData
@@ -454,42 +452,6 @@ def _make_http_bridge_session_key(
         api_key_id=api_key.id if api_key is not None else None,
         strength=strength,
     )
-
-
-def _durable_bridge_lookup_active_owner(lookup: DurableBridgeLookup | None) -> str | None:
-    if lookup is None:
-        return None
-    if lookup.state == "closed":
-        return None
-    if lookup.owner_instance_id is None or lookup.lease_expires_at is None:
-        return None
-    lease_expires_at = to_utc_naive(lookup.lease_expires_at)
-    if lease_expires_at <= utcnow():
-        return None
-    return lookup.owner_instance_id
-
-
-def _durable_bridge_lookup_allows_local_reuse(
-    lookup: DurableBridgeLookup | None,
-    *,
-    current_instance: str,
-) -> bool:
-    if lookup is None:
-        return True
-    owner_instance = _durable_bridge_lookup_active_owner(lookup)
-    if owner_instance is None:
-        return True
-    return owner_instance == current_instance
-
-
-def _http_bridge_allow_durable_takeover(lookup: DurableBridgeLookup | None, *, current_instance: str) -> bool:
-    owner_instance = _durable_bridge_lookup_active_owner(lookup)
-    if lookup is None or owner_instance is None or owner_instance != current_instance:
-        return True
-    return lookup.state in {
-        HttpBridgeSessionState.DRAINING,
-        HttpBridgeSessionState.CLOSED,
-    }
 
 
 def _http_bridge_has_durable_recovery_anchor(

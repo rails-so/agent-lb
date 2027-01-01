@@ -9,7 +9,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.utils.time import to_utc_naive, utcnow
+from app.core.utils.time import utcnow
 from app.db.models import HttpBridgeSessionState
 from app.db.session import sqlite_writer_section
 from app.db.session_models import HttpBridgeSessionAlias, HttpBridgeSessionRecord
@@ -141,7 +141,6 @@ class DurableBridgeRepository:
         service_tier: str | None,
         latest_turn_state: str | None,
         latest_response_id: str | None,
-        allow_takeover: bool,
     ) -> DurableBridgeSessionSnapshot:
         session_key_hash = durable_bridge_hash(session_key_value)
         for attempt in range(2):
@@ -189,17 +188,8 @@ class DurableBridgeRepository:
                         raise
                     return snapshot
 
-                state_allows_takeover = existing.state in {
-                    HttpBridgeSessionState.DRAINING,
-                    HttpBridgeSessionState.CLOSED,
-                }
-                previous_state = existing.state
                 account_changed = existing.account_id != account_id
-                owner_changed = existing.owner_instance_id != instance_id
-                if owner_changed:
-                    lease_expired = existing.lease_expires_at is None or to_utc_naive(existing.lease_expires_at) <= now
-                    if not allow_takeover and not lease_expired and not state_allows_takeover:
-                        return _to_snapshot_required(existing)
+                reset_history = account_changed or existing.state == HttpBridgeSessionState.CLOSED
                 existing.owner_instance_id = instance_id
                 existing.owner_epoch += 1
                 existing.lease_expires_at = lease_expires_at
@@ -209,19 +199,12 @@ class DurableBridgeRepository:
                 existing.account_id = account_id
                 existing.model = model
                 existing.service_tier = service_tier
-                clear_on_closed = owner_changed and previous_state == HttpBridgeSessionState.CLOSED
-                if account_changed:
+                if reset_history or latest_turn_state is not None:
                     existing.latest_turn_state = latest_turn_state
+                if reset_history or latest_response_id is not None:
                     existing.latest_response_id = latest_response_id
                     existing.latest_input_item_count = None
                     existing.latest_input_full_fingerprint = None
-                else:
-                    if latest_turn_state is not None or clear_on_closed:
-                        existing.latest_turn_state = latest_turn_state
-                    if latest_response_id is not None or clear_on_closed:
-                        existing.latest_response_id = latest_response_id
-                        existing.latest_input_item_count = None
-                        existing.latest_input_full_fingerprint = None
                 existing.last_seen_at = now
                 existing.closed_at = None
                 snapshot = _to_snapshot_required(existing)
@@ -233,39 +216,19 @@ class DurableBridgeRepository:
         self,
         *,
         session_id: str,
-        instance_id: str,
-        owner_epoch: int,
-        lease_ttl_seconds: float,
-        latest_turn_state: str | None = None,
-        latest_response_id: str | None = None,
-        latest_input_item_count: int | None = None,
-        latest_input_full_fingerprint: str | None = None,
-        state: HttpBridgeSessionState | None = None,
+        renewal: DurableBridgeRenewal,
     ) -> DurableBridgeSessionSnapshot | None:
-        statement = renewal_statement(
-            session_id=session_id,
-            instance_id=instance_id,
-            owner_epoch=owner_epoch,
-            lease_ttl_seconds=lease_ttl_seconds,
-            latest_turn_state=latest_turn_state,
-            latest_response_id=latest_response_id,
-            latest_input_item_count=latest_input_item_count,
-            latest_input_full_fingerprint=latest_input_full_fingerprint,
-            state=state,
-        )
+        statement = renewal_statement(session_id, renewal)
         async with sqlite_writer_section(self._session):
             result = await self._session.execute(statement.returning(HttpBridgeSessionRecord))
             snapshot = _to_snapshot(result.scalar_one_or_none())
             await self._session.commit()
-        if snapshot is not None:
-            return snapshot
-        return _to_snapshot(await self._session.get(HttpBridgeSessionRecord, session_id))
+        return snapshot
 
     async def release_session(
         self,
         *,
         session_id: str,
-        instance_id: str,
         owner_epoch: int,
         draining: bool,
     ) -> DurableBridgeSessionSnapshot | None:
@@ -276,10 +239,8 @@ class DurableBridgeRepository:
                 populate_existing=True,
                 with_for_update=True,
             )
-            if row is None:
+            if row is None or row.owner_epoch != owner_epoch or row.state == HttpBridgeSessionState.CLOSED:
                 return None
-            if row.owner_instance_id != instance_id or row.owner_epoch != owner_epoch:
-                return _to_snapshot(row)
             now = utcnow()
             row.owner_instance_id = None
             row.lease_expires_at = now
@@ -397,7 +358,7 @@ class DurableBridgeRepository:
             raise RuntimeError(f"DurableBridgeRepository alias upsert unsupported for dialect={dialect!r}")
         async with sqlite_writer_section(self._session):
             if renewal is not None:
-                await self._session.execute(renewal_statement(session_id=session_id, **renewal))
+                await self._session.execute(renewal_statement(session_id, renewal))
             await self._session.execute(statement)
             await self._session.commit()
 

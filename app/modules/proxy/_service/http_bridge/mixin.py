@@ -22,7 +22,6 @@ from app.core.errors import (
 from app.core.metrics.prometheus import (
     PROMETHEUS_AVAILABLE,
     bridge_durable_recover_total,
-    bridge_instance_mismatch_total,
 )
 from app.core.resilience.overload import local_overload_error
 from app.db.models import (
@@ -32,8 +31,6 @@ from app.db.models import (
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyRequestUsageBudget
 from app.modules.proxy._service.http_bridge.helpers import (
     _HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
-    _durable_bridge_lookup_allows_local_reuse,
-    _http_bridge_allow_durable_takeover,
     _http_bridge_can_recover_during_drain,
     _http_bridge_continuity_lost_error_envelope,
     _http_bridge_eviction_priority,
@@ -356,13 +353,11 @@ class _HTTPBridgeMixin(
         incoming_session_key = _sticky_key_from_session_header(headers)
         effective_idle_ttl_seconds = idle_ttl_seconds
         old_account_id: str | None = None
-        force_durable_takeover_after_detach = False
         while True:
             inflight_future: asyncio.Future[_HTTPBridgeSession] | None = None
             capacity_wait_future: asyncio.Future[_HTTPBridgeSession] | None = None
             owns_creation = False
             continuity_error: ProxyResponseError | None = None
-            force_durable_takeover = force_durable_takeover_after_detach
             missing_turn_state_alias = False
             used_session_header_fallback = False
             sessions_to_close_before_create: list[_HTTPBridgeSession] = []
@@ -453,8 +448,6 @@ class _HTTPBridgeMixin(
 
                 pruned_sessions = self._prune_http_bridge_sessions_locked()
                 if pruned_sessions:
-                    if any(session.key == key for session in pruned_sessions):
-                        force_durable_takeover = True
                     self._schedule_http_bridge_session_closes(
                         pruned_sessions,
                         reason="registry_detach",
@@ -479,30 +472,20 @@ class _HTTPBridgeMixin(
                         require_preferred_account=preferred_account_required,
                     )
                 ):
-                    current_instance = settings.http_responses_session_bridge_instance_id
-                    if _durable_bridge_lookup_allows_local_reuse(durable_lookup, current_instance=current_instance):
-                        existing.api_key = api_key
-                        existing.request_model = request_model
-                        existing.last_used_at = time.monotonic()
-                        await self._refresh_durable_http_bridge_session(existing)
-                        _log_http_bridge_event(
-                            "reuse",
-                            key,
-                            account_id=existing.account.id,
-                            model=existing.request_model,
-                            pending_count=self._http_bridge_pending_count_nowait(existing),
-                            cache_key_family=key.affinity_kind,
-                            model_class=_extract_model_class(existing.request_model)
-                            if existing.request_model
-                            else None,
-                        )
-                        return existing
-                    old_account_id = existing.account.id
-                    detached = self._detach_http_bridge_session_locked(key, expected_session=existing)
-                    if detached is not None:
-                        force_durable_takeover = True
-                        self._schedule_http_bridge_session_closes([detached], reason="registry_detach")
-                    existing = None
+                    existing.api_key = api_key
+                    existing.request_model = request_model
+                    existing.last_used_at = time.monotonic()
+                    await self._refresh_durable_http_bridge_session(existing)
+                    _log_http_bridge_event(
+                        "reuse",
+                        key,
+                        account_id=existing.account.id,
+                        model=existing.request_model,
+                        pending_count=self._http_bridge_pending_count_nowait(existing),
+                        cache_key_family=key.affinity_kind,
+                        model_class=_extract_model_class(existing.request_model) if existing.request_model else None,
+                    )
+                    return existing
                 if (
                     existing is not None
                     and not existing.closed
@@ -515,10 +498,8 @@ class _HTTPBridgeMixin(
                         expected_session=existing,
                         mark_closed=not retiring_with_visible_requests,
                     )
-                    if detached is not None:
-                        force_durable_takeover = True
-                        if not retiring_with_visible_requests:
-                            self._schedule_http_bridge_session_closes([detached], reason="registry_detach")
+                    if detached is not None and not retiring_with_visible_requests:
+                        self._schedule_http_bridge_session_closes([detached], reason="registry_detach")
                     existing = None
 
                 if shutdown_state.is_bridge_drain_active() and not _http_bridge_can_recover_during_drain(
@@ -559,7 +540,6 @@ class _HTTPBridgeMixin(
                         mark_closed=not drain_reconnecting,
                     )
                     if detached is not None:
-                        force_durable_takeover = True
                         if drain_reconnecting:
                             detached.upstream_control.reconnect_requested = True
                             detached.upstream_control.retire_after_drain = True
@@ -833,12 +813,10 @@ class _HTTPBridgeMixin(
                         require_preferred_account=preferred_account_required,
                     )
                 ):
-                    current_instance = settings.http_responses_session_bridge_instance_id
-                    if _durable_bridge_lookup_allows_local_reuse(durable_lookup, current_instance=current_instance):
-                        session.api_key = api_key
-                        session.request_model = request_model
-                        session.last_used_at = time.monotonic()
-                        return session
+                    session.api_key = api_key
+                    session.request_model = request_model
+                    session.last_used_at = time.monotonic()
+                    return session
                 if not session.closed and await self._http_bridge_account_still_servable(session.account):
                     old_account_id = session.account.id
                     retiring_with_visible_requests = _http_bridge_session_retiring_with_visible_requests(session)
@@ -848,8 +826,6 @@ class _HTTPBridgeMixin(
                             expected_session=session,
                             mark_closed=not retiring_with_visible_requests,
                         )
-                    if detached is not None:
-                        force_durable_takeover_after_detach = True
                     if detached is not None and not retiring_with_visible_requests:
                         self._schedule_http_bridge_session_closes(
                             [detached],
@@ -877,14 +853,7 @@ class _HTTPBridgeMixin(
                     fallback_on_preferred_account_unavailable=not preferred_account_required,
                     request_usage_budget=request_usage_budget,
                 )
-                await self._claim_durable_http_bridge_session(
-                    created_session,
-                    allow_takeover=force_durable_takeover
-                    or _http_bridge_allow_durable_takeover(
-                        durable_lookup,
-                        current_instance=settings.http_responses_session_bridge_instance_id,
-                    ),
-                )
+                await self._claim_durable_http_bridge_session(created_session)
                 async with self._http_bridge_lock:
                     current_future = self._http_bridge_inflight_sessions.get(key)
                     if current_future is inflight_future:
@@ -1034,7 +1003,6 @@ class _HTTPBridgeMixin(
             try:
                 await self._durable_bridge.release_live_session(
                     session_id=session.durable_session_id,
-                    instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     draining=shutdown_state.is_bridge_drain_active(),
                 )
@@ -1095,64 +1063,25 @@ class _HTTPBridgeMixin(
     async def _claim_durable_http_bridge_session(
         self,
         session: "_HTTPBridgeSession",
-        *,
-        allow_takeover: bool,
     ) -> None:
         current_instance = get_settings().http_responses_session_bridge_instance_id
         try:
-            lookup: DurableBridgeLookup | None = None
-            for claim_attempt in range(2):
-                lookup = await self._durable_bridge.claim_live_session(
-                    session_key_kind=session.key.affinity_kind,
-                    session_key_value=session.key.affinity_key,
-                    api_key_id=session.key.api_key_id,
-                    instance_id=current_instance,
-                    lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
-                    account_id=session.account.id,
-                    model=session.request_model,
-                    service_tier=None,
-                    latest_turn_state=session.downstream_turn_state,
-                    latest_response_id=None,
-                    allow_takeover=allow_takeover,
-                )
-                if lookup.owner_instance_id == current_instance:
-                    break
-                if not allow_takeover or claim_attempt > 0:
-                    break
-                await asyncio.sleep(0)
-            assert lookup is not None
-            if lookup.owner_instance_id != current_instance:
-                _log_http_bridge_event(
-                    "owner_mismatch_retry",
-                    session.key,
-                    account_id=None,
-                    model=session.request_model,
-                    detail=(
-                        "expected_instance="
-                        f"{lookup.owner_instance_id}, current_instance={current_instance}, outcome=claim_rejected"
-                    ),
-                    cache_key_family=session.key.affinity_kind,
-                    model_class=_extract_model_class(session.request_model) if session.request_model else None,
-                )
-                if PROMETHEUS_AVAILABLE and bridge_instance_mismatch_total is not None:
-                    bridge_instance_mismatch_total.labels(outcome="retry").inc()
-                raise ProxyResponseError(
-                    409,
-                    openai_error(
-                        "bridge_instance_mismatch",
-                        "HTTP bridge session is owned by another server; retry",
-                        error_type="server_error",
-                    ),
-                )
+            lookup = await self._durable_bridge.claim_live_session(
+                session_key_kind=session.key.affinity_kind,
+                session_key_value=session.key.affinity_key,
+                api_key_id=session.key.api_key_id,
+                instance_id=current_instance,
+                lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
+                account_id=session.account.id,
+                model=session.request_model,
+                service_tier=None,
+                latest_turn_state=session.downstream_turn_state,
+                latest_response_id=None,
+            )
             session.durable_session_id = lookup.session_id
             session.durable_owner_epoch = lookup.owner_epoch
             session.headers = _headers_with_turn_state(session.headers, session.downstream_turn_state)
-            if (
-                PROMETHEUS_AVAILABLE
-                and bridge_durable_recover_total is not None
-                and allow_takeover
-                and lookup.owner_epoch > 1
-            ):
+            if PROMETHEUS_AVAILABLE and bridge_durable_recover_total is not None and lookup.owner_epoch > 1:
                 bridge_durable_recover_total.labels(path="restart_takeover").inc()
                 _record_bridge_reattach(path="restart_takeover", outcome="success")
             if session.key.affinity_kind == "session_header":
@@ -1174,17 +1103,14 @@ class _HTTPBridgeMixin(
         if session.durable_session_id is None or session.durable_owner_epoch is None:
             return
         try:
-            lookup = await self._durable_bridge.renew_live_session(
+            renewed = await self._durable_bridge.renew_live_session(
                 session_id=session.durable_session_id,
-                api_key_id=session.key.api_key_id,
-                instance_id=get_settings().http_responses_session_bridge_instance_id,
                 owner_epoch=session.durable_owner_epoch,
                 lease_ttl_seconds=_HTTP_BRIDGE_DURABLE_LEASE_TTL_SECONDS,
                 latest_turn_state=session.downstream_turn_state,
-                latest_response_id=None,
             )
-            if lookup is not None:
-                session.durable_owner_epoch = lookup.owner_epoch
+            if renewed is None:
+                await self._claim_durable_http_bridge_session(session)
         except Exception:
             logger.warning("Failed to renew durable HTTP bridge session lease", exc_info=True)
 
