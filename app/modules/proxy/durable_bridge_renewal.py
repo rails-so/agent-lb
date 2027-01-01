@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import Update, update
 
 from app.core.utils.time import utcnow
+from app.db.models import HttpBridgeSessionState
 from app.db.session_models import HttpBridgeSessionRecord
 
 
@@ -38,7 +39,7 @@ def renewal_statement(session_id: str, renewal: DurableBridgeRenewal) -> Update:
         .where(
             HttpBridgeSessionRecord.id == session_id,
             HttpBridgeSessionRecord.owner_epoch == renewal.owner_epoch,
-            HttpBridgeSessionRecord.owner_instance_id.is_not(None),
+            HttpBridgeSessionRecord.state != HttpBridgeSessionState.CLOSED,
         )
         .values(**values)
         .execution_options(synchronize_session=False)

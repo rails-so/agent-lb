@@ -1118,7 +1118,7 @@
     "PLR0913": 1
   },
   "app/modules/proxy/durable_bridge_coordinator.py": {
-    "PLR0913": 4
+    "PLR0913": 3
   },
   "app/modules/proxy/durable_bridge_repository.py": {
     "PLR0913": 1,

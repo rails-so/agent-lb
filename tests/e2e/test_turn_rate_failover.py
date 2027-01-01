@@ -87,9 +87,10 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity, reserv
     listener.bind(("127.0.0.1", 0))
     upstream_port = listener.getsockname()[1]
     await web.SockSite(runner, listener).start()
-    with socket.socket() as port_probe:
-        port_probe.bind(("127.0.0.1", 0))
-        port = port_probe.getsockname()[1]
+    held_port = socket.socket()
+    held_port.bind(("127.0.0.1", 0))
+    held_port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    port = held_port.getsockname()[1]
     env = {key: value for key, value in os.environ.items() if not key.startswith("AGENT_LB_")}
     env.update(
         {
@@ -126,7 +127,7 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity, reserv
     )
     assert await seed.wait() == 0
     env["AGENT_LB_DATABASE_MIGRATE_ON_STARTUP"] = "false"
-    with (tmp_path / "server.log").open("w+") as log:
+    with held_port, (tmp_path / "server.log").open("w+") as log:
         process = subprocess.Popen(
             [
                 sys.executable,

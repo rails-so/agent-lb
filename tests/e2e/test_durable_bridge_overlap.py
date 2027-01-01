@@ -238,6 +238,28 @@ async def test_stale_renewal_does_not_adopt_newer_epoch_or_let_late_release_wipe
     )
 
 
+async def test_an_answer_finishing_after_the_other_copy_released_the_row_is_saved(client):
+    await _add_accounts()
+    coordinator = DurableBridgeSessionCoordinator(SessionLocal)
+    live = await coordinator.claim_live_session(
+        session_key_kind="session_header",
+        session_key_value="released-early",
+        account_id=_ACCOUNTS[0],
+        model="m",
+        service_tier=None,
+        latest_turn_state=None,
+        latest_response_id="resp_before",
+        **_CLAIM_OWNER,
+    )
+    row = {"session_id": live.session_id, "owner_epoch": live.owner_epoch}
+    await coordinator.release_live_session(**row, draining=True)
+    await coordinator.register_previous_response_id(**row, response_id="resp_after", **_TURN_OWNER)
+    closed = await coordinator.release_live_session(**row, draining=False)
+    assert closed is not None
+    assert closed.latest_response_id == "resp_after"
+    assert closed.state == HttpBridgeSessionState.CLOSED
+
+
 async def test_late_completion_on_older_epoch_keeps_earlier_latest_response_id_and_resolves_alias(client):
     await _add_accounts()
     coordinator = DurableBridgeSessionCoordinator(SessionLocal)

@@ -3,7 +3,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +28,6 @@ class DurableBridgeLookup:
     account_id: str | None
     owner_instance_id: str | None
     owner_epoch: int
-    lease_expires_at: datetime | None
     state: HttpBridgeSessionState
     latest_turn_state: str | None
     latest_response_id: str | None
@@ -124,18 +122,12 @@ class DurableBridgeSessionCoordinator:
         session_id: str,
         owner_epoch: int,
         lease_ttl_seconds: float,
-        latest_turn_state: str | None = None,
-        latest_response_id: str | None = None,
-        latest_input_item_count: int | None = None,
-        latest_input_full_fingerprint: str | None = None,
+        latest_turn_state: str | None,
     ) -> DurableBridgeLookup | None:
         renewal = DurableBridgeRenewal(
             owner_epoch=owner_epoch,
             lease_ttl_seconds=lease_ttl_seconds,
             latest_turn_state=latest_turn_state,
-            latest_response_id=latest_response_id,
-            latest_input_item_count=latest_input_item_count,
-            latest_input_full_fingerprint=latest_input_full_fingerprint,
         )
         async with self._session() as session:
             snapshot = await DurableBridgeRepository(session).renew_session(
@@ -251,7 +243,6 @@ def _to_lookup(snapshot: DurableBridgeSessionSnapshot) -> DurableBridgeLookup:
         account_id=snapshot.account_id,
         owner_instance_id=snapshot.owner_instance_id,
         owner_epoch=snapshot.owner_epoch,
-        lease_expires_at=snapshot.lease_expires_at,
         state=snapshot.state,
         latest_turn_state=snapshot.latest_turn_state,
         latest_response_id=snapshot.latest_response_id,

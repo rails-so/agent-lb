@@ -239,7 +239,7 @@ class DurableBridgeRepository:
                 populate_existing=True,
                 with_for_update=True,
             )
-            if row is None or row.owner_epoch != owner_epoch or row.owner_instance_id is None:
+            if row is None or row.owner_epoch != owner_epoch or row.state == HttpBridgeSessionState.CLOSED:
                 return None
             now = utcnow()
             row.owner_instance_id = None
