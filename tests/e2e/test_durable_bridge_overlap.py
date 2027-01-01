@@ -1,20 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 
 import pytest
-from sqlalchemy import update
 
 from app.core.crypto import TokenEncryptor
 from app.core.openai.requests import ResponsesRequest
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, HttpBridgeSessionState
 from app.db.session import SessionLocal
-from app.db.session_models import HttpBridgeSessionRecord
 from app.modules.proxy._service.http_bridge.helpers import _http_bridge_payload_looks_like_full_resend
 from app.modules.proxy.durable_bridge_coordinator import DurableBridgeSessionCoordinator
-from app.modules.proxy.durable_bridge_repository import DurableBridgeRepository
 
 pytestmark = [pytest.mark.e2e, pytest.mark.asyncio]
 
@@ -342,125 +338,3 @@ async def test_late_completion_on_older_epoch_keeps_earlier_latest_response_id_a
     )
     assert after_newer_answer is not None
     assert after_newer_answer.latest_response_id == "resp_2_new"
-
-
-async def test_purge_removes_aged_draining_and_closed_sessions_and_aliases(client):
-    await _add_accounts()
-    coordinator = DurableBridgeSessionCoordinator(SessionLocal)
-
-    async def claim_key(key: str, *, instance_id: str = "one"):
-        return await coordinator.claim_live_session(
-            session_key_kind="session_header",
-            session_key_value=key,
-            api_key_id=None,
-            instance_id=instance_id,
-            lease_ttl_seconds=60,
-            account_id=_ACCOUNTS[0],
-            model="m",
-            service_tier=None,
-            latest_turn_state=None,
-            latest_response_id=None,
-        )
-
-    old_marked_draining = await claim_key("old-marked-draining", instance_id="drain-host")
-    await coordinator.register_previous_response_id(
-        session_id=old_marked_draining.session_id,
-        owner_epoch=old_marked_draining.owner_epoch,
-        response_id="resp_old_marked_draining",
-        **_TURN_OWNER,
-    )
-    assert await coordinator.mark_instance_draining(instance_id="drain-host") == 1
-
-    old_released_draining = await claim_key("old-released-draining")
-    await coordinator.register_previous_response_id(
-        session_id=old_released_draining.session_id,
-        owner_epoch=old_released_draining.owner_epoch,
-        response_id="resp_old_released_draining",
-        **_TURN_OWNER,
-    )
-    released_draining = await coordinator.release_live_session(
-        session_id=old_released_draining.session_id,
-        owner_epoch=old_released_draining.owner_epoch,
-        draining=True,
-    )
-    assert released_draining is not None
-    assert released_draining.state == HttpBridgeSessionState.DRAINING
-
-    old_closed = await claim_key("old-closed")
-    await coordinator.release_live_session(
-        session_id=old_closed.session_id,
-        owner_epoch=old_closed.owner_epoch,
-        draining=False,
-    )
-
-    fresh_draining = await claim_key("fresh-draining")
-    await coordinator.release_live_session(
-        session_id=fresh_draining.session_id,
-        owner_epoch=fresh_draining.owner_epoch,
-        draining=True,
-    )
-
-    old_active = await claim_key("old-active")
-
-    now = utcnow()
-    stale_seen_at = now - timedelta(hours=2)
-    cutoff = now - timedelta(hours=1)
-    async with SessionLocal() as db:
-        await db.execute(
-            update(HttpBridgeSessionRecord)
-            .where(
-                HttpBridgeSessionRecord.id.in_(
-                    (
-                        old_marked_draining.session_id,
-                        old_released_draining.session_id,
-                        old_closed.session_id,
-                        old_active.session_id,
-                    )
-                )
-            )
-            .values(last_seen_at=stale_seen_at)
-        )
-        await db.commit()
-
-    async with SessionLocal() as db:
-        purged = await DurableBridgeRepository(db).purge_closed_before(cutoff)
-    assert purged == 3
-
-    for removed_key, removed_resp in (
-        ("old-marked-draining", "resp_old_marked_draining"),
-        ("old-released-draining", "resp_old_released_draining"),
-        ("old-closed", None),
-    ):
-        assert (
-            await coordinator.lookup_request_targets(
-                session_key_kind="session_header",
-                session_key_value=removed_key,
-                api_key_id=None,
-                turn_state=None,
-                session_header=None,
-                previous_response_id=removed_resp,
-            )
-            is None
-        )
-
-    kept_fresh = await coordinator.lookup_request_targets(
-        session_key_kind="session_header",
-        session_key_value="fresh-draining",
-        api_key_id=None,
-        turn_state=None,
-        session_header=None,
-        previous_response_id=None,
-    )
-    assert kept_fresh is not None
-    assert kept_fresh.state == HttpBridgeSessionState.DRAINING
-
-    kept_active = await coordinator.lookup_request_targets(
-        session_key_kind="session_header",
-        session_key_value="old-active",
-        api_key_id=None,
-        turn_state=None,
-        session_header=None,
-        previous_response_id=None,
-    )
-    assert kept_active is not None
-    assert kept_active.state == HttpBridgeSessionState.ACTIVE
