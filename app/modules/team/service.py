@@ -47,17 +47,15 @@ _AGGREGATE_CACHE_TTL_SECONDS = 5.0
 
 MEMBER_CONTACT_LINE = "Text Alex if you have any questions."
 
-_SPECIAL_MEMBER_UPDATE_FIELDS = frozenset(
-    {
-        "name",
-        "email",
-        "status",
-        "allowed_models",
-        "notes",
-        "pool_share_percent_by_provider",
-        "pool_share_account_ids",
-    }
-)
+_CAP_FIELDS = {
+    "cost_cap_day_usd",
+    "cost_cap_week_usd",
+    "cost_cap_month_usd",
+    "token_cap_day",
+    "token_cap_week",
+    "token_cap_month",
+    "pool_share_percent",
+}
 
 
 class TeamMemberNotFoundError(ValueError):
@@ -229,10 +227,7 @@ class TeamService:
 
     async def update_member(self, member_id: str, payload: TeamMemberUpdateRequest) -> TeamMemberResponse:
         member = await self._require_member(member_id)
-        changes: dict[str, object] = payload.model_dump(
-            exclude_unset=True,
-            exclude=_SPECIAL_MEMBER_UPDATE_FIELDS,
-        )
+        changes: dict[str, object] = payload.model_dump(include=_CAP_FIELDS, exclude_unset=True)
         if "name" in payload.model_fields_set and payload.name is not None:
             name = _normalize_name(payload.name)
             existing = await self._repository.get_by_name(name)

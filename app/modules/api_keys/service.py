@@ -250,7 +250,7 @@ class ApiKeysService(ApiKeyReservationService, ApiKeyUsageService):
             await self._repository.rollback()
             raise
 
-        if fields:
+        if fields - {"reset_usage"} or limit_rows is not None:
             row = await self._repository.get_by_id(key_id)
             if row is None:
                 raise ApiKeyNotFoundError(f"API key not found: {key_id}")

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
 
-from app.modules.api_keys.schemas import LimitRuleResponse
-from app.modules.proxy.schemas import V1UsageLimitResponse
+if TYPE_CHECKING:
+    from app.modules.api_keys.schemas import LimitRuleResponse
+    from app.modules.proxy.schemas import V1UsageLimitResponse
 
 _SQLITE_BUSY_RETRY_ATTEMPTS = 4
 

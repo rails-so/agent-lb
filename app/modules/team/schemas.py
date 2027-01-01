@@ -93,20 +93,7 @@ class TeamMemberResponse(DashboardModel):
     keys: list[TeamMemberKeyResponse] = Field(default_factory=list)
 
 
-class _TeamMemberRequestBase(DashboardModel):
-    email: str | None = Field(default=None, max_length=320)
-    status: str | None = Field(default=None, pattern=TEAM_STATUS_PATTERN)
-    cost_cap_day_usd: float | None = Field(default=None, gt=0)
-    cost_cap_week_usd: float | None = Field(default=None, gt=0)
-    cost_cap_month_usd: float | None = Field(default=None, gt=0)
-    token_cap_day: int | None = Field(default=None, gt=0)
-    token_cap_week: int | None = Field(default=None, gt=0)
-    token_cap_month: int | None = Field(default=None, gt=0)
-    pool_share_percent: float | None = Field(default=None, ge=0.001, le=100)
-    pool_share_percent_by_provider: dict[str, float | None] | None = None
-    allowed_models: list[str] | None = None
-    notes: str | None = Field(default=None, max_length=4000)
-
+class _PoolShareRequest(DashboardModel):
     @field_validator("pool_share_percent", check_fields=False)
     @classmethod
     def validate_pool_share_precision(cls, value: float | None) -> float | None:
@@ -120,13 +107,37 @@ class _TeamMemberRequestBase(DashboardModel):
         return validate_pool_share_percent_by_provider(value)
 
 
-class TeamMemberCreateRequest(_TeamMemberRequestBase):
+class TeamMemberCreateRequest(_PoolShareRequest):
     name: str = Field(min_length=1, max_length=128)
+    email: str | None = Field(default=None, max_length=320)
+    status: str | None = Field(default=None, pattern=TEAM_STATUS_PATTERN)
+    cost_cap_day_usd: float | None = Field(default=None, gt=0)
+    cost_cap_week_usd: float | None = Field(default=None, gt=0)
+    cost_cap_month_usd: float | None = Field(default=None, gt=0)
+    token_cap_day: int | None = Field(default=None, gt=0)
+    token_cap_week: int | None = Field(default=None, gt=0)
+    token_cap_month: int | None = Field(default=None, gt=0)
+    pool_share_percent: float | None = Field(default=None, ge=0.001, le=100)
+    pool_share_percent_by_provider: dict[str, float | None] | None = None
+    allowed_models: list[str] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
 
 
-class TeamMemberUpdateRequest(_TeamMemberRequestBase):
+class TeamMemberUpdateRequest(_PoolShareRequest):
     name: str | None = Field(default=None, min_length=1, max_length=128)
+    email: str | None = Field(default=None, max_length=320)
+    status: str | None = Field(default=None, pattern=TEAM_STATUS_PATTERN)
+    cost_cap_day_usd: float | None = Field(default=None, gt=0)
+    cost_cap_week_usd: float | None = Field(default=None, gt=0)
+    cost_cap_month_usd: float | None = Field(default=None, gt=0)
+    token_cap_day: int | None = Field(default=None, gt=0)
+    token_cap_week: int | None = Field(default=None, gt=0)
+    token_cap_month: int | None = Field(default=None, gt=0)
+    pool_share_percent: float | None = Field(default=None, ge=0.001, le=100)
+    pool_share_percent_by_provider: dict[str, float | None] | None = None
     pool_share_account_ids: list[str] | None = None
+    allowed_models: list[str] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
 
 
 class TeamMemberKeyCreateRequest(DashboardModel):
