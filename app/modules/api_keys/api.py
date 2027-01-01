@@ -66,7 +66,7 @@ async def list_api_keys(
         result = await context.session.execute(
             select(TeamMember.id, TeamMember.name).where(TeamMember.id.in_(member_ids))
         )
-        names = {member_id: name for member_id, name in result.all()}
+        names = dict(result.tuples().all())
     return [
         row.model_copy(update={"member_name": names.get(row.member_id)}) if row.member_id is not None else row
         for row in rows

@@ -33,5 +33,9 @@ def client_kept_answer(input_value: JsonValue, *, stored_count: int, call_ids: C
         item.get("role") == "assistant" or item.get("type") == "reasoning" or str(item.get("type")).endswith("_call")
         for item in added
     )
-    answered = {item.get("call_id") for item in added if str(item.get("type")).endswith("_output")}
+    answered = {
+        call_id
+        for item in added
+        if str(item.get("type")).endswith("_output") and isinstance((call_id := item.get("call_id")), str)
+    }
     return kept and answered.issuperset(call_ids)

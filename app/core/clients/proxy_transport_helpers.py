@@ -104,7 +104,7 @@ def _should_drop_inbound_header(name: str) -> bool:
         return True
     if normalized.startswith("x-forwarded-"):
         return True
-    if normalized.startswith("cf-") or normalized.startswith("tailscale-"):
+    if normalized.startswith(("cf-", "tailscale-")):
         return True
     return False
 

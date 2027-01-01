@@ -249,7 +249,7 @@ def normalize_public_output_item(item: Mapping[str, JsonValue]) -> dict[str, Jso
 def is_public_passthrough_output_item_type(item_type: str) -> bool:
     if item_type in PUBLIC_RESPONSE_OUTPUT_ITEM_TYPES:
         return True
-    return item_type.endswith("_call") or item_type.endswith("_call_output")
+    return item_type.endswith(("_call", "_call_output"))
 
 
 def extract_public_output_item_text(item: Mapping[str, JsonValue]) -> str | None:

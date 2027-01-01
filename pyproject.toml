@@ -157,7 +157,34 @@ line-length = 120
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["F", "E9", "E722", "I"]
+select = [
+    "F",
+    "E9",
+    "E722",
+    "I",
+    "PIE",
+    "C4",
+    "RET",
+    "PLR0124",
+    "PLR0133",
+    "PLR0206",
+    "PLR1704",
+    "PLR1711",
+    "PLR1714",
+    "PLR1716",
+    "PLR1722",
+    "PLR1733",
+    "PLR1736",
+    "PLR5501",
+    "TRY002",
+    "TRY201",
+    "TRY203",
+    "TRY401",
+    "PGH003",
+    "UP007",
+    "UP045",
+]
+ignore = ["C408", "RET504"]
 
 [tool.ruff.lint.mccabe]
 max-complexity = 8
@@ -166,12 +193,16 @@ max-complexity = 8
 max-nested-blocks = 3
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["F811"]
+"tests/**" = ["F811", "PGH003"]
 
 [tool.pyrefly]
-preset = "default"
+preset = "strict"
 python-version = "3.13"
-project-includes = ["app", "clients", "scripts"]
+project-includes = ["app", "clients", "config", "scripts"]
+
+[tool.pyrefly.errors]
+missing-override-decorator = false
+unnecessary-type-conversion = false
 
 [project.scripts]
 agent-lb = "app.cli:main"

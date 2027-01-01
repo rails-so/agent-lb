@@ -1,48 +1,116 @@
 {
+  "app/add_account_cli.py": {
+    "pyrefly:implicit-any-parameter": 4,
+    "pyrefly:implicit-any-type-argument": 6
+  },
+  "app/allowed_clients_cli.py": {
+    "pyrefly:deprecated": 1,
+    "pyrefly:implicit-any-parameter": 1
+  },
+  "app/audit_allocation.py": {
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-parameter": 4
+  },
+  "app/audit_failures.py": {
+    "pyrefly:implicit-any-parameter": 1
+  },
   "app/audit_forwarded.py": {
-    "C901": 1
+    "BLE001": 1,
+    "C901": 1,
+    "pyrefly:bad-index": 6,
+    "pyrefly:implicit-any-parameter": 4
+  },
+  "app/audit_jobs.py": {
+    "BLE001": 1,
+    "pyrefly:implicit-any-parameter": 5,
+    "pyrefly:implicit-any-type-argument": 1
   },
   "app/audit_pricing.py": {
-    "FBT002": 1
+    "FBT002": 1,
+    "pyrefly:bad-argument-type": 2,
+    "pyrefly:implicit-any-parameter": 5,
+    "pyrefly:missing-attribute": 9
   },
   "app/audit_quota.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 7
+    "PLR1702": 7,
+    "pyrefly:implicit-any-empty-container": 3,
+    "pyrefly:implicit-any-parameter": 9,
+    "pyrefly:unsupported-operation": 1
   },
   "app/audit_routing.py": {
+    "BLE001": 1,
     "C901": 2,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:bad-index": 13,
+    "pyrefly:implicit-any-empty-container": 5,
+    "pyrefly:implicit-any-lambda": 1,
+    "pyrefly:implicit-any-parameter": 20,
+    "pyrefly:missing-attribute": 3,
+    "pyrefly:no-matching-overload": 1,
+    "pyrefly:unsupported-operation": 14
   },
   "app/audit_routing_units.py": {
     "C901": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:implicit-any-empty-container": 4,
+    "pyrefly:implicit-any-parameter": 10
   },
   "app/audit_tabs.py": {
+    "BLE001": 1,
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:bad-index": 7,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 1,
+    "pyrefly:no-matching-overload": 1
+  },
+  "app/audit_token_output.py": {
+    "pyrefly:implicit-any-parameter": 3
   },
   "app/audit_token_report.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0913": 2,
     "PLR0915": 1,
-    "PLR1702": 6
+    "PLR0917": 2,
+    "PLR1702": 6,
+    "pyrefly:bad-assignment": 2,
+    "pyrefly:implicit-any-empty-container": 5,
+    "pyrefly:implicit-any-lambda": 1,
+    "pyrefly:implicit-any-parameter": 30,
+    "pyrefly:missing-attribute": 4,
+    "pyrefly:no-matching-overload": 2,
+    "pyrefly:unsupported-operation": 8
   },
   "app/audit_tokens.py": {
+    "BLE001": 1,
     "C901": 1,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:bad-index": 12,
+    "pyrefly:implicit-any-parameter": 10,
+    "pyrefly:missing-attribute": 1
   },
   "app/audit_transcripts.py": {
     "C901": 3,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:bad-assignment": 3,
+    "pyrefly:implicit-any-empty-container": 9,
+    "pyrefly:implicit-any-parameter": 16,
+    "pyrefly:no-matching-overload": 1,
+    "pyrefly:unsupported-operation": 1
+  },
+  "app/bridge_startup.py": {
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/claude_signin.py": {
     "ANN401": 1
@@ -51,18 +119,26 @@
     "C901": 1,
     "FBT001": 1,
     "PLR0912": 1,
-    "PLR0915": 2
+    "PLR0915": 2,
+    "pyrefly:implicit-any-lambda": 1,
+    "pyrefly:implicit-any-parameter": 3
   },
   "app/codex_sessions_retag.py": {
     "C901": 3,
-    "PLR1702": 6
+    "PLR1702": 6,
+    "SIM105": 1
+  },
+  "app/core/allowed_clients.py": {
+    "BLE001": 1
   },
   "app/core/anthropic/model_discovery.py": {
+    "BLE001": 2,
     "C901": 3,
     "PLR1702": 5
   },
   "app/core/anthropic/model_registry.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:unsupported-operation": 1
   },
   "app/core/anthropic/oauth.py": {
     "C901": 1,
@@ -75,6 +151,9 @@
   },
   "app/core/anthropic/response_observability.py": {
     "PLR0913": 1
+  },
+  "app/core/auth/__init__.py": {
+    "BLE001": 1
   },
   "app/core/auth/dependencies.py": {
     "C901": 2
@@ -109,21 +188,27 @@
     "C901": 1
   },
   "app/core/browser_profiles.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0916": 1
   },
   "app/core/cache/invalidation.py": {
+    "BLE001": 1,
     "C901": 1,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "SIM105": 1
   },
   "app/core/cdp_page.py": {
     "ANN401": 3,
     "C901": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "SIM105": 1,
+    "pyrefly:implicit-any-type-argument": 6
   },
   "app/core/claude_billing.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/core/clients/anthropic_resets.py": {
     "C901": 1,
@@ -131,13 +216,15 @@
   },
   "app/core/clients/anthropic_usage.py": {
     "ANN401": 1,
+    "BLE001": 1,
     "PLR0913": 1
   },
   "app/core/clients/code_assist.py": {
     "PLR1702": 1
   },
   "app/core/clients/failure_observation.py": {
-    "ANN401": 1
+    "ANN401": 1,
+    "SIM105": 1
   },
   "app/core/clients/files.py": {
     "ANN401": 2,
@@ -152,7 +239,12 @@
     "C901": 1,
     "FBT003": 1,
     "PLR0913": 2,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:unreachable-except-clause": 1
+  },
+  "app/core/clients/http.py": {
+    "SIM105": 1,
+    "pyrefly:deprecated": 3
   },
   "app/core/clients/kimi_usage.py": {
     "ANN401": 3,
@@ -164,10 +256,12 @@
     "PLR1702": 1
   },
   "app/core/clients/oauth.py": {
+    "BLE001": 1,
     "PLR0913": 2,
     "PLR1702": 2
   },
   "app/core/clients/proxy.py": {
+    "BLE001": 2,
     "C901": 7,
     "FBT001": 2,
     "FBT002": 2,
@@ -175,7 +269,9 @@
     "PLR0912": 5,
     "PLR0913": 5,
     "PLR0915": 3,
-    "PLR1702": 13
+    "PLR0917": 2,
+    "PLR1702": 13,
+    "pyrefly:redundant-cast": 2
   },
   "app/core/clients/proxy_codex_control.py": {
     "C901": 1,
@@ -188,15 +284,21 @@
     "PLR0915": 1
   },
   "app/core/clients/proxy_errors.py": {
+    "BLE001": 2,
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:deprecated": 1
   },
   "app/core/clients/proxy_images.py": {
     "C901": 3,
     "PLR0912": 1,
-    "PLR1702": 5
+    "PLR1702": 5,
+    "pyrefly:unreachable-except-clause": 1
+  },
+  "app/core/clients/proxy_payload_slim.py": {
+    "pyrefly:unsupported-operation": 1
   },
   "app/core/clients/proxy_thread_goal.py": {
     "C901": 1,
@@ -216,13 +318,17 @@
     "PLR0913": 1
   },
   "app/core/clients/rate_limit_resets.py": {
-    "PLR1702": 1
+    "BLE001": 1,
+    "PLR1702": 1,
+    "pyrefly:unsupported-operation": 1
   },
   "app/core/clients/upstream_body.py": {
     "ANN401": 2,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:deprecated": 1
   },
   "app/core/clients/usage.py": {
+    "BLE001": 1,
     "PLR0913": 1,
     "PLR1702": 2
   },
@@ -230,17 +336,25 @@
     "C901": 1,
     "PLR1702": 2
   },
+  "app/core/context_parts/capture.py": {
+    "pyrefly:implicit-any-type-argument": 1,
+    "pyrefly:implicit-import": 1
+  },
   "app/core/context_parts/measure.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/core/errors.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/core/eval_guard.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:missing-attribute": 1
   },
   "app/core/handlers/exceptions.py": {
     "C901": 1,
@@ -248,22 +362,36 @@
     "PLR1702": 1
   },
   "app/core/identity.py": {
+    "BLE001": 3,
     "PLR0913": 1
   },
   "app/core/identity_nodes.py": {
-    "C901": 1
+    "BLE001": 1,
+    "C901": 1,
+    "SIM105": 1
+  },
+  "app/core/known_words.py": {
+    "BLE001": 1
+  },
+  "app/core/link_spend.py": {
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/core/middleware/client_session.py": {
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:bad-return": 1,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/core/middleware/firewall_cache.py": {
+    "BLE001": 1,
     "FBT001": 1
   },
   "app/core/middleware/path_rewrite.py": {
     "ANN401": 3,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/core/middleware/request_decompression.py": {
+    "BLE001": 2,
     "C901": 1
   },
   "app/core/model_aliases.py": {
@@ -274,7 +402,8 @@
   },
   "app/core/model_payloads.py": {
     "C901": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/core/openai/chat_requests.py": {
     "C901": 6,
@@ -299,7 +428,8 @@
   "app/core/openai/message_coercion.py": {
     "C901": 5,
     "PLR0912": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/core/openai/model_refresh_scheduler.py": {
     "PLR1702": 1
@@ -318,7 +448,8 @@
   "app/core/openai/requests.py": {
     "C901": 1,
     "FBT001": 2,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:bad-assignment": 1
   },
   "app/core/openai/response_observability.py": {
     "ANN401": 2,
@@ -337,8 +468,22 @@
     "ANN401": 2
   },
   "app/core/profile_launch.py": {
+    "BLE001": 2,
     "C901": 2,
-    "PLR1702": 2
+    "PLR0916": 1,
+    "PLR1702": 2,
+    "SIM105": 4,
+    "pyrefly:deprecated": 2,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 1
+  },
+  "app/core/profile_lock.py": {
+    "pyrefly:deprecated": 1
+  },
+  "app/core/profile_theme.py": {
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/core/providers/abliteration_body.py": {
     "ANN401": 4,
@@ -355,13 +500,15 @@
     "FBT003": 1
   },
   "app/core/providers/gemini_discovery.py": {
+    "BLE001": 3,
     "C901": 1,
     "PLR1702": 4
   },
   "app/core/providers/kimi.py": {
     "C901": 1,
     "FBT003": 6,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:bad-assignment": 1
   },
   "app/core/providers/kimi_tool_changes.py": {
     "ANN401": 1,
@@ -375,6 +522,13 @@
     "PLR0915": 1,
     "PLR1702": 3
   },
+  "app/core/providers/openrouter.py": {
+    "pyrefly:implicit-any-type-argument": 8,
+    "pyrefly:unsupported-operation": 1
+  },
+  "app/core/providers/registry.py": {
+    "pyrefly:bad-assignment": 2
+  },
   "app/core/providers/tool_call_sanitizer.py": {
     "ANN401": 3,
     "C901": 4,
@@ -383,7 +537,11 @@
     "PLR1702": 9
   },
   "app/core/rails_ask.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:implicit-any-type-argument": 22
+  },
+  "app/core/recards.py": {
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/core/request_locality.py": {
     "C901": 1
@@ -392,25 +550,53 @@
     "C901": 1,
     "PLR0913": 2
   },
+  "app/core/resilience/memory_monitor.py": {
+    "pyrefly:missing-attribute": 2,
+    "pyrefly:unbound-name": 2
+  },
+  "app/core/resilience/overload.py": {
+    "BLE001": 1
+  },
   "app/core/runtime_logging.py": {
-    "PLR0913": 1
+    "BLE001": 1,
+    "PLR0913": 1,
+    "pyrefly:bad-argument-type": 1,
+    "suppression": 1
   },
   "app/core/server.py": {
-    "ANN401": 1
+    "ANN401": 1,
+    "SIM105": 1
   },
   "app/core/shutdown.py": {
     "FBT001": 3,
     "FBT002": 3
   },
+  "app/core/startup.py": {
+    "pyrefly:deprecated": 1
+  },
+  "app/core/subscriptions.py": {
+    "pyrefly:implicit-any-type-argument": 2
+  },
+  "app/core/thread_delivery.py": {
+    "BLE001": 1,
+    "pyrefly:implicit-any-type-argument": 14
+  },
   "app/core/upload_admission.py": {
     "C901": 2,
     "PLR0912": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "SIM105": 1,
+    "pyrefly:deprecated": 1
   },
   "app/core/upload_throttle.py": {
     "ANN401": 15,
     "C901": 2,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:deprecated": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:missing-attribute": 2,
+    "suppression": 2
   },
   "app/core/usage/__init__.py": {
     "C901": 1
@@ -431,16 +617,30 @@
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
-    "PLR1702": 6
+    "PLR1702": 6,
+    "pyrefly:deprecated": 1
   },
   "app/core/utils/sse.py": {
     "C901": 3,
     "PLR0912": 3,
     "PLR0915": 2,
-    "PLR1702": 10
+    "PLR1702": 10,
+    "SIM105": 1
+  },
+  "app/db/__init__.py": {
+    "suppression": 15
+  },
+  "app/db/access_models.py": {
+    "suppression": 1
+  },
+  "app/db/alembic/env.py": {
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/db/alembic/versions/20260213_000000_base_schema.py": {
     "C901": 1
+  },
+  "app/db/alembic/versions/20260228_020000_align_api_key_limit_enum_types.py": {
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/db/alembic/versions/20260312_000000_add_additional_usage_quota_key.py": {
     "C901": 1
@@ -449,76 +649,135 @@
     "PLR0913": 1
   },
   "app/db/alembic/versions/20260522_000000_add_limit_warmup_trigger.py": {
-    "C901": 2
+    "C901": 2,
+    "pyrefly:implicit-any-type-argument": 1
+  },
+  "app/db/alembic/versions/20260526_000000_add_request_log_failure_metadata.py": {
+    "pyrefly:implicit-any-type-argument": 1
+  },
+  "app/db/alembic/versions/20260528_172900_add_provider_dimension.py": {
+    "pyrefly:implicit-any-type-argument": 1
+  },
+  "app/db/alembic/versions/20260601_010000_add_routing_policy_persistence.py": {
+    "pyrefly:implicit-any-type-argument": 1
   },
   "app/db/alembic/versions/20260602_050000_add_upstream_proxy_routing.py": {
     "C901": 2,
     "PLR0912": 1
   },
+  "app/db/alembic/versions/20260602_070000_add_request_log_useragent_fields.py": {
+    "pyrefly:implicit-any-type-argument": 1
+  },
   "app/db/alembic/versions/20260926_000000_refresh_intent_expiry.py": {
     "C901": 1
   },
   "app/db/migrate.py": {
-    "C901": 1
+    "BLE001": 2,
+    "C901": 1,
+    "pyrefly:deprecated": 2
+  },
+  "app/db/models.py": {
+    "suppression": 5
+  },
+  "app/db/request_models.py": {
+    "suppression": 9
   },
   "app/db/schema_drift.py": {
     "FBT001": 1
   },
   "app/db/session.py": {
+    "BLE001": 2,
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:deprecated": 2
   },
   "app/db/sqlite_cursor.py": {
     "ANN401": 14,
+    "BLE001": 1,
     "FBT001": 1,
     "FBT002": 1
   },
   "app/db/sqlite_dialect.py": {
     "ANN401": 2
   },
+  "app/db/sqlite_pool.py": {
+    "pyrefly:bad-override": 1
+  },
+  "app/db/t3_models.py": {
+    "pyrefly:implicit-any-type-argument": 4
+  },
+  "app/dependencies.py": {
+    "pyrefly:deprecated": 2
+  },
   "app/latency_cli.py": {
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:bad-return": 1,
+    "pyrefly:implicit-any-parameter": 3,
+    "pyrefly:implicit-any-type-argument": 18
   },
   "app/lb_service.py": {
     "ANN401": 1,
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 10,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/main.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-parameter": 1
+  },
+  "app/metrics_startup.py": {
+    "pyrefly:implicit-any-parameter": 1
+  },
+  "app/middleware_stack.py": {
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/modules/account_schedule/scheduler.py": {
     "PLR1702": 2
   },
   "app/modules/accounts/api.py": {
     "FBT001": 2,
-    "FBT002": 2
+    "FBT002": 2,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/modules/accounts/auth_exchange.py": {
     "ANN401": 1,
+    "BLE001": 2,
     "C901": 1,
     "FBT003": 10,
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
+    "PLR0916": 1,
+    "PLR0917": 1,
     "PLR1702": 4
   },
   "app/modules/accounts/auth_manager.py": {
+    "BLE001": 4,
     "FBT003": 1,
     "PLR0913": 2,
-    "PLR1702": 1
+    "PLR0917": 1,
+    "PLR1702": 1,
+    "pyrefly:missing-attribute": 1
+  },
+  "app/modules/accounts/cache_warmer.py": {
+    "SIM105": 1
   },
   "app/modules/accounts/credits.py": {
     "PLR1702": 1
   },
   "app/modules/accounts/exchange_persist.py": {
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 1,
+    "pyrefly:deprecated": 1
   },
   "app/modules/accounts/health.py": {
     "C901": 1,
@@ -526,7 +785,8 @@
   },
   "app/modules/accounts/identity_repository.py": {
     "C901": 2,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:missing-attribute": 6
   },
   "app/modules/accounts/lifecycle.py": {
     "C901": 1,
@@ -537,9 +797,12 @@
     "FBT001": 2,
     "FBT002": 2,
     "PLR0913": 2,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "PLR0917": 1,
+    "suppression": 2
   },
   "app/modules/accounts/openrouter_balance_alert.py": {
+    "BLE001": 1,
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
@@ -549,18 +812,21 @@
     "C901": 3,
     "PLR0912": 2,
     "PLR0913": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:implicit-any-empty-container": 2
   },
   "app/modules/accounts/probes.py": {
     "PLR0913": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:bad-assignment": 1
   },
   "app/modules/accounts/pulse.py": {
     "C901": 3,
     "PLR1702": 1
   },
   "app/modules/accounts/pulse_backend.py": {
-    "PLR0913": 2
+    "PLR0913": 2,
+    "pyrefly:deprecated": 1
   },
   "app/modules/accounts/pulse_verdicts.py": {
     "C901": 1,
@@ -574,17 +840,26 @@
     "PLR1702": 1
   },
   "app/modules/accounts/refresh_lock.py": {
-    "FBT003": 1
+    "FBT003": 1,
+    "pyrefly:deprecated": 1
   },
   "app/modules/accounts/repository.py": {
     "C901": 1,
     "PLR0913": 1,
-    "PLR1702": 2
+    "PLR0916": 1,
+    "PLR0917": 1,
+    "PLR1702": 2,
+    "pyrefly:missing-attribute": 4
+  },
+  "app/modules/accounts/reset_credit_recovery.py": {
+    "pyrefly:bad-argument-type": 2
   },
   "app/modules/accounts/reset_credit_scheduler.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:implicit-any-parameter": 2,
+    "suppression": 3
   },
   "app/modules/accounts/service.py": {
     "C901": 2,
@@ -606,19 +881,26 @@
     "PLR0913": 3
   },
   "app/modules/accounts/summary_state.py": {
+    "BLE001": 1,
     "C901": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0916": 1,
+    "suppression": 1
   },
   "app/modules/accounts/transfer.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1
   },
+  "app/modules/accounts/usage_repository.py": {
+    "pyrefly:implicit-any-type-argument": 1
+  },
   "app/modules/api_keys/repository.py": {
     "PLR1702": 4
   },
   "app/modules/api_keys/reservation_pricing.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "suppression": 1
   },
   "app/modules/api_keys/reservation_repository.py": {
     "PLR0913": 1
@@ -626,7 +908,9 @@
   "app/modules/api_keys/reservation_service.py": {
     "C901": 1,
     "PLR0913": 4,
-    "PLR1702": 7
+    "PLR1702": 7,
+    "pyrefly:missing-attribute": 1,
+    "suppression": 2
   },
   "app/modules/api_keys/reset_scheduler.py": {
     "PLR1702": 2
@@ -634,19 +918,42 @@
   "app/modules/api_keys/service.py": {
     "C901": 1
   },
+  "app/modules/dashboard/api.py": {
+    "pyrefly:implicit-any-type-argument": 2
+  },
   "app/modules/dashboard/service.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:implicit-any-parameter": 2
   },
   "app/modules/dashboard/weekly_pace.py": {
     "PLR0913": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "PLR0916": 1
+  },
+  "app/modules/dashboard_auth/service.py": {
+    "BLE001": 2
+  },
+  "app/modules/federation/api.py": {
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/modules/federation/peer_client.py": {
     "ANN401": 2,
     "PLR0913": 4
+  },
+  "app/modules/federation/push.py": {
+    "BLE001": 1,
+    "PLR0916": 1,
+    "pyrefly:deprecated": 1,
+    "pyrefly:implicit-any-type-argument": 2
+  },
+  "app/modules/federation/push_auth.py": {
+    "PLR0916": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/modules/federation/push_receiver.py": {
     "C901": 1
@@ -662,30 +969,47 @@
   "app/modules/federation/repository_usage.py": {
     "PLR1702": 2
   },
+  "app/modules/federation/scheduler.py": {
+    "pyrefly:deprecated": 1
+  },
   "app/modules/federation/service.py": {
-    "C901": 1
+    "BLE001": 2,
+    "C901": 1,
+    "pyrefly:deprecated": 1,
+    "suppression": 2
+  },
+  "app/modules/federation/sticky_pin_sync.py": {
+    "BLE001": 1
   },
   "app/modules/health/api.py": {
+    "BLE001": 2,
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/modules/limit_warmup/anthropic_primer.py": {
     "PLR1702": 1
   },
   "app/modules/limit_warmup/completion.py": {
+    "BLE001": 5,
     "C901": 1,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "suppression": 2
   },
   "app/modules/limit_warmup/contracts.py": {
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 1,
+    "pyrefly:implicit-any-parameter": 2
   },
   "app/modules/limit_warmup/dispatch.py": {
     "C901": 1,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "suppression": 1
   },
   "app/modules/limit_warmup/policy.py": {
     "C901": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "suppression": 1
   },
   "app/modules/limit_warmup/repository.py": {
     "PLR0913": 1
@@ -695,19 +1019,34 @@
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR0916": 1,
+    "PLR1702": 3,
+    "suppression": 3
+  },
+  "app/modules/model_door/door.py": {
+    "pyrefly:deprecated": 1
   },
   "app/modules/model_door/usage.py": {
     "ANN401": 2
   },
+  "app/modules/oauth/account_bind.py": {
+    "PLR0916": 1
+  },
   "app/modules/oauth/callbacks.py": {
+    "BLE001": 1,
     "C901": 1
   },
   "app/modules/oauth/device.py": {
+    "BLE001": 2,
     "C901": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "SIM105": 1
+  },
+  "app/modules/oauth/schemas.py": {
+    "PLR0916": 1
   },
   "app/modules/oauth/service.py": {
+    "BLE001": 3,
     "C901": 2,
     "PLR1702": 6
   },
@@ -717,17 +1056,24 @@
   },
   "app/modules/pools/account_rows.py": {
     "C901": 1,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:implicit-any-type-argument": 12
+  },
+  "app/modules/pools/api.py": {
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/modules/pools/cli_seats.py": {
     "C901": 2,
     "PLR0912": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/modules/pools/gemini_logins.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0915": 1,
+    "PLR0916": 1,
     "PLR1702": 4
   },
   "app/modules/pools/gemini_meter.py": {
@@ -735,29 +1081,41 @@
     "C901": 3,
     "FBT001": 1,
     "PLR0912": 1,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:deprecated": 1,
+    "pyrefly:implicit-any-empty-container": 2,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/modules/pools/gemini_quota.py": {
     "ANN401": 1,
     "C901": 1,
     "FBT001": 2,
     "FBT003": 5,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0916": 1,
+    "PLR0917": 1
   },
   "app/modules/pools/gemini_quota_collect.py": {
     "ANN401": 1,
     "C901": 1,
-    "FBT001": 1
+    "FBT001": 1,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/modules/pools/gemini_vendor.py": {
     "ANN401": 6,
     "C901": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1
+  },
+  "app/modules/pools/grok_weekly.py": {
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/modules/pools/headroom.py": {
     "C901": 1,
     "FBT001": 2,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-type-argument": 14
   },
   "app/modules/pools/neon_pick.py": {
     "C901": 1,
@@ -773,20 +1131,35 @@
     "ANN401": 6,
     "C901": 1,
     "PLR0913": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-type-argument": 16
+  },
+  "app/modules/pools/pace_service.py": {
+    "pyrefly:implicit-any-empty-container": 4,
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 13
   },
   "app/modules/pools/plan.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 6
+    "PLR1702": 6,
+    "pyrefly:implicit-any-empty-container": 2,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 24,
+    "pyrefly:unsupported-operation": 2
   },
   "app/modules/pools/quota_warning_accounts.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
-    "PLR1702": 6
+    "PLR0916": 1,
+    "PLR1702": 6,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:missing-attribute": 2,
+    "pyrefly:not-iterable": 1
   },
   "app/modules/pools/quota_warning_alert.py": {
     "C901": 1,
@@ -798,25 +1171,41 @@
     "PLR0912": 1,
     "PLR0913": 2,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:missing-attribute": 4
   },
   "app/modules/pools/reservations.py": {
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-type-argument": 8
+  },
+  "app/modules/pools/schemas.py": {
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/modules/pools/seat_budget.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:bad-specialization": 2,
+    "pyrefly:implicit-any-type-argument": 2,
+    "pyrefly:unsupported-operation": 1
+  },
+  "app/modules/pools/seat_pace.py": {
+    "pyrefly:implicit-any-empty-container": 2,
+    "pyrefly:implicit-any-type-argument": 18
   },
   "app/modules/pools/seat_quota.py": {
-    "ANN401": 1
+    "ANN401": 1,
+    "pyrefly:no-matching-overload": 1
   },
   "app/modules/pools/seat_quota_scheduler.py": {
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/modules/pools/service.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:missing-attribute": 1
   },
   "app/modules/proxy/_service/api_key_usage.py": {
     "ANN401": 1,
@@ -842,7 +1231,8 @@
     "PLR1702": 17
   },
   "app/modules/proxy/_service/file_ops.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-lambda": 6
   },
   "app/modules/proxy/_service/file_transfer.py": {
     "ANN401": 11,
@@ -866,11 +1256,15 @@
     "ANN401": 1
   },
   "app/modules/proxy/_service/http_bridge/mixin.py": {
+    "BLE001": 1,
     "C901": 4,
     "PLR0912": 2,
     "PLR0913": 2,
     "PLR0915": 2,
-    "PLR1702": 29
+    "PLR0916": 1,
+    "PLR1702": 29,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:missing-attribute": 2
   },
   "app/modules/proxy/_service/http_bridge/protocol.py": {
     "ANN401": 36
@@ -889,17 +1283,21 @@
     "PLR1702": 6
   },
   "app/modules/proxy/_service/http_bridge/streaming.py": {
+    "BLE001": 3,
     "C901": 2,
     "PLR0912": 2,
     "PLR0913": 4,
     "PLR0915": 2,
-    "PLR1702": 15
+    "PLR1702": 15,
+    "SIM105": 3,
+    "pyrefly:unbound-name": 3
   },
   "app/modules/proxy/_service/http_bridge/upstream_events.py": {
     "C901": 2,
     "PLR0912": 2,
     "PLR0915": 2,
-    "PLR1702": 19
+    "PLR1702": 19,
+    "pyrefly:no-matching-overload": 1
   },
   "app/modules/proxy/_service/observability.py": {
     "ANN401": 3,
@@ -914,7 +1312,8 @@
     "PLR1702": 3
   },
   "app/modules/proxy/_service/response_create.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:redundant-cast": 1
   },
   "app/modules/proxy/_service/response_create_diagnostics.py": {
     "ANN401": 1
@@ -933,6 +1332,7 @@
     "PLR1702": 15
   },
   "app/modules/proxy/_service/streaming/retry.py": {
+    "BLE001": 1,
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
@@ -943,7 +1343,8 @@
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 13
+    "PLR1702": 13,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/modules/proxy/_service/streaming/retry_recovery.py": {
     "C901": 1,
@@ -955,10 +1356,12 @@
   "app/modules/proxy/_service/streaming/retry_selection.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:no-matching-overload": 1
   },
   "app/modules/proxy/_service/streaming/retry_state.py": {
-    "ANN401": 1
+    "ANN401": 1,
+    "SIM105": 1
   },
   "app/modules/proxy/_service/transcribe.py": {
     "ANN401": 10,
@@ -970,8 +1373,10 @@
   },
   "app/modules/proxy/_service/warmup.py": {
     "ANN401": 1,
+    "BLE001": 1,
     "C901": 2,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:bad-argument-type": 1
   },
   "app/modules/proxy/_service/websocket/connect_mixin.py": {
     "C901": 2,
@@ -995,11 +1400,15 @@
     "PLR0913": 4
   },
   "app/modules/proxy/_service/websocket/mixin.py": {
+    "BLE001": 7,
     "C901": 2,
     "PLR0912": 2,
     "PLR0913": 1,
     "PLR0915": 2,
-    "PLR1702": 40
+    "PLR0916": 1,
+    "PLR1702": 40,
+    "SIM105": 2,
+    "pyrefly:attribute-assign-on-never": 1
   },
   "app/modules/proxy/_service/websocket/prepare_mixin.py": {
     "C901": 1,
@@ -1008,6 +1417,7 @@
     "PLR0915": 1
   },
   "app/modules/proxy/_service/websocket/relay_mixin.py": {
+    "BLE001": 13,
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
@@ -1015,6 +1425,7 @@
     "PLR1702": 12
   },
   "app/modules/proxy/_service/websocket/terminal_mixin.py": {
+    "BLE001": 2,
     "C901": 1,
     "PLR0913": 2
   },
@@ -1022,14 +1433,21 @@
     "C901": 1,
     "PLR0913": 3
   },
+  "app/modules/proxy/account_warmup.py": {
+    "pyrefly:deprecated": 2
+  },
   "app/modules/proxy/affinity.py": {
     "PLR0913": 1
+  },
+  "app/modules/proxy/anthropic_account_guard.py": {
+    "pyrefly:implicit-any-parameter": 3
   },
   "app/modules/proxy/anthropic_bookkeeping.py": {
     "PLR0913": 4
   },
   "app/modules/proxy/anthropic_connect_retry.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:implicit-any-parameter": 3
   },
   "app/modules/proxy/anthropic_count_tokens.py": {
     "C901": 1,
@@ -1050,9 +1468,15 @@
   "app/modules/proxy/anthropic_proxy_error.py": {
     "ANN401": 1
   },
+  "app/modules/proxy/anthropic_rate_limits.py": {
+    "BLE001": 1,
+    "PLR0916": 1
+  },
   "app/modules/proxy/anthropic_routes.py": {
     "C901": 2,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1,
+    "pyrefly:bad-argument-type": 2
   },
   "app/modules/proxy/anthropic_selection.py": {
     "C901": 1,
@@ -1062,10 +1486,12 @@
     "PLR0913": 2
   },
   "app/modules/proxy/anthropic_service.py": {
+    "BLE001": 1,
     "C901": 2,
     "PLR0912": 1,
     "PLR0915": 2,
-    "PLR1702": 40
+    "PLR1702": 40,
+    "pyrefly:bad-argument-type": 2
   },
   "app/modules/proxy/anthropic_thread_anchor.py": {
     "PLR1702": 1
@@ -1077,8 +1503,15 @@
     "C901": 1,
     "PLR1702": 1
   },
+  "app/modules/proxy/artifact_pages.py": {
+    "pyrefly:bad-override": 1,
+    "pyrefly:implicit-any-lambda": 2,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 2
+  },
   "app/modules/proxy/budget_selection.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:implicit-any-lambda": 1
   },
   "app/modules/proxy/chat_routes.py": {
     "C901": 1,
@@ -1089,28 +1522,41 @@
     "C901": 5,
     "PLR0912": 2,
     "PLR0915": 1,
-    "PLR1702": 8
+    "PLR1702": 8,
+    "pyrefly:redundant-cast": 5,
+    "pyrefly:unreachable-except-clause": 1,
+    "pyrefly:unsupported-operation": 9
   },
   "app/modules/proxy/claude_codex_response.py": {
     "C901": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:bad-return": 1,
+    "pyrefly:redundant-cast": 1
   },
   "app/modules/proxy/codex_control_usage.py": {
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:unreachable-except-clause": 2
   },
   "app/modules/proxy/compact_requests.py": {
     "FBT001": 2,
     "FBT002": 2,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1
   },
   "app/modules/proxy/compat_errors.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1
+  },
+  "app/modules/proxy/control_routes.py": {
+    "pyrefly:bad-typed-dict-key": 2,
+    "pyrefly:redundant-cast": 2
   },
   "app/modules/proxy/durable_bridge_coordinator.py": {
-    "PLR0913": 3
+    "PLR0913": 3,
+    "pyrefly:deprecated": 1
   },
   "app/modules/proxy/durable_bridge_repository.py": {
     "PLR0913": 1,
@@ -1133,21 +1579,27 @@
     "PLR0913": 1
   },
   "app/modules/proxy/gemini_code_assist.py": {
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/modules/proxy/gemini_code_assist_errors.py": {
     "C901": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1
   },
   "app/modules/proxy/gemini_command_output.py": {
     "ANN401": 1,
     "C901": 1
+  },
+  "app/modules/proxy/gemini_exchange.py": {
+    "BLE001": 1
   },
   "app/modules/proxy/gemini_gateway.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0913": 3,
     "PLR0915": 1,
+    "PLR0917": 2,
     "PLR1702": 6
   },
   "app/modules/proxy/gemini_rater_cache.py": {
@@ -1156,7 +1608,8 @@
   },
   "app/modules/proxy/gemini_request.py": {
     "C901": 2,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:implicit-any-empty-container": 2
   },
   "app/modules/proxy/gemini_runaway_guard.py": {
     "FBT001": 1
@@ -1173,7 +1626,9 @@
     "ANN401": 3,
     "C901": 1,
     "FBT001": 1,
-    "PLR0913": 3
+    "PLR0913": 3,
+    "PLR0917": 1,
+    "pyrefly:deprecated": 2
   },
   "app/modules/proxy/helpers.py": {
     "C901": 1
@@ -1185,6 +1640,7 @@
     "C901": 2,
     "PLR0913": 2,
     "PLR0915": 2,
+    "PLR0917": 1,
     "PLR1702": 1
   },
   "app/modules/proxy/image_stream.py": {
@@ -1192,6 +1648,9 @@
     "PLR0912": 2,
     "PLR0915": 2,
     "PLR1702": 4
+  },
+  "app/modules/proxy/image_usage.py": {
+    "PLR0916": 1
   },
   "app/modules/proxy/images_service.py": {
     "C901": 1,
@@ -1202,16 +1661,23 @@
     "PLR0912": 2,
     "PLR0913": 2,
     "PLR0915": 2,
-    "PLR1702": 19
+    "PLR1702": 19,
+    "pyrefly:bad-argument-type": 7,
+    "pyrefly:bad-assignment": 4,
+    "pyrefly:unbound-name": 1
   },
   "app/modules/proxy/load_balancer_leases.py": {
     "C901": 1
+  },
+  "app/modules/proxy/load_balancer_policy.py": {
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/modules/proxy/load_balancer_state.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0913": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "PLR0916": 2
   },
   "app/modules/proxy/load_balancer_sticky.py": {
     "C901": 1,
@@ -1223,14 +1689,17 @@
   "app/modules/proxy/media_routes.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 2
   },
   "app/modules/proxy/meta_service.py": {
     "C901": 1,
     "PLR0913": 2,
+    "PLR0917": 1,
     "PLR1702": 1
   },
   "app/modules/proxy/mirror_tokens.py": {
+    "BLE001": 1,
     "PLR1702": 1
   },
   "app/modules/proxy/model_families.py": {
@@ -1243,18 +1712,28 @@
   },
   "app/modules/proxy/muse_claude_api.py": {
     "C901": 2,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/modules/proxy/openrouter_api.py": {
     "C901": 1,
     "FBT001": 1,
     "PLR1702": 1
   },
+  "app/modules/proxy/openrouter_usage.py": {
+    "pyrefly:implicit-any-type-argument": 2
+  },
+  "app/modules/proxy/orm_clone.py": {
+    "pyrefly:bad-assignment": 1
+  },
   "app/modules/proxy/pool_exhaustion.py": {
-    "ANN401": 2
+    "ANN401": 2,
+    "suppression": 2
   },
   "app/modules/proxy/public_payloads.py": {
-    "C901": 3
+    "C901": 3,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/modules/proxy/public_streams.py": {
     "C901": 1,
@@ -1271,8 +1750,13 @@
   "app/modules/proxy/request_policy.py": {
     "C901": 2
   },
+  "app/modules/proxy/reservations.py": {
+    "BLE001": 1
+  },
   "app/modules/proxy/reserve_floor.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-lambda": 1,
+    "pyrefly:no-matching-overload": 1
   },
   "app/modules/proxy/response_collection.py": {
     "C901": 1,
@@ -1290,13 +1774,16 @@
     "ANN401": 1
   },
   "app/modules/proxy/selection_diagnostics.py": {
-    "ANN401": 1
+    "ANN401": 1,
+    "pyrefly:bad-argument-type": 1,
+    "suppression": 1
   },
   "app/modules/proxy/selection_refusal.py": {
     "ANN401": 1
   },
   "app/modules/proxy/selection_state_persistence.py": {
-    "FBT001": 1
+    "FBT001": 1,
+    "pyrefly:deprecated": 1
   },
   "app/modules/proxy/selection_states.py": {
     "PLR0913": 1
@@ -1306,16 +1793,22 @@
     "PLR0912": 1,
     "PLR0913": 5,
     "PLR0915": 1,
-    "PLR1702": 15
+    "PLR1702": 15,
+    "pyrefly:bad-override": 1,
+    "pyrefly:deprecated": 1,
+    "suppression": 8
   },
   "app/modules/proxy/sticky_repository.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:bad-argument-type": 2,
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/modules/proxy/stream_replay.py": {
     "C901": 1,
     "PLR0915": 1
   },
   "app/modules/proxy/stream_transport.py": {
+    "BLE001": 1,
     "C901": 1
   },
   "app/modules/proxy/tool_call_dedupe.py": {
@@ -1327,46 +1820,86 @@
     "C901": 1
   },
   "app/modules/proxy/work_admission.py": {
-    "FBT003": 1
+    "FBT003": 1,
+    "suppression": 1
   },
   "app/modules/public_usage/service.py": {
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:implicit-any-type-argument": 4,
+    "suppression": 1
+  },
+  "app/modules/quota_planner/api.py": {
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:implicit-any-parameter": 4
   },
   "app/modules/quota_planner/logic.py": {
-    "C901": 4
+    "C901": 4,
+    "pyrefly:bad-argument-type": 10
   },
   "app/modules/quota_planner/repository.py": {
     "PLR0913": 3
   },
+  "app/modules/quota_planner/scheduler.py": {
+    "SIM105": 2,
+    "pyrefly:bad-argument-type": 1
+  },
   "app/modules/quota_planner/warmup.py": {
+    "BLE001": 1,
     "C901": 2,
     "PLR0912": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "suppression": 1
   },
   "app/modules/receipts/api.py": {
-    "PLR0913": 3
+    "PLR0913": 3,
+    "PLR0917": 3,
+    "pyrefly:implicit-any-parameter": 9
   },
   "app/modules/receipts/repository.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:bad-argument-type": 6
+  },
+  "app/modules/request_logs/aggregates.py": {
+    "pyrefly:bad-argument-type": 5,
+    "pyrefly:implicit-any-type-argument": 11,
+    "suppression": 1
   },
   "app/modules/request_logs/api.py": {
     "FBT001": 1,
-    "PLR0913": 3
+    "PLR0913": 3,
+    "PLR0917": 3,
+    "pyrefly:implicit-any-type-argument": 6
+  },
+  "app/modules/request_logs/daily_rollup.py": {
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 2
+  },
+  "app/modules/request_logs/mappers.py": {
+    "suppression": 1
   },
   "app/modules/request_logs/queries.py": {
     "C901": 1,
     "FBT001": 6,
     "FBT002": 5,
     "PLR0912": 1,
-    "PLR0913": 3
+    "PLR0913": 3,
+    "PLR0917": 2,
+    "pyrefly:bad-argument-type": 5,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 1
   },
   "app/modules/request_logs/repository.py": {
-    "PLR0913": 1
+    "BLE001": 1,
+    "PLR0913": 1,
+    "PLR0917": 1,
+    "pyrefly:bad-argument-type": 1,
+    "suppression": 1
   },
   "app/modules/request_logs/service.py": {
     "FBT001": 1,
     "FBT002": 1,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 2
   },
   "app/modules/routing_view/api.py": {
     "ANN401": 1
@@ -1376,20 +1909,42 @@
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
-    "PLR1702": 2
+    "PLR1702": 2,
+    "pyrefly:bad-argument-type": 2,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-type-argument": 14
+  },
+  "app/modules/routing_view/menu.py": {
+    "pyrefly:unreachable-except-clause": 2
   },
   "app/modules/runtime/service.py": {
     "C901": 1
   },
+  "app/modules/session_trace/recorder.py": {
+    "BLE001": 1,
+    "pyrefly:bad-argument-type": 1
+  },
+  "app/modules/sessions/repository.py": {
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:bad-return": 2,
+    "pyrefly:implicit-any-parameter": 3
+  },
+  "app/modules/settings/service.py": {
+    "pyrefly:bad-argument-type": 1
+  },
   "app/modules/sticky_sessions/api.py": {
     "FBT001": 1,
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1
   },
   "app/modules/sticky_sessions/cleanup_scheduler.py": {
     "PLR1702": 2
   },
   "app/modules/sticky_sessions/service.py": {
     "PLR0913": 1
+  },
+  "app/modules/t3_threads/repository.py": {
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/modules/t3_threads/schemas.py": {
     "C901": 1,
@@ -1401,25 +1956,32 @@
     "FBT003": 2,
     "PLR0912": 1,
     "PLR0913": 2,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "PLR0917": 1,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/modules/team/member_policy.py": {
     "C901": 1
   },
   "app/modules/team/pool_share.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:bad-argument-type": 5
   },
   "app/modules/team/provider_pool_share.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0913": 1
   },
+  "app/modules/team/repository.py": {
+    "pyrefly:missing-attribute": 1
+  },
   "app/modules/team/service.py": {
     "C901": 1
   },
   "app/modules/usage/account_sync.py": {
     "C901": 1,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "PLR0916": 1
   },
   "app/modules/usage/account_usage_refresh.py": {
     "C901": 1,
@@ -1428,40 +1990,67 @@
     "PLR1702": 4
   },
   "app/modules/usage/additional_quota_keys.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:bad-argument-type": 1
   },
   "app/modules/usage/additional_usage_reads.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:bad-assignment": 1,
+    "pyrefly:missing-attribute": 1
   },
   "app/modules/usage/builders.py": {
     "PLR0913": 1,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "suppression": 2
   },
   "app/modules/usage/depletion_service.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 8
+  },
+  "app/modules/usage/history_trends.py": {
+    "pyrefly:implicit-any-type-argument": 1
+  },
+  "app/modules/usage/identity_mismatch.py": {
+    "pyrefly:unsupported-operation": 3
   },
   "app/modules/usage/refresh_ports.py": {
     "FBT001": 2,
-    "PLR0913": 3
+    "PLR0913": 3,
+    "PLR0917": 2
   },
   "app/modules/usage/refresh_rules.py": {
+    "BLE001": 1,
     "PLR0913": 1
   },
   "app/modules/usage/repository.py": {
     "FBT001": 2,
     "PLR0913": 2,
-    "PLR1702": 1
+    "PLR0917": 2,
+    "PLR1702": 1,
+    "pyrefly:bad-unpacking": 1,
+    "pyrefly:missing-attribute": 1
+  },
+  "app/modules/usage/schemas.py": {
+    "pyrefly:bad-override": 1
   },
   "app/modules/usage/updater.py": {
+    "BLE001": 2,
     "C901": 1,
     "PLR0912": 1,
+    "PLR0916": 1,
     "PLR1702": 1
+  },
+  "app/pace_cli.py": {
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/pool_reset_auto.py": {
     "ANN401": 6,
+    "BLE001": 1,
     "C901": 1,
     "FBT001": 1,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 2
   },
   "app/pool_reset_call.py": {
     "FBT001": 2
@@ -1474,86 +2063,156 @@
     "PLR0913": 1
   },
   "app/profiles_cli.py": {
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-parameter": 5
   },
   "app/reauth_ask.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "pyrefly:implicit-any-type-argument": 14
   },
   "app/reauth_auto.py": {
     "C901": 2,
     "PLR0912": 1,
     "PLR0913": 1,
-    "PLR1702": 5
+    "PLR0917": 1,
+    "PLR1702": 5,
+    "pyrefly:implicit-any-type-argument": 10,
+    "pyrefly:unreachable-except-clause": 2
   },
   "app/reauth_auto_cli.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-parameter": 3,
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/reauth_auto_job.py": {
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 14
+  },
+  "app/reauth_enroll.py": {
+    "pyrefly:implicit-any-type-argument": 22
   },
   "app/reauth_keepalive.py": {
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-type-argument": 2,
+    "pyrefly:unreachable-except-clause": 1
   },
   "app/reauth_needs_you.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/reauth_page.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-type-argument": 6
   },
   "app/reauth_stream.py": {
     "C901": 4,
-    "FBT003": 1
+    "FBT003": 1,
+    "SIM105": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:unreachable-except-clause": 2
   },
   "app/recard_cli.py": {
     "C901": 1,
-    "FBT001": 1
+    "FBT001": 1,
+    "pyrefly:implicit-any-parameter": 2
   },
   "app/recard_flow.py": {
     "C901": 2,
     "FBT001": 2,
     "PLR0912": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:implicit-any-type-argument": 8
   },
   "app/recard_notice.py": {
     "FBT001": 2,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 2,
+    "pyrefly:implicit-any-type-argument": 12
+  },
+  "app/recard_signin.py": {
+    "pyrefly:implicit-any-type-argument": 4
+  },
+  "app/recard_watch.py": {
+    "pyrefly:deprecated": 1
+  },
+  "app/recard_window.py": {
+    "pyrefly:implicit-any-type-argument": 8
+  },
+  "app/receipts_guard.py": {
+    "BLE001": 2
   },
   "app/reset_cli.py": {
     "ANN401": 4,
-    "C901": 1
+    "C901": 1,
+    "suppression": 1
+  },
+  "app/retention_apply.py": {
+    "pyrefly:implicit-any-parameter": 3,
+    "pyrefly:implicit-any-type-argument": 16
+  },
+  "app/retention_archive.py": {
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 16
+  },
+  "app/retention_cli.py": {
+    "pyrefly:implicit-any-parameter": 4,
+    "pyrefly:implicit-any-type-argument": 2
+  },
+  "app/retention_plan.py": {
+    "pyrefly:implicit-any-parameter": 4,
+    "pyrefly:implicit-any-type-argument": 8
+  },
+  "app/retention_policy.py": {
+    "pyrefly:implicit-any-parameter": 1
   },
   "app/retention_restore.py": {
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 4
   },
   "app/runtime_diagnostics.py": {
     "ANN401": 1,
-    "FBT001": 2
+    "FBT001": 2,
+    "pyrefly:implicit-any-parameter": 2
   },
   "app/solo_app.py": {
-    "PLR1702": 1
+    "PLR1702": 1,
+    "pyrefly:deprecated": 1
   },
   "app/solo_cli.py": {
-    "FBT001": 1
+    "FBT001": 1,
+    "pyrefly:implicit-any-parameter": 2,
+    "pyrefly:implicit-any-type-argument": 2
   },
   "app/solo_headroom.py": {
     "ANN401": 2
   },
   "app/startup_benchmark.py": {
     "C901": 3,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "pyrefly:missing-attribute": 1,
+    "pyrefly:unreachable-except-clause": 2
   },
   "app/static_routes.py": {
     "C901": 1
   },
   "app/status_cli.py": {
     "ANN401": 6,
+    "BLE001": 1,
     "C901": 1,
     "FBT001": 3,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "PLR0916": 1,
+    "SIM105": 1,
+    "pyrefly:implicit-any-empty-container": 2,
+    "pyrefly:unsupported-operation": 3,
+    "suppression": 1
   },
   "app/status_projection.py": {
     "ANN401": 8,
@@ -1565,7 +2224,15 @@
   },
   "app/subscriptions_cli.py": {
     "C901": 1,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:implicit-any-parameter": 2
+  },
+  "app/t3_threads_cli.py": {
+    "pyrefly:implicit-any-parameter": 1,
+    "pyrefly:implicit-any-type-argument": 6
+  },
+  "app/usage_export.py": {
+    "BLE001": 1
   },
   "app/usage_export_asked_by.py": {
     "ANN401": 1
@@ -1584,12 +2251,14 @@
     "ANN401": 1
   },
   "app/usage_export_gemini.py": {
-    "ANN401": 2
+    "ANN401": 2,
+    "BLE001": 1
   },
   "app/usage_export_headroom.py": {
     "ANN401": 1,
     "FBT001": 1,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 2
   },
   "app/usage_export_hourly.py": {
     "ANN401": 2
@@ -1602,57 +2271,97 @@
   },
   "app/usage_export_routing_telemetry.py": {
     "ANN401": 4,
+    "BLE001": 1,
     "C901": 2,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "app/usage_export_sql.py": {
     "ANN401": 1
   },
   "clients/claude_lb_api.py": {
+    "BLE001": 2,
     "C901": 2,
     "FBT001": 1,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "SIM105": 1,
+    "suppression": 15
+  },
+  "clients/claude_lb_certs.py": {
+    "SIM105": 4,
+    "suppression": 1
   },
   "clients/claude_lb_common.py": {
     "C901": 1,
     "PLR0912": 1,
-    "PLR1702": 5
+    "PLR1702": 5,
+    "SIM105": 2,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "clients/claude_lb_endpoints.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-type-argument": 6,
+    "pyrefly:unreachable-except-clause": 6,
+    "suppression": 3
   },
   "clients/claude_lb_gpt_stream.py": {
-    "C901": 1
+    "C901": 1,
+    "SIM105": 1,
+    "pyrefly:unreachable-except-clause": 1
+  },
+  "clients/claude_lb_models.py": {
+    "suppression": 1
   },
   "clients/claude_lb_network.py": {
     "FBT001": 1,
-    "FBT002": 1
+    "FBT002": 1,
+    "SIM105": 1,
+    "pyrefly:implicit-any-type-argument": 4,
+    "pyrefly:unreachable-except-clause": 4,
+    "suppression": 1
   },
   "clients/claude_lb_process.py": {
     "C901": 4,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 7
+    "PLR1702": 7,
+    "SIM105": 3,
+    "suppression": 4
   },
   "clients/claude_lb_proxy.py": {
     "C901": 2,
     "PLR0913": 1,
-    "PLR1702": 4
+    "PLR1702": 4,
+    "SIM105": 2,
+    "pyrefly:implicit-any-empty-container": 1,
+    "suppression": 4
   },
   "clients/claude_lb_quota.py": {
-    "PLR0913": 1
+    "PLR0913": 1,
+    "PLR0917": 1,
+    "pyrefly:implicit-any-type-argument": 18,
+    "pyrefly:unreachable-except-clause": 2,
+    "suppression": 3
   },
   "clients/claude_lb_snapshot.py": {
     "C901": 1,
     "FBT001": 1,
-    "PLR1702": 3
+    "PLR1702": 3,
+    "SIM105": 1
+  },
+  "clients/claude_lb_tags.py": {
+    "pyrefly:implicit-any-type-argument": 2
   },
   "clients/claude_lb_tunnel.py": {
+    "BLE001": 3,
     "C901": 1,
-    "PLR1702": 1
+    "PLR1702": 1,
+    "SIM105": 6,
+    "pyrefly:redundant-condition": 1,
+    "suppression": 3
   },
   "frontend/src/components/copy-button.tsx": {
     "eslint(complexity)": 1
@@ -1660,8 +2369,16 @@
   "frontend/src/components/ui/calendar.tsx": {
     "eslint(max-lines-per-function)": 1
   },
+  "frontend/src/components/ui/form.tsx": {
+    "typescript(no-unnecessary-condition)": 2,
+    "typescript(no-unsafe-type-assertion)": 2
+  },
+  "frontend/src/components/ui/sonner.tsx": {
+    "typescript(no-unsafe-type-assertion)": 1
+  },
   "frontend/src/features/accounts/components/auth-export-dialog.tsx": {
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/features/accounts/components/oauth-dialog.tsx": {
     "eslint(complexity)": 2,
@@ -1680,11 +2397,14 @@
   },
   "frontend/src/features/api-keys/components/api-key-create-dialog.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unsafe-type-assertion)": 3
   },
   "frontend/src/features/api-keys/components/api-key-edit-dialog.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 1,
+    "typescript(no-unsafe-type-assertion)": 3
   },
   "frontend/src/features/api-keys/components/expiry-picker.tsx": {
     "eslint(max-lines-per-function)": 1
@@ -1696,6 +2416,9 @@
   "frontend/src/features/api-keys/components/limit-rules-editor.tsx": {
     "eslint(max-lines-per-function)": 1
   },
+  "frontend/src/features/api-keys/components/limit-rules-utils.ts": {
+    "typescript(no-unnecessary-condition)": 1
+  },
   "frontend/src/features/api-keys/components/model-multi-select.tsx": {
     "eslint(max-lines-per-function)": 1
   },
@@ -1704,7 +2427,8 @@
   },
   "frontend/src/features/auth/components/auth-gate.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "suppression": 1
   },
   "frontend/src/features/auth/components/login-form.tsx": {
     "eslint(max-lines-per-function)": 1
@@ -1713,7 +2437,8 @@
     "eslint(max-lines-per-function)": 1
   },
   "frontend/src/features/auth/hooks/use-auth.ts": {
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 2
   },
   "frontend/src/features/dashboard/components/account-plan-card.tsx": {
     "eslint(max-lines-per-function)": 1
@@ -1723,7 +2448,8 @@
   },
   "frontend/src/features/firewall/components/firewall-section.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 1
   },
   "frontend/src/features/settings/components/appearance-settings.tsx": {
     "eslint(max-lines-per-function)": 1
@@ -1760,7 +2486,8 @@
   },
   "frontend/src/features/sticky-sessions/components/sticky-sessions-section.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 1
   },
   "frontend/src/features/sticky-sessions/hooks/use-sticky-sessions.ts": {
     "eslint(max-lines-per-function)": 1
@@ -1770,7 +2497,11 @@
     "eslint(max-lines-per-function)": 1
   },
   "frontend/src/features/team/hooks/use-team.ts": {
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unsafe-type-assertion)": 1
+  },
+  "frontend/src/hooks/use-dialog-state.ts": {
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/lb/kit/app-shell.tsx": {
     "eslint(complexity)": 1,
@@ -1784,11 +2515,13 @@
     "eslint(max-lines-per-function)": 1
   },
   "frontend/src/lb/kit/provider-mark-helpers.ts": {
-    "eslint(complexity)": 1
+    "eslint(complexity)": 1,
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/lb/pages/account/account-limits.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 1
   },
   "frontend/src/lb/pages/account/account-page.tsx": {
     "eslint(complexity)": 3,
@@ -1799,29 +2532,38 @@
   },
   "frontend/src/lb/pages/add-account/add-account-page.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unsafe-type-assertion)": 2
   },
   "frontend/src/lb/pages/keys/keys-page.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 2
+    "eslint(max-lines-per-function)": 2,
+    "typescript(no-unnecessary-condition)": 1,
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/lb/pages/keys/owner-group.tsx": {
     "eslint(complexity)": 2,
     "eslint(max-lines-per-function)": 2,
     "typescript(no-non-null-assertion)": 1
   },
+  "frontend/src/lb/pages/providers/provider-row-helpers.ts": {
+    "typescript(no-unnecessary-condition)": 3
+  },
   "frontend/src/lb/pages/providers/provider-rows.tsx": {
     "eslint(complexity)": 6,
-    "eslint(max-lines-per-function)": 5
+    "eslint(max-lines-per-function)": 5,
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/lb/pages/providers/providers-page.tsx": {
     "eslint(complexity)": 2,
     "eslint(max-lines-per-function)": 1,
-    "typescript(no-non-null-assertion)": 2
+    "typescript(no-non-null-assertion)": 2,
+    "typescript(no-unnecessary-condition)": 1
   },
   "frontend/src/lb/pages/reauth/reauth-browser.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 2
+    "eslint(max-lines-per-function)": 2,
+    "typescript(no-unnecessary-condition)": 1
   },
   "frontend/src/lb/pages/reauth/reauth-page.tsx": {
     "eslint(complexity)": 2,
@@ -1829,25 +2571,31 @@
     "typescript(no-non-null-assertion)": 1
   },
   "frontend/src/lb/pages/routing/data.ts": {
-    "eslint(complexity)": 1
+    "eslint(complexity)": 1,
+    "typescript(no-unsafe-type-assertion)": 3
   },
   "frontend/src/lb/pages/routing/decisions-tab.tsx": {
     "eslint(complexity)": 4,
     "eslint(max-lines-per-function)": 2,
-    "typescript(no-non-null-assertion)": 1
+    "typescript(no-non-null-assertion)": 1,
+    "typescript(no-unnecessary-condition)": 3
   },
   "frontend/src/lb/pages/routing/pipeline-tab.tsx": {
     "eslint(complexity)": 2,
     "eslint(max-lines-per-function)": 3,
-    "typescript(no-non-null-assertion)": 1
+    "typescript(no-non-null-assertion)": 1,
+    "typescript(no-unsafe-type-assertion)": 3
   },
   "frontend/src/lb/pages/settings/settings-page.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 1,
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/lb/pages/threads/threads-page.tsx": {
     "eslint(complexity)": 4,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 8
   },
   "frontend/src/lb/pages/trace/trace-page.tsx": {
     "eslint(complexity)": 1,
@@ -1859,7 +2607,8 @@
   },
   "frontend/src/lb/pages/usage/usage-breakdown.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 2
+    "eslint(max-lines-per-function)": 2,
+    "typescript(no-unsafe-type-assertion)": 1
   },
   "frontend/src/lb/pages/usage/usage-chart.tsx": {
     "eslint(max-lines-per-function)": 1
@@ -1867,7 +2616,8 @@
   "frontend/src/lb/pages/usage/usage-page.tsx": {
     "eslint(complexity)": 1,
     "eslint(max-lines-per-function)": 1,
-    "typescript(no-non-null-assertion)": 4
+    "typescript(no-non-null-assertion)": 4,
+    "typescript(no-unnecessary-condition)": 1
   },
   "frontend/src/lb/pages/usage/usage-receipt.tsx": {
     "eslint(complexity)": 1,
@@ -1875,7 +2625,8 @@
   },
   "frontend/src/lb/pages/usage/usage-stats.tsx": {
     "eslint(complexity)": 1,
-    "eslint(max-lines-per-function)": 1
+    "eslint(max-lines-per-function)": 1,
+    "typescript(no-unnecessary-condition)": 2
   },
   "frontend/src/lib/api-client.ts": {
     "eslint(complexity)": 1,
@@ -1885,7 +2636,15 @@
     "typescript(no-non-null-assertion)": 1
   },
   "frontend/src/utils/clipboard.ts": {
-    "eslint(complexity)": 1
+    "eslint(complexity)": 1,
+    "typescript(no-unnecessary-condition)": 2
+  },
+  "frontend/src/utils/external-dom-mutation-guard.ts": {
+    "typescript(no-unnecessary-condition)": 1,
+    "typescript(no-unsafe-type-assertion)": 2
+  },
+  "scripts/check_codex_pace.py": {
+    "pyrefly:bad-argument-type": 1
   },
   "scripts/check_error_rules.py": {
     "C901": 1,
@@ -1894,13 +2653,17 @@
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
-    "PLR1702": 14
+    "PLR0917": 1,
+    "PLR1702": 14,
+    "pyrefly:deprecated": 1,
+    "pyrefly:implicit-any-parameter": 9
   },
   "scripts/check_file_size.py": {
     "FBT001": 1
   },
   "scripts/check_no_comments.py": {
-    "FBT001": 1
+    "FBT001": 1,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "scripts/check_oss_hygiene.py": {
     "FBT001": 1
@@ -1910,22 +2673,39 @@
     "PLR1702": 2
   },
   "scripts/check_quota_policy.py": {
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:implicit-any-type-argument": 5
   },
   "scripts/check_test_policy.py": {
     "C901": 4,
     "PLR1702": 10
   },
+  "scripts/checked_tree.py": {
+    "PLR0916": 1,
+    "pyrefly:bad-argument-type": 1,
+    "pyrefly:bad-index": 9,
+    "pyrefly:bad-return": 1,
+    "pyrefly:implicit-any-type-argument": 12,
+    "pyrefly:not-iterable": 4
+  },
+  "scripts/install_lb_proxy.py": {
+    "pyrefly:implicit-any-parameter": 12
+  },
   "scripts/lint.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-empty-container": 1
   },
   "scripts/local_ci.py": {
     "ANN401": 1,
+    "BLE001": 1,
     "C901": 1,
     "PLR0912": 1,
     "PLR0913": 1,
     "PLR0915": 1,
-    "PLR1702": 5
+    "PLR0917": 1,
+    "PLR1702": 5,
+    "pyrefly:missing-import": 1
   },
   "scripts/local_ci_receipts.py": {
     "ANN401": 2,
@@ -1935,21 +2715,47 @@
   "scripts/runtime_bin.py": {
     "C901": 1
   },
+  "scripts/runtime_checks.py": {
+    "pyrefly:implicit-any-type-argument": 4
+  },
   "scripts/runtime_deploy.py": {
     "C901": 2,
     "FBT001": 2,
-    "PLR0913": 2
+    "PLR0913": 2,
+    "PLR0917": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-type-argument": 15
   },
   "scripts/runtime_follow.py": {
     "C901": 2,
     "PLR0912": 2,
-    "PLR0915": 1
+    "PLR0915": 1,
+    "pyrefly:implicit-any-empty-container": 2,
+    "pyrefly:implicit-any-type-argument": 6
+  },
+  "scripts/runtime_head.py": {
+    "pyrefly:implicit-any-type-argument": 2
+  },
+  "scripts/runtime_plan.py": {
+    "pyrefly:implicit-any-empty-container": 2,
+    "pyrefly:implicit-any-type-argument": 6
   },
   "scripts/runtime_release.py": {
-    "C901": 1
+    "C901": 1,
+    "pyrefly:implicit-any-empty-container": 1,
+    "pyrefly:implicit-any-type-argument": 16
+  },
+  "scripts/runtime_state.py": {
+    "SIM105": 1,
+    "pyrefly:deprecated": 1,
+    "pyrefly:implicit-any-type-argument": 8
+  },
+  "scripts/runtime_tree.py": {
+    "pyrefly:implicit-any-type-argument": 1
   },
   "scripts/systemd_handoff.py": {
     "C901": 1,
-    "PLR0912": 1
+    "PLR0912": 1,
+    "pyrefly:implicit-any-type-argument": 3
   }
 }

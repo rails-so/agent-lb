@@ -57,17 +57,17 @@ def _make_auth_json_without_account_id(email: str, *, access_exp: int = 2_000_00
     }
 
 
-async def _wait_for_audit_log(action: str, *, attempts: int = 20) -> AuditLog:
+async def _wait_for_audit_log(action: str, *, account_id: str | None = None, attempts: int = 20) -> AuditLog:
     for _ in range(attempts):
         async with SessionLocal() as session:
             result = await session.execute(
                 select(AuditLog).where(AuditLog.action == action).order_by(AuditLog.id.desc())
             )
-            row = result.scalars().first()
-            if row is not None:
-                return row
+            for row in result.scalars().all():
+                if account_id is None or json.loads(row.details or "{}").get("account_id") == account_id:
+                    return row
         await asyncio.sleep(0.05)
-    raise AssertionError(f"audit log not written for action={action}")
+    raise AssertionError(f"audit log not written for action={action} account_id={account_id}")
 
 
 @pytest.mark.asyncio
@@ -117,7 +117,7 @@ async def test_export_account_opencode_auth_json(async_client) -> None:
     assert "email" not in auth_json["openai"]
     assert "accounts" not in auth_json["openai"]
 
-    audit_log = await _wait_for_audit_log("account_auth_exported")
+    audit_log = await _wait_for_audit_log("account_auth_exported", account_id=imported_account_id)
     assert json.loads(audit_log.details or "{}") == {"account_id": imported_account_id}
     assert "refresh-token" not in (audit_log.details or "")
 

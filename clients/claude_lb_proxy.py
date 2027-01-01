@@ -116,7 +116,7 @@ def prune_stale_shim_files(shim_dir: Path, *, now: float | None = None) -> int:
         return 0
     for entry in entries:
         name = entry.name
-        if not (name.endswith(".proxy") and (name.startswith("cc-") or name.startswith("rails-desktop-"))):
+        if not (name.endswith(".proxy") and name.startswith(("cc-", "rails-desktop-"))):
             continue
         try:
             if not entry.is_file(follow_symlinks=False):

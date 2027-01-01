@@ -394,7 +394,7 @@ def attribution(lane_usd):
         "unattributed_usd": missing if total else None,
         "unattributed_pct": 100 * missing / total if total else None,
         "coverage": (total - missing) / total if total else None,
-        "by_source": {source: usd for source, usd in sorted(lane_usd.items())},
+        "by_source": dict(sorted(lane_usd.items())),
     }
 
 

@@ -120,7 +120,7 @@ def _summarize(rows: list[dict]) -> dict:
 
 
 def build_report(rows: list[dict], *, since: datetime, until: datetime, dimensions: list[str]) -> dict:
-    admission = {code: 0 for code in ADMISSION_CODES}
+    admission = dict.fromkeys(ADMISSION_CODES, 0)
     for row in rows:
         code = row.get("error_code")
         if code in admission:

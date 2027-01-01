@@ -115,11 +115,9 @@ class _FakeApiKeysRepository(ApiKeysRepository):
     async def commit(self) -> None:
         self.commit_calls += 1
         self.commit_count += 1
-        return None
 
     async def rollback(self) -> None:
         self.rollback_calls += 1
-        return None
 
     async def get_limits_by_key(self, key_id: str) -> list[ApiKeyLimit]:
         return list(self._limits.get(key_id, []))

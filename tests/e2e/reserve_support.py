@@ -44,7 +44,8 @@ class Upstream(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if self.path.startswith("/api/frame/"):
-            return self.pages.answer(self)
+            self.pages.answer(self)
+            return
         asked = self.rfile.read(int(self.headers.get("content-length", "0")))
         self.served.append(self.headers["authorization"].removeprefix("Bearer token-"))
         if b"hold this" in asked:

@@ -71,7 +71,7 @@ async def test_export_account_auth_combined(async_client) -> None:
     assert opencode_auth["openai"]["expires"] == access_exp * 1000
     assert opencode_auth["openai"]["accountId"] == raw_account_id
 
-    audit_log = await _wait_for_audit_log("account_auth_exported")
+    audit_log = await _wait_for_audit_log("account_auth_exported", account_id=imported_account_id)
     assert json.loads(audit_log.details or "{}") == {"account_id": imported_account_id}
     assert "refresh-token" not in (audit_log.details or "")
 

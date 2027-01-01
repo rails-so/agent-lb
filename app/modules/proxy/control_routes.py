@@ -182,7 +182,7 @@ def compaction_retry_breaker_response(
 
 async def thread_goal_payload_from_request(request: Request) -> dict[str, JsonValue]:
     if request.method.upper() == "GET":
-        return {key: value for key, value in request.query_params.multi_items()}
+        return dict(request.query_params.multi_items())
     try:
         raw = await request.json()
     except (JSONDecodeError, UnicodeDecodeError) as exc:

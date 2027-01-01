@@ -139,7 +139,7 @@ async def codex_control_request(
             return CodexControlResponse(
                 status_code=resp.status,
                 body=body,
-                headers={key: value for key, value in resp.headers.items()},
+                headers=dict(resp.headers.items()),
             )
     except ProxyResponseError as exc:
         if error_code is None and error_message is None:

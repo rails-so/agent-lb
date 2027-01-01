@@ -89,7 +89,7 @@ def _next_work_starts(
     local_now = _to_planner_tz(now, settings.timezone)
     start = _parse_hhmm(settings.working_hours_start, dt_time(9, 0))
     results: list[datetime] = []
-    for day_offset in range(0, 14):
+    for day_offset in range(14):
         candidate_day = local_now.date() + timedelta(days=day_offset)
         local_start = datetime.combine(candidate_day, start, tzinfo=local_now.tzinfo)
         if local_start.weekday() not in settings.working_days or local_start < local_now:
