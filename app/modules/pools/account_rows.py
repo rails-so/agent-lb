@@ -102,7 +102,8 @@ def account_labels(summaries: list[AccountSummary]) -> dict[str, str]:
                 for ws in ((member.workspace_label or "").strip() for member in members)
             ]
             workspace_candidates = [
-                f"{base_by_id[member.account_id]} ({part})" for member, part in zip(members, workspace_parts, strict=True)
+                f"{base_by_id[member.account_id]} ({part})"
+                for member, part in zip(members, workspace_parts, strict=True)
             ]
             if (
                 all(workspace_parts)

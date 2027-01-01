@@ -808,9 +808,7 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 ignore_standard_quota_account_ids = frozenset()
             selection_inputs = _SelectionInputs(
                 accounts=[clone_account(account) for account in accounts],
-                latest_primary={
-                    account_id: clone_usage_history(entry) for account_id, entry in latest_primary.items()
-                },
+                latest_primary={account_id: clone_usage_history(entry) for account_id, entry in latest_primary.items()},
                 latest_secondary={
                     account_id: clone_usage_history(entry) for account_id, entry in latest_secondary.items()
                 },
@@ -961,6 +959,7 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 account_id: entry for account_id, entry in latest_secondary.items() if account_id in eligible_ids
             },
         )
+
 
 __all__ = [
     "ADDITIONAL_QUOTA_DATA_UNAVAILABLE",

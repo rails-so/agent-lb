@@ -155,9 +155,8 @@ def provider_headroom(
         **codex_fields,
         "fallback_eligible": fallback_eligible,
         "exhausted": not usable,
-        "background_downgrade": (not usable) or (
-            decision_share is not None and decision_share <= background_weekly_floor_share
-        ),
+        "background_downgrade": (not usable)
+        or (decision_share is not None and decision_share <= background_weekly_floor_share),
         "five_hour_remaining_share": five_hour_share,
         "weekly_remaining_share": weekly_share,
         "resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,
@@ -194,7 +193,8 @@ def _gemini_headroom(
         "unhealthy_reason": pool.unavailable_reason if usable == 0 else None,
         "fallback_eligible": usable > 0,
         "exhausted": usable == 0,
-        "background_downgrade": (not usable) or (weekly_share is not None and weekly_share <= background_weekly_floor_share),
+        "background_downgrade": (not usable)
+        or (weekly_share is not None and weekly_share <= background_weekly_floor_share),
         "five_hour_remaining_share": (
             round(pool.five_hour_remaining_percent / 100.0, 4) if pool.five_hour_remaining_percent is not None else None
         ),

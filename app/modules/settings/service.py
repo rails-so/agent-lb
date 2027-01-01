@@ -1,210 +1,132 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
 
+from app.core.exceptions import DashboardBadRequestError
+from app.db.models import DashboardSettings
 from app.modules.settings.repository import SettingsRepository
+from app.modules.settings.schemas import (
+    MUTABLE_SETTINGS_FIELDS,
+    AdditionalQuotaPolicy,
+    DashboardSettingsResponse,
+    DashboardSettingsUpdateRequest,
+)
 from app.modules.usage.additional_quota_keys import (
     canonicalize_additional_quota_key,
     get_additional_quota_definition,
+    get_additional_quota_routing_policy,
+    list_additional_quota_definitions,
+)
+
+_SPECIAL_UPDATE_FIELDS = frozenset(
+    {
+        "upstream_proxy_default_pool_id",
+        "team_public_base_url",
+        "single_account_id",
+        "sticky_reallocation_budget_threshold_pct",
+        "sticky_reallocation_primary_budget_threshold_pct",
+        "additional_quota_routing_policies",
+    }
 )
 
 
-@dataclass(frozen=True, slots=True)
-class DashboardSettingsData:
-    sticky_threads_enabled: bool
-    upstream_stream_transport: str
-    upstream_proxy_routing_enabled: bool
-    upstream_proxy_default_pool_id: str | None
-    prefer_earlier_reset_accounts: bool
-    prefer_earlier_reset_window: str
-    routing_strategy: str
-    relative_availability_power: float
-    relative_availability_top_k: int
-    single_account_id: str | None
-    openai_cache_affinity_max_age_seconds: int
-    dashboard_session_ttl_seconds: int
-    http_responses_session_bridge_prompt_cache_idle_ttl_seconds: int
-    http_responses_session_bridge_gateway_safe_mode: bool
-    sticky_reallocation_budget_threshold_pct: float
-    sticky_reallocation_primary_budget_threshold_pct: float
-    sticky_reallocation_secondary_budget_threshold_pct: float
-    additional_quota_routing_policies: dict[str, str]
-    warmup_model: str
-    import_without_overwrite: bool
-    totp_required_on_login: bool
-    totp_configured: bool
-    api_key_auth_enabled: bool
-    team_mode_enabled: bool
-    team_public_base_url: str | None
-    limit_warmup_enabled: bool
-    limit_warmup_windows: str
-    limit_warmup_model: str
-    limit_warmup_prompt: str
-    limit_warmup_cooldown_seconds: int
-    limit_warmup_min_available_percent: float
-    weekly_pace_working_days: str
-
-
-@dataclass(frozen=True, slots=True)
-class DashboardSettingsUpdateData:
-    sticky_threads_enabled: bool
-    upstream_stream_transport: str
-    upstream_proxy_routing_enabled: bool
-    upstream_proxy_default_pool_id: str | None
-    prefer_earlier_reset_accounts: bool
-    prefer_earlier_reset_window: str
-    routing_strategy: str
-    relative_availability_power: float
-    relative_availability_top_k: int
-    single_account_id: str | None
-    openai_cache_affinity_max_age_seconds: int
-    dashboard_session_ttl_seconds: int
-    http_responses_session_bridge_prompt_cache_idle_ttl_seconds: int
-    http_responses_session_bridge_gateway_safe_mode: bool
-    sticky_reallocation_budget_threshold_pct: float
-    sticky_reallocation_primary_budget_threshold_pct: float
-    sticky_reallocation_secondary_budget_threshold_pct: float
-    additional_quota_routing_policies: dict[str, str]
-    warmup_model: str
-    import_without_overwrite: bool
-    totp_required_on_login: bool
-    api_key_auth_enabled: bool
-    team_mode_enabled: bool
-    team_public_base_url: str | None
-    limit_warmup_enabled: bool
-    limit_warmup_windows: str
-    limit_warmup_model: str
-    limit_warmup_prompt: str
-    limit_warmup_cooldown_seconds: int
-    limit_warmup_min_available_percent: float
-    weekly_pace_working_days: str
+def _to_response(row: DashboardSettings) -> DashboardSettingsResponse:
+    routing_policies = _parse_additional_quota_routing_policies(row.additional_quota_routing_policies_json)
+    additional_quota_policies = [
+        AdditionalQuotaPolicy(
+            quota_key=definition.quota_key,
+            display_label=definition.display_label,
+            routing_policy=get_additional_quota_routing_policy(
+                definition.quota_key,
+                overrides=routing_policies,
+            ),
+            model_ids=sorted(definition.model_ids),
+        )
+        for definition in list_additional_quota_definitions()
+    ]
+    values: dict[str, object] = {
+        field_name: getattr(row, field_name)
+        for field_name in MUTABLE_SETTINGS_FIELDS
+        if field_name != "additional_quota_routing_policies"
+    }
+    values["totp_configured"] = row.totp_secret_encrypted is not None
+    values["additional_quota_routing_policies"] = routing_policies
+    values["additional_quota_policies"] = additional_quota_policies
+    return DashboardSettingsResponse.model_validate(values)
 
 
 class SettingsService:
     def __init__(self, repository: SettingsRepository) -> None:
         self._repository = repository
 
-    async def get_settings(self) -> DashboardSettingsData:
+    async def get_settings(self) -> DashboardSettingsResponse:
         row = await self._repository.get_or_create()
-        return DashboardSettingsData(
-            sticky_threads_enabled=row.sticky_threads_enabled,
-            upstream_stream_transport=row.upstream_stream_transport,
-            upstream_proxy_routing_enabled=row.upstream_proxy_routing_enabled,
-            upstream_proxy_default_pool_id=row.upstream_proxy_default_pool_id,
-            prefer_earlier_reset_accounts=row.prefer_earlier_reset_accounts,
-            prefer_earlier_reset_window=row.prefer_earlier_reset_window,
-            routing_strategy=row.routing_strategy,
-            relative_availability_power=row.relative_availability_power,
-            relative_availability_top_k=row.relative_availability_top_k,
-            single_account_id=row.single_account_id,
-            openai_cache_affinity_max_age_seconds=row.openai_cache_affinity_max_age_seconds,
-            dashboard_session_ttl_seconds=row.dashboard_session_ttl_seconds,
-            http_responses_session_bridge_prompt_cache_idle_ttl_seconds=(
-                row.http_responses_session_bridge_prompt_cache_idle_ttl_seconds
-            ),
-            http_responses_session_bridge_gateway_safe_mode=row.http_responses_session_bridge_gateway_safe_mode,
-            sticky_reallocation_budget_threshold_pct=row.sticky_reallocation_budget_threshold_pct,
-            sticky_reallocation_primary_budget_threshold_pct=row.sticky_reallocation_primary_budget_threshold_pct,
-            sticky_reallocation_secondary_budget_threshold_pct=row.sticky_reallocation_secondary_budget_threshold_pct,
-            additional_quota_routing_policies=_parse_additional_quota_routing_policies(
-                row.additional_quota_routing_policies_json
-            ),
-            warmup_model=row.warmup_model,
-            import_without_overwrite=row.import_without_overwrite,
-            totp_required_on_login=row.totp_required_on_login,
-            totp_configured=row.totp_secret_encrypted is not None,
-            api_key_auth_enabled=row.api_key_auth_enabled,
-            team_mode_enabled=row.team_mode_enabled,
-            team_public_base_url=row.team_public_base_url,
-            limit_warmup_enabled=row.limit_warmup_enabled,
-            limit_warmup_windows=row.limit_warmup_windows,
-            limit_warmup_model=row.limit_warmup_model,
-            limit_warmup_prompt=row.limit_warmup_prompt,
-            limit_warmup_cooldown_seconds=row.limit_warmup_cooldown_seconds,
-            limit_warmup_min_available_percent=row.limit_warmup_min_available_percent,
-            weekly_pace_working_days=row.weekly_pace_working_days,
-        )
+        return _to_response(row)
 
-    async def update_settings(self, payload: DashboardSettingsUpdateData) -> DashboardSettingsData:
+    async def update_settings(self, payload: DashboardSettingsUpdateRequest) -> DashboardSettingsResponse:
         current = await self._repository.get_or_create()
-        if payload.totp_required_on_login and current.totp_secret_encrypted is None:
-            raise ValueError("Configure TOTP before enabling login enforcement")
-        row = await self._repository.update(
-            sticky_threads_enabled=payload.sticky_threads_enabled,
-            upstream_stream_transport=payload.upstream_stream_transport,
-            upstream_proxy_routing_enabled=payload.upstream_proxy_routing_enabled,
-            upstream_proxy_default_pool_id=payload.upstream_proxy_default_pool_id,
-            prefer_earlier_reset_accounts=payload.prefer_earlier_reset_accounts,
-            prefer_earlier_reset_window=payload.prefer_earlier_reset_window,
-            routing_strategy=payload.routing_strategy,
-            relative_availability_power=payload.relative_availability_power,
-            relative_availability_top_k=payload.relative_availability_top_k,
-            single_account_id=payload.single_account_id,
-            openai_cache_affinity_max_age_seconds=payload.openai_cache_affinity_max_age_seconds,
-            dashboard_session_ttl_seconds=payload.dashboard_session_ttl_seconds,
-            http_responses_session_bridge_prompt_cache_idle_ttl_seconds=(
-                payload.http_responses_session_bridge_prompt_cache_idle_ttl_seconds
-            ),
-            http_responses_session_bridge_gateway_safe_mode=payload.http_responses_session_bridge_gateway_safe_mode,
-            sticky_reallocation_budget_threshold_pct=payload.sticky_reallocation_budget_threshold_pct,
-            sticky_reallocation_primary_budget_threshold_pct=payload.sticky_reallocation_primary_budget_threshold_pct,
-            sticky_reallocation_secondary_budget_threshold_pct=payload.sticky_reallocation_secondary_budget_threshold_pct,
-            additional_quota_routing_policies_json=_dump_additional_quota_routing_policies(
+        _require_configured_totp(payload, current)
+        changes: dict[str, object] = {
+            name: value
+            for name, value in payload.model_dump(exclude_unset=True, exclude=_SPECIAL_UPDATE_FIELDS).items()
+            if value is not None
+        }
+        changes |= _sticky_threshold_changes(payload, current)
+        changes |= _nullable_string_changes(payload, current)
+        changes |= _single_account_changes(payload, current)
+        if payload.additional_quota_routing_policies is not None:
+            changes["additional_quota_routing_policies_json"] = _dump_additional_quota_routing_policies(
                 payload.additional_quota_routing_policies
-            ),
-            warmup_model=payload.warmup_model,
-            import_without_overwrite=payload.import_without_overwrite,
-            totp_required_on_login=payload.totp_required_on_login,
-            api_key_auth_enabled=payload.api_key_auth_enabled,
-            team_mode_enabled=payload.team_mode_enabled,
-            team_public_base_url=payload.team_public_base_url,
-            limit_warmup_enabled=payload.limit_warmup_enabled,
-            limit_warmup_windows=payload.limit_warmup_windows,
-            limit_warmup_model=payload.limit_warmup_model,
-            limit_warmup_prompt=payload.limit_warmup_prompt,
-            limit_warmup_cooldown_seconds=payload.limit_warmup_cooldown_seconds,
-            limit_warmup_min_available_percent=payload.limit_warmup_min_available_percent,
-            weekly_pace_working_days=payload.weekly_pace_working_days,
+            )
+        return _to_response(await self._repository.update(changes))
+
+
+def _require_configured_totp(payload: DashboardSettingsUpdateRequest, current: DashboardSettings) -> None:
+    requested = payload.totp_required_on_login
+    required = current.totp_required_on_login if requested is None else requested
+    if required and current.totp_secret_encrypted is None:
+        raise ValueError("Configure TOTP before enabling login enforcement")
+
+
+def _sticky_threshold_changes(payload: DashboardSettingsUpdateRequest, current: DashboardSettings) -> dict[str, float]:
+    legacy = payload.sticky_reallocation_budget_threshold_pct
+    primary = payload.sticky_reallocation_primary_budget_threshold_pct
+    stored = (
+        current.sticky_reallocation_budget_threshold_pct,
+        current.sticky_reallocation_primary_budget_threshold_pct,
+    )
+    if legacy is not None and primary is not None and legacy != primary and (legacy, primary) != stored:
+        raise DashboardBadRequestError(
+            "stickyReallocationBudgetThresholdPct and "
+            "stickyReallocationPrimaryBudgetThresholdPct must match when both are provided",
+            code="conflicting_sticky_reallocation_thresholds",
         )
-        return DashboardSettingsData(
-            sticky_threads_enabled=row.sticky_threads_enabled,
-            upstream_stream_transport=row.upstream_stream_transport,
-            upstream_proxy_routing_enabled=row.upstream_proxy_routing_enabled,
-            upstream_proxy_default_pool_id=row.upstream_proxy_default_pool_id,
-            prefer_earlier_reset_accounts=row.prefer_earlier_reset_accounts,
-            prefer_earlier_reset_window=row.prefer_earlier_reset_window,
-            routing_strategy=row.routing_strategy,
-            relative_availability_power=row.relative_availability_power,
-            relative_availability_top_k=row.relative_availability_top_k,
-            single_account_id=row.single_account_id,
-            openai_cache_affinity_max_age_seconds=row.openai_cache_affinity_max_age_seconds,
-            dashboard_session_ttl_seconds=row.dashboard_session_ttl_seconds,
-            http_responses_session_bridge_prompt_cache_idle_ttl_seconds=(
-                row.http_responses_session_bridge_prompt_cache_idle_ttl_seconds
-            ),
-            http_responses_session_bridge_gateway_safe_mode=row.http_responses_session_bridge_gateway_safe_mode,
-            sticky_reallocation_budget_threshold_pct=row.sticky_reallocation_budget_threshold_pct,
-            sticky_reallocation_primary_budget_threshold_pct=row.sticky_reallocation_primary_budget_threshold_pct,
-            sticky_reallocation_secondary_budget_threshold_pct=row.sticky_reallocation_secondary_budget_threshold_pct,
-            additional_quota_routing_policies=_parse_additional_quota_routing_policies(
-                row.additional_quota_routing_policies_json
-            ),
-            warmup_model=row.warmup_model,
-            import_without_overwrite=row.import_without_overwrite,
-            totp_required_on_login=row.totp_required_on_login,
-            totp_configured=row.totp_secret_encrypted is not None,
-            api_key_auth_enabled=row.api_key_auth_enabled,
-            team_mode_enabled=row.team_mode_enabled,
-            team_public_base_url=row.team_public_base_url,
-            limit_warmup_enabled=row.limit_warmup_enabled,
-            limit_warmup_windows=row.limit_warmup_windows,
-            limit_warmup_model=row.limit_warmup_model,
-            limit_warmup_prompt=row.limit_warmup_prompt,
-            limit_warmup_cooldown_seconds=row.limit_warmup_cooldown_seconds,
-            limit_warmup_min_available_percent=row.limit_warmup_min_available_percent,
-            weekly_pace_working_days=row.weekly_pace_working_days,
-        )
+    resolved = next(value for value in (primary, legacy, stored[1]) if value is not None)
+    return {
+        "sticky_reallocation_budget_threshold_pct": resolved if legacy is None else legacy,
+        "sticky_reallocation_primary_budget_threshold_pct": resolved,
+    }
+
+
+def _nullable_string_changes(
+    payload: DashboardSettingsUpdateRequest, current: DashboardSettings
+) -> dict[str, str | None]:
+    pool_source = payload if "upstream_proxy_default_pool_id" in payload.model_fields_set else current
+    url_source = payload if "team_public_base_url" in payload.model_fields_set else current
+    return {
+        "upstream_proxy_default_pool_id": pool_source.upstream_proxy_default_pool_id or None,
+        "team_public_base_url": url_source.team_public_base_url or None,
+    }
+
+
+def _single_account_changes(
+    payload: DashboardSettingsUpdateRequest, current: DashboardSettings
+) -> dict[str, str | None]:
+    source = payload if "single_account_id" in payload.model_fields_set else current
+    strategy = payload.routing_strategy or current.routing_strategy
+    if source.single_account_id is None and strategy != "single_account":
+        return {}
+    return {"single_account_id": source.single_account_id}
 
 
 _ROUTING_POLICIES = frozenset({"inherit", "normal", "burn_first", "preserve"})

@@ -1,12 +1,11 @@
 import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import { PageHead, Tabs } from "@/lb/kit/primitives";
-import { localMidnight, useRouteDecisions, useRoutingPolicy } from "./data";
+import { localMidnight, useRouteDecisions } from "./data";
 import "./routing.css";
 
 export function RoutingLayout() {
   const decisions = useRouteDecisions(localMidnight());
-  const policy = useRoutingPolicy();
   return (
     <>
       <PageHead title="Routing">
@@ -18,11 +17,6 @@ export function RoutingLayout() {
         items={[
           { to: "/routing", label: "Pipeline", end: true },
           { to: "/routing/decisions", label: "Decisions", badge: decisions.data?.counts.total },
-          {
-            to: "/routing/policy",
-            label: "Policy",
-            badge: policy.data?.activeVersion != null ? `v${policy.data.activeVersion}` : undefined,
-          },
         ]}
       />
       <Suspense fallback={null}>

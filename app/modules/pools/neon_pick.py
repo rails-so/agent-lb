@@ -202,7 +202,9 @@ def build_neon_pick(
         logins_exhausted = view.hold == "logins_exhausted"
         recent_error = view.hold == "quota_error"
         five_hour_used_pct = round(view.short.used_percent, 2) if view.short is not None else None
-        five_hour_remaining_pct = round(max(0.0, 100.0 - view.short.used_percent), 2) if view.short is not None else None
+        five_hour_remaining_pct = (
+            round(max(0.0, 100.0 - view.short.used_percent), 2) if view.short is not None else None
+        )
         five_hour_resets_at = iso_z(view.short.resets_at) if view.short is not None else None
         weekly_used_pct = round(view.weekly.used_percent, 2) if view.weekly is not None else None
         weekly_remaining_pct = round(max(0.0, 100.0 - view.weekly.used_percent), 2) if view.weekly is not None else None

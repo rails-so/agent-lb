@@ -26,9 +26,6 @@ const DecisionsTab = lazy(() =>
 const PipelineTab = lazy(() =>
   import("@/lb/pages/routing/pipeline-tab").then((m) => ({ default: m.PipelineTab })),
 );
-const PolicyTab = lazy(() =>
-  import("@/lb/pages/routing/policy-tab").then((m) => ({ default: m.PolicyTab })),
-);
 const RoutingLayout = lazy(() =>
   import("@/lb/pages/routing/routing-layout").then((m) => ({ default: m.RoutingLayout })),
 );
@@ -52,6 +49,7 @@ const REDIRECTS: Record<string, string> = {
   "/sessions": "/usage",
   "/threads": "/usage/threads",
   "/routing/evals": "/routing",
+  "/routing/policy": "/routing",
   "/apis": "/keys",
   "/team": "/keys",
   "/firewall": "/settings/security",
@@ -72,7 +70,6 @@ export default function App() {
             <Route path="/routing" element={<RoutingLayout />}>
               <Route index element={<PipelineTab />} />
               <Route path="decisions" element={<DecisionsTab />} />
-              <Route path="policy" element={<PolicyTab />} />
             </Route>
             <Route path="/usage" element={<UsagePage />} />
             <Route path="/usage/threads" element={<ThreadsPage />} />

@@ -40,8 +40,8 @@ from app.db.models import (
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy._service.http_bridge.delta_relay import next_event_block, read_event_block
 from app.modules.proxy._service.http_bridge.helpers import (
-    _ContextOverflowRecoverySessionMode,
     _effective_http_bridge_idle_ttl_seconds,
+    _FreshBridgeSessionMode,
     _http_bridge_is_context_overflow_error,
     _http_bridge_payload_looks_like_full_resend,
     _http_bridge_payload_without_previous_response_id,
@@ -57,7 +57,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _PreviousResponseRecoverySessionMode,
     _PrimaryBridgeSessionMode,
     _record_bridge_reattach,
-    _SoftAffinityRerouteSessionMode,
     _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.http_bridge.lane_claim import (
@@ -628,7 +627,7 @@ class _HTTPBridgeStreamingMixin:
                     max_sessions=max_sessions,
                     response_create_concurrency=response_create_concurrency,
                     previous_response_id=None,
-                    mode=_SoftAffinityRerouteSessionMode(),
+                    mode=_FreshBridgeSessionMode(),
                     durable_lookup=None,
                     request_stage=request_state.request_stage,
                     preferred_account_id=session.account.id if lane_busy else None,
@@ -703,7 +702,7 @@ class _HTTPBridgeStreamingMixin:
                 retry_previous_response_id = None
                 retry_request_stage = "context_overflow_recover"
                 retry_preferred_account_id = None
-                retry_mode: _HTTPBridgeSessionMode = _ContextOverflowRecoverySessionMode()
+                retry_mode: _HTTPBridgeSessionMode = _FreshBridgeSessionMode()
             elif should_rollover_after_context_overflow:
                 _log_http_bridge_event(
                     "context_overflow_rollover",
@@ -1123,9 +1122,7 @@ class _HTTPBridgeStreamingMixin:
                 keepalive_count = 0
                 block_payload, block_event_type = read_event_block(event_block)
                 if request_state.latency_first_token_ms is None and is_first_output_event(block_event_type):
-                    request_state.latency_first_token_ms = int(
-                        (time.monotonic() - request_state.started_at) * 1000
-                    )
+                    request_state.latency_first_token_ms = int((time.monotonic() - request_state.started_at) * 1000)
                 if not propagate_http_errors and is_previous_response_not_found_error(
                     code=_normalize_error_code(
                         _websocket_event_error_code(block_event_type, block_payload),

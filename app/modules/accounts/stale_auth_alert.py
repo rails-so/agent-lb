@@ -144,9 +144,7 @@ def evaluate_stale_auth_alerts(
                 if isinstance(prev_record, dict):
                     preserved_last_alerted[stale_key] = prev_record
                 age_seconds = (now_utc - since).total_seconds()
-                if age_seconds >= stale_threshold_seconds and _cooldown_elapsed(
-                    prev_record, now_utc, cooldown_seconds
-                ):
+                if age_seconds >= stale_threshold_seconds and _cooldown_elapsed(prev_record, now_utc, cooldown_seconds):
                     if rejection is not None:
                         alerts.append(
                             f"{provider} {account.email} owner_push_rejected for {age_seconds / 3600:.1f}h "
@@ -173,9 +171,7 @@ def evaluate_stale_auth_alerts(
                 if isinstance(prev_record, dict):
                     preserved_last_alerted[reauth_key] = prev_record
                 age_seconds = (now_utc - since).total_seconds()
-                if age_seconds >= stale_threshold_seconds and _cooldown_elapsed(
-                    prev_record, now_utc, cooldown_seconds
-                ):
+                if age_seconds >= stale_threshold_seconds and _cooldown_elapsed(prev_record, now_utc, cooldown_seconds):
                     reason = (account.deactivation_reason or "reauth required").strip()
                     alerts.append(
                         f"{provider} {account.email} reauth_required for {age_seconds / 3600:.1f}h ({reason[:120]})"

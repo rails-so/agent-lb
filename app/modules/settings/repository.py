@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -7,6 +9,19 @@ from app.core.config.settings import get_settings
 from app.db.models import DashboardSettings
 
 _SETTINGS_ID = 1
+_PROTECTED_COLUMNS = frozenset(
+    {
+        "id",
+        "password_hash",
+        "bootstrap_token_encrypted",
+        "bootstrap_token_hash",
+        "totp_secret_encrypted",
+        "totp_last_verified_step",
+        "created_at",
+        "updated_at",
+    }
+)
+_UPDATABLE_COLUMNS = frozenset(DashboardSettings.__table__.columns.keys()) - _PROTECTED_COLUMNS
 
 
 class SettingsRepository:
@@ -66,108 +81,12 @@ class SettingsRepository:
         await self._session.refresh(row)
         return row
 
-    async def update(
-        self,
-        *,
-        sticky_threads_enabled: bool | None = None,
-        upstream_stream_transport: str | None = None,
-        upstream_proxy_routing_enabled: bool | None = None,
-        upstream_proxy_default_pool_id: str | None = None,
-        prefer_earlier_reset_accounts: bool | None = None,
-        prefer_earlier_reset_window: str | None = None,
-        routing_strategy: str | None = None,
-        relative_availability_power: float | None = None,
-        relative_availability_top_k: int | None = None,
-        single_account_id: str | None = None,
-        openai_cache_affinity_max_age_seconds: int | None = None,
-        dashboard_session_ttl_seconds: int | None = None,
-        http_responses_session_bridge_prompt_cache_idle_ttl_seconds: int | None = None,
-        http_responses_session_bridge_gateway_safe_mode: bool | None = None,
-        sticky_reallocation_budget_threshold_pct: float | None = None,
-        sticky_reallocation_primary_budget_threshold_pct: float | None = None,
-        sticky_reallocation_secondary_budget_threshold_pct: float | None = None,
-        additional_quota_routing_policies_json: str | None = None,
-        warmup_model: str | None = None,
-        import_without_overwrite: bool | None = None,
-        totp_required_on_login: bool | None = None,
-        api_key_auth_enabled: bool | None = None,
-        team_mode_enabled: bool | None = None,
-        team_public_base_url: str | None = None,
-        limit_warmup_enabled: bool | None = None,
-        limit_warmup_windows: str | None = None,
-        limit_warmup_model: str | None = None,
-        limit_warmup_prompt: str | None = None,
-        limit_warmup_cooldown_seconds: int | None = None,
-        limit_warmup_min_available_percent: float | None = None,
-        weekly_pace_working_days: str | None = None,
-    ) -> DashboardSettings:
+    async def update(self, changes: Mapping[str, object]) -> DashboardSettings:
         settings = await self.get_or_create()
-        if sticky_threads_enabled is not None:
-            settings.sticky_threads_enabled = sticky_threads_enabled
-        if upstream_stream_transport is not None:
-            settings.upstream_stream_transport = upstream_stream_transport
-        if upstream_proxy_routing_enabled is not None:
-            settings.upstream_proxy_routing_enabled = upstream_proxy_routing_enabled
-        settings.upstream_proxy_default_pool_id = upstream_proxy_default_pool_id or None
-        if prefer_earlier_reset_accounts is not None:
-            settings.prefer_earlier_reset_accounts = prefer_earlier_reset_accounts
-        if prefer_earlier_reset_window is not None:
-            settings.prefer_earlier_reset_window = prefer_earlier_reset_window
-        if routing_strategy is not None:
-            settings.routing_strategy = routing_strategy
-        if relative_availability_power is not None:
-            settings.relative_availability_power = relative_availability_power
-        if relative_availability_top_k is not None:
-            settings.relative_availability_top_k = relative_availability_top_k
-        if single_account_id is not None or routing_strategy == "single_account":
-            settings.single_account_id = single_account_id
-        if openai_cache_affinity_max_age_seconds is not None:
-            settings.openai_cache_affinity_max_age_seconds = openai_cache_affinity_max_age_seconds
-        if dashboard_session_ttl_seconds is not None:
-            settings.dashboard_session_ttl_seconds = dashboard_session_ttl_seconds
-        if http_responses_session_bridge_prompt_cache_idle_ttl_seconds is not None:
-            settings.http_responses_session_bridge_prompt_cache_idle_ttl_seconds = (
-                http_responses_session_bridge_prompt_cache_idle_ttl_seconds
-            )
-        if http_responses_session_bridge_gateway_safe_mode is not None:
-            settings.http_responses_session_bridge_gateway_safe_mode = http_responses_session_bridge_gateway_safe_mode
-        if sticky_reallocation_budget_threshold_pct is not None:
-            settings.sticky_reallocation_budget_threshold_pct = sticky_reallocation_budget_threshold_pct
-        if sticky_reallocation_primary_budget_threshold_pct is not None:
-            settings.sticky_reallocation_primary_budget_threshold_pct = sticky_reallocation_primary_budget_threshold_pct
-        if sticky_reallocation_secondary_budget_threshold_pct is not None:
-            settings.sticky_reallocation_secondary_budget_threshold_pct = (
-                sticky_reallocation_secondary_budget_threshold_pct
-            )
-        if additional_quota_routing_policies_json is not None:
-            settings.additional_quota_routing_policies_json = additional_quota_routing_policies_json
-        if warmup_model is not None:
-            settings.warmup_model = warmup_model
-        if import_without_overwrite is not None:
-            settings.import_without_overwrite = import_without_overwrite
-        if totp_required_on_login is not None:
-            settings.totp_required_on_login = totp_required_on_login
-        if api_key_auth_enabled is not None:
-            settings.api_key_auth_enabled = api_key_auth_enabled
-        if team_mode_enabled is not None:
-            settings.team_mode_enabled = team_mode_enabled
-        settings.team_public_base_url = team_public_base_url or None
-        if limit_warmup_enabled is not None:
-            settings.limit_warmup_enabled = limit_warmup_enabled
-        if limit_warmup_windows is not None:
-            settings.limit_warmup_windows = limit_warmup_windows
-        if limit_warmup_model is not None:
-            settings.limit_warmup_model = limit_warmup_model
-        if limit_warmup_prompt is not None:
-            settings.limit_warmup_prompt = limit_warmup_prompt
-        if limit_warmup_cooldown_seconds is not None:
-            settings.limit_warmup_cooldown_seconds = limit_warmup_cooldown_seconds
-        if limit_warmup_min_available_percent is not None:
-            settings.limit_warmup_min_available_percent = limit_warmup_min_available_percent
-        if additional_quota_routing_policies_json is not None:
-            settings.additional_quota_routing_policies_json = additional_quota_routing_policies_json
-        if weekly_pace_working_days is not None:
-            settings.weekly_pace_working_days = weekly_pace_working_days
+        for field_name, value in changes.items():
+            if field_name not in _UPDATABLE_COLUMNS:
+                raise ValueError(f"Unknown dashboard setting: {field_name}")
+            setattr(settings, field_name, value)
         await self.commit_refresh(settings)
         return settings
 

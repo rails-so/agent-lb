@@ -26,9 +26,9 @@ _FAILURE_COOLDOWN_SECONDS = 30.0
 _LIMITED_LISTABLE_STATUSES = (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED)
 
 _refresh_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
-_inflight_tasks: weakref.WeakKeyDictionary[
-    asyncio.AbstractEventLoop, asyncio.Task[AnthropicModelDiscoveryResult]
-] = weakref.WeakKeyDictionary()
+_inflight_tasks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Task[AnthropicModelDiscoveryResult]] = (
+    weakref.WeakKeyDictionary()
+)
 _background_tasks: set[asyncio.Task[AnthropicModelDiscoveryResult]] = set()
 _last_failure: tuple[float, str] | None = None
 

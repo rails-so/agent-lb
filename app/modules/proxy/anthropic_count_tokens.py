@@ -250,9 +250,7 @@ class AnthropicCountTokensMixin(
                         raw = await resp.read()
                         await circuit_guard.record_http_status(resp.status)
                         media_type = resp.headers.get("content-type") or "application/json"
-                        result = AnthropicCountTokensResult(
-                            status_code=resp.status, body=raw, media_type=media_type
-                        )
+                        result = AnthropicCountTokensResult(status_code=resp.status, body=raw, media_type=media_type)
                         if resp.status in {401, 429} or resp.status >= 500:
                             last_result = result
                             continue

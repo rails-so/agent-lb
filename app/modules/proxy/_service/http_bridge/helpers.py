@@ -132,32 +132,20 @@ type _HTTPBridgePreferredAccountPolicy = Literal["prefer", "require"]
 
 @dataclass(frozen=True, slots=True)
 class _PrimaryBridgeSessionMode:
-    kind: Literal["primary"] = "primary"
     preferred_account_policy: _HTTPBridgePreferredAccountPolicy = "prefer"
 
 
 @dataclass(frozen=True, slots=True)
-class _SoftAffinityRerouteSessionMode:
-    kind: Literal["soft_affinity_reroute"] = "soft_affinity_reroute"
-
-
-@dataclass(frozen=True, slots=True)
-class _ContextOverflowRecoverySessionMode:
-    kind: Literal["context_overflow_recovery"] = "context_overflow_recovery"
+class _FreshBridgeSessionMode:
+    pass
 
 
 @dataclass(frozen=True, slots=True)
 class _PreviousResponseRecoverySessionMode:
-    kind: Literal["previous_response_recovery"] = "previous_response_recovery"
     preferred_account_policy: _HTTPBridgePreferredAccountPolicy = "prefer"
 
 
-type _HTTPBridgeSessionMode = (
-    _PrimaryBridgeSessionMode
-    | _SoftAffinityRerouteSessionMode
-    | _ContextOverflowRecoverySessionMode
-    | _PreviousResponseRecoverySessionMode
-)
+type _HTTPBridgeSessionMode = _PrimaryBridgeSessionMode | _FreshBridgeSessionMode | _PreviousResponseRecoverySessionMode
 
 
 _DEFAULT_HTTP_BRIDGE_SESSION_MODE: _HTTPBridgeSessionMode = _PrimaryBridgeSessionMode()
@@ -178,13 +166,7 @@ def _resolve_http_bridge_session_mode(mode: _HTTPBridgeSessionMode) -> _HTTPBrid
                 allow_previous_response_recovery_rebind=False,
                 fallback_on_preferred_account_unavailable=preferred_account_policy == "prefer",
             )
-        case _SoftAffinityRerouteSessionMode():
-            return _HTTPBridgeSessionModePolicy(
-                allow_missing_generated_turn_state_rebind=False,
-                allow_previous_response_recovery_rebind=False,
-                fallback_on_preferred_account_unavailable=True,
-            )
-        case _ContextOverflowRecoverySessionMode():
+        case _FreshBridgeSessionMode():
             return _HTTPBridgeSessionModePolicy(
                 allow_missing_generated_turn_state_rebind=False,
                 allow_previous_response_recovery_rebind=False,

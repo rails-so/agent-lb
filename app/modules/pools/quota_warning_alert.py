@@ -170,9 +170,7 @@ class QuotaWarningAlertScheduler:
             account_burn_rates[(row_id, "weekly")] = compute_account_burn_rate_pct_per_hour(
                 history_secondary.get(account_id)
             )
-            account_burn_rates[(row_id, "5h")] = compute_account_burn_rate_pct_per_hour(
-                history_primary.get(account_id)
-            )
+            account_burn_rates[(row_id, "5h")] = compute_account_burn_rate_pct_per_hour(history_primary.get(account_id))
         pools = body.get("pools") if isinstance(body.get("pools"), dict) else {}
         events, tracking_state, committed_state = evaluate_quota_warning_alerts(
             pools,

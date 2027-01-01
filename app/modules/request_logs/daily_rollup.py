@@ -118,9 +118,7 @@ async def public_usage_rows(session: AsyncSession, since: datetime) -> list:
             func.sum(RequestLogDaily.latency_count).label("latency_count"),
             func.coalesce(
                 func.sum(RequestLogDaily.requests).filter(RequestLogDaily.status.in_(("success", "interrupted"))), 0
-            ).label(
-                "success_count"
-            ),
+            ).label("success_count"),
         )
         .where(*day_range(since), normal_traffic())
         .group_by(RequestLogDaily.day, RequestLogDaily.model, RequestLogDaily.provider)
