@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 
 from sqlalchemy import delete, select, update
@@ -12,15 +13,16 @@ from app.db.models import Account, AccountStatus
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, ApiKeyLimit, LimitType, LimitWindow
 from app.db.session import sqlite_writer_section
 from app.modules.api_keys.limit_windows import advance_limit_reset
-from app.modules.api_keys.repository_data import (  # noqa: I001  # fmt: skip
+from app.modules.api_keys.repository_data import (
     _EXPIRED_LIMIT_RESET_BATCH_SIZE,
     _STALE_USAGE_RESERVATION_RELEASE_BATCH_SIZE,
-    _UNSET,
     UsageReservationItemData,
-    _Unset,
 )
 from app.modules.api_keys.reservation_repository import ApiKeyReservations
 from app.modules.api_keys.usage_repository import ApiKeyUsageQueries
+
+_PROTECTED_COLUMNS = frozenset({"id", "created_at", "last_used_at"})
+_UPDATABLE_COLUMNS = frozenset(ApiKey.__table__.columns.keys()) - _PROTECTED_COLUMNS
 
 
 class ApiKeysRepository(ApiKeyUsageQueries, ApiKeyReservations):
@@ -84,64 +86,17 @@ class ApiKeysRepository(ApiKeyUsageQueries, ApiKeyReservations):
     async def update(
         self,
         key_id: str,
+        changes: Mapping[str, object],
         *,
-        name: str | _Unset = _UNSET,
-        allowed_models: str | None | _Unset = _UNSET,
-        apply_to_codex_model: bool | _Unset = _UNSET,
-        enforced_model: str | None | _Unset = _UNSET,
-        enforced_reasoning_effort: str | None | _Unset = _UNSET,
-        enforced_service_tier: str | None | _Unset = _UNSET,
-        traffic_class: str | _Unset = _UNSET,
-        account_assignment_scope_enabled: bool | _Unset = _UNSET,
-        expires_at: datetime | None | _Unset = _UNSET,
-        is_active: bool | _Unset = _UNSET,
-        key_hash: str | _Unset = _UNSET,
-        key_prefix: str | _Unset = _UNSET,
-        member_id: str | None | _Unset = _UNSET,
         commit: bool = True,
     ) -> ApiKey | None:
         row = await self.get_by_id(key_id)
         if row is None:
             return None
-        if name is not _UNSET:
-            assert isinstance(name, str)
-            row.name = name
-        if allowed_models is not _UNSET:
-            assert allowed_models is None or isinstance(allowed_models, str)
-            row.allowed_models = allowed_models
-        if apply_to_codex_model is not _UNSET:
-            assert isinstance(apply_to_codex_model, bool)
-            row.apply_to_codex_model = apply_to_codex_model
-        if enforced_model is not _UNSET:
-            assert enforced_model is None or isinstance(enforced_model, str)
-            row.enforced_model = enforced_model
-        if enforced_reasoning_effort is not _UNSET:
-            assert enforced_reasoning_effort is None or isinstance(enforced_reasoning_effort, str)
-            row.enforced_reasoning_effort = enforced_reasoning_effort
-        if enforced_service_tier is not _UNSET:
-            assert enforced_service_tier is None or isinstance(enforced_service_tier, str)
-            row.enforced_service_tier = enforced_service_tier
-        if traffic_class is not _UNSET:
-            assert isinstance(traffic_class, str)
-            row.traffic_class = traffic_class
-        if account_assignment_scope_enabled is not _UNSET:
-            assert isinstance(account_assignment_scope_enabled, bool)
-            row.account_assignment_scope_enabled = account_assignment_scope_enabled
-        if expires_at is not _UNSET:
-            assert expires_at is None or isinstance(expires_at, datetime)
-            row.expires_at = expires_at
-        if is_active is not _UNSET:
-            assert isinstance(is_active, bool)
-            row.is_active = is_active
-        if key_hash is not _UNSET:
-            assert isinstance(key_hash, str)
-            row.key_hash = key_hash
-        if key_prefix is not _UNSET:
-            assert isinstance(key_prefix, str)
-            row.key_prefix = key_prefix
-        if member_id is not _UNSET:
-            assert member_id is None or isinstance(member_id, str)
-            row.member_id = member_id
+        for field_name, value in changes.items():
+            if field_name not in _UPDATABLE_COLUMNS:
+                raise ValueError(f"Unknown API key field: {field_name}")
+            setattr(row, field_name, value)
         if commit:
             await self._session.commit()
         return await self.get_by_id(key_id)

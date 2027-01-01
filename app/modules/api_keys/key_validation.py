@@ -2,26 +2,31 @@ from __future__ import annotations
 
 import json
 import secrets
+from dataclasses import fields as dataclass_fields
 from datetime import datetime
 from hashlib import sha256
 
 from app.core.utils.time import to_utc_naive
 from app.db.request_models import ApiKey, ApiKeyLimit, LimitType, LimitWindow
 from app.modules.api_keys.limit_windows import advance_limit_reset, next_limit_reset
-from app.modules.api_keys.repository_data import ApiKeyUsageSummary
-from app.modules.api_keys.repository_protocol import ApiKeysRepositoryProtocol
-from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
+from app.modules.api_keys.repository import ApiKeysRepository
+from app.modules.api_keys.schemas import (
+    ApiKeyCreateRequest,
+    ApiKeyCreateResponse,
+    ApiKeyResponse,
+    ApiKeyUpdateRequest,
+    ApiKeyUsageSummaryResponse,
+    LimitRuleCreate,
+    LimitRuleResponse,
+)
+from app.modules.api_keys.service_data import (
     _SUPPORTED_REASONING_EFFORTS,
     _SUPPORTED_SERVICE_TIERS,
     _SUPPORTED_TRAFFIC_CLASSES,
     TRAFFIC_CLASS_FOREGROUND,
-    ApiKeyCreatedData,
     ApiKeyData,
     ApiKeyInvalidError,
-    ApiKeyUsageSummaryData,
     ApiKeyValidationError,
-    LimitRuleData,
-    LimitRuleInput,
     PooledCreditData,
 )
 
@@ -53,8 +58,7 @@ def _deserialize_allowed_models(payload: str | None) -> list[str] | None:
     parsed = json.loads(payload)
     if not isinstance(parsed, list):
         return None
-    models = [value.strip() for value in parsed if isinstance(value, str) and value.strip()]
-    return models
+    return [value.strip() for value in parsed if isinstance(value, str) and value.strip()]
 
 
 def _normalize_allowed_models(allowed_models: list[str] | None) -> list[str] | None:
@@ -166,8 +170,22 @@ def _validate_model_enforcement(*, enforced_model: str | None, allowed_models: l
         )
 
 
-def _to_limit_rule_data(limit: ApiKeyLimit) -> LimitRuleData:
-    return LimitRuleData(
+def _resolve_limit_rules(payload: ApiKeyCreateRequest | ApiKeyUpdateRequest) -> list[LimitRuleCreate]:
+    if payload.limits is not None:
+        return list(payload.limits)
+    if "weekly_token_limit" in payload.model_fields_set and payload.weekly_token_limit is not None:
+        return [
+            LimitRuleCreate(
+                limit_type="total_tokens",
+                limit_window="weekly",
+                max_value=payload.weekly_token_limit,
+            )
+        ]
+    return []
+
+
+def _to_limit_rule_response(limit: ApiKeyLimit) -> LimitRuleResponse:
+    return LimitRuleResponse(
         id=limit.id,
         limit_type=limit.limit_type.value,
         limit_window=limit.limit_window.value,
@@ -185,7 +203,7 @@ def _ensure_valid_api_key_row(row: ApiKey | None) -> ApiKey:
 
 
 async def _lazy_reset_expired_limits(
-    repository: ApiKeysRepositoryProtocol,
+    repository: ApiKeysRepository,
     limits: list[ApiKeyLimit],
     *,
     now: datetime,
@@ -204,37 +222,8 @@ async def _lazy_reset_expired_limits(
     return reset_performed
 
 
-def _to_created_data(data: ApiKeyData, key: str) -> ApiKeyCreatedData:
-    return ApiKeyCreatedData(
-        id=data.id,
-        name=data.name,
-        key_prefix=data.key_prefix,
-        allowed_models=data.allowed_models,
-        apply_to_codex_model=data.apply_to_codex_model,
-        enforced_model=data.enforced_model,
-        enforced_reasoning_effort=data.enforced_reasoning_effort,
-        enforced_service_tier=data.enforced_service_tier,
-        traffic_class=data.traffic_class,
-        expires_at=data.expires_at,
-        is_active=data.is_active,
-        created_at=data.created_at,
-        last_used_at=data.last_used_at,
-        limits=data.limits,
-        usage_summary=data.usage_summary,
-        account_assignment_scope_enabled=data.account_assignment_scope_enabled,
-        assigned_account_ids=data.assigned_account_ids,
-        member_id=data.member_id,
-        key=key,
-    )
-
-
-def _to_api_key_data(
-    row: ApiKey,
-    *,
-    usage_summary: ApiKeyUsageSummaryData | None = None,
-    pooled_credits: PooledCreditData | None = None,
-) -> ApiKeyData:
-    limits = [_to_limit_rule_data(limit) for limit in row.limits] if row.limits else []
+def _to_api_key_data(row: ApiKey) -> ApiKeyData:
+    limits = [_to_limit_rule_response(limit) for limit in row.limits] if row.limits else []
     account_assignments = getattr(row, "account_assignments", [])
     return ApiKeyData(
         id=row.id,
@@ -251,27 +240,38 @@ def _to_api_key_data(
         created_at=row.created_at,
         last_used_at=row.last_used_at,
         limits=limits,
-        usage_summary=usage_summary,
         account_assignment_scope_enabled=getattr(row, "account_assignment_scope_enabled", False),
         assigned_account_ids=[assignment.account_id for assignment in account_assignments],
-        pooled_credits=pooled_credits,
         member_id=getattr(row, "member_id", None),
     )
 
 
-def _to_usage_summary_data(summary: ApiKeyUsageSummary | None) -> ApiKeyUsageSummaryData | None:
-    if summary is None:
-        return None
-    return ApiKeyUsageSummaryData(
-        request_count=summary.request_count,
-        total_tokens=summary.total_tokens,
-        cached_input_tokens=summary.cached_input_tokens,
-        total_cost_usd=summary.total_cost_usd,
+def _to_api_key_response(
+    row: ApiKey,
+    *,
+    usage_summary: ApiKeyUsageSummaryResponse | None = None,
+    pooled_credits: PooledCreditData | None = None,
+) -> ApiKeyResponse:
+    data = _to_api_key_data(row)
+    values: dict[str, object] = {field.name: getattr(data, field.name) for field in dataclass_fields(data)}
+    values["usage_summary"] = usage_summary
+    values["pooled_remaining_percent_primary"] = pooled_credits.remaining_percent_primary if pooled_credits else None
+    values["pooled_remaining_percent_secondary"] = (
+        pooled_credits.remaining_percent_secondary if pooled_credits else None
     )
+    values["pooled_capacity_credits_primary"] = pooled_credits.capacity_credits_primary if pooled_credits else 0.0
+    return ApiKeyResponse.model_validate(values)
+
+
+def _to_api_key_create_response(row: ApiKey, key: str) -> ApiKeyCreateResponse:
+    data = _to_api_key_data(row)
+    values: dict[str, object] = {field.name: getattr(data, field.name) for field in dataclass_fields(data)}
+    values["key"] = key
+    return ApiKeyCreateResponse.model_validate(values)
 
 
 def _limit_input_to_row(
-    li: LimitRuleInput,
+    li: LimitRuleCreate,
     key_id: str,
     now: datetime,
     *,
@@ -296,7 +296,7 @@ def _build_limit_rows_for_update(
     *,
     key_id: str,
     now: datetime,
-    submitted_limits: list[LimitRuleInput],
+    submitted_limits: list[LimitRuleCreate],
     existing_limits: list[ApiKeyLimit],
     reset_usage: bool,
 ) -> list[ApiKeyLimit]:
@@ -330,23 +330,21 @@ def _build_reset_limit_rows(
     now: datetime,
     existing_limits: list[ApiKeyLimit],
 ) -> list[ApiKeyLimit]:
-    rows: list[ApiKeyLimit] = []
-    for existing in existing_limits:
-        rows.append(
-            ApiKeyLimit(
-                api_key_id=key_id,
-                limit_type=existing.limit_type,
-                limit_window=existing.limit_window,
-                max_value=existing.max_value,
-                current_value=0,
-                model_filter=existing.model_filter,
-                reset_at=next_limit_reset(now, existing.limit_window),
-            )
+    return [
+        ApiKeyLimit(
+            api_key_id=key_id,
+            limit_type=existing.limit_type,
+            limit_window=existing.limit_window,
+            max_value=existing.max_value,
+            current_value=0,
+            model_filter=existing.model_filter,
+            reset_at=next_limit_reset(now, existing.limit_window),
         )
-    return rows
+        for existing in existing_limits
+    ]
 
 
-def _limit_identity_from_input(limit: LimitRuleInput) -> tuple[str, str, str | None]:
+def _limit_identity_from_input(limit: LimitRuleCreate) -> tuple[str, str, str | None]:
     return (limit.limit_type, limit.limit_window, limit.model_filter)
 
 

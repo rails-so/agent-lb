@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
+from app.modules.api_keys.schemas import ApiKeyCreateRequest
 from app.modules.api_keys.service import ApiKeysService
-from app.modules.api_keys.service_data import ApiKeyCreateData
 from tests.floor.api_keys_service_support import (
     _FakeApiKeysRepository,
 )
@@ -17,7 +17,7 @@ async def test_create_key_stores_hash_and_prefix() -> None:
     service = ApiKeysService(repo)
 
     created = await service.create_key(
-        ApiKeyCreateData(
+        ApiKeyCreateRequest(
             name="dev-key",
             allowed_models=["o3-pro"],
             expires_at=None,
@@ -43,7 +43,7 @@ async def test_create_key_rejects_enforced_model_outside_allowed_models() -> Non
 
     with pytest.raises(ValueError, match="enforced_model"):
         await service.create_key(
-            ApiKeyCreateData(
+            ApiKeyCreateRequest(
                 name="invalid-policy",
                 allowed_models=["model-alpha"],
                 enforced_model="model-beta",
@@ -56,7 +56,7 @@ async def test_create_key_rejects_enforced_model_outside_allowed_models() -> Non
 async def test_regenerate_key_rotates_hash_and_prefix() -> None:
     repo = _FakeApiKeysRepository()
     service = ApiKeysService(repo)
-    created = await service.create_key(ApiKeyCreateData(name="regen-key", allowed_models=None, expires_at=None))
+    created = await service.create_key(ApiKeyCreateRequest(name="regen-key", allowed_models=None, expires_at=None))
 
     row_before = await repo.get_by_id(created.id)
     assert row_before is not None

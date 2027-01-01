@@ -1,9 +1,7 @@
 from __future__ import annotations
 
-import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,12 +16,12 @@ from app.core.providers.openai import OPENAI_PROVIDER_NAME
 from app.core.providers.openrouter import OPENROUTER_PROVIDER_NAME, is_deepseek_model
 from app.db.access_models import TeamMember
 from app.modules.proxy.request_policy import resolve_model_alias, strip_model_alias_suffix
-from app.modules.team.pool_share import PoolWindow, pool_share_windows, reachable_account_providers
+from app.modules.team.pool_share import pool_share_windows, reachable_account_providers
+from app.modules.team.schemas import TeamPoolWindowResponse, validate_pool_share_percent_by_provider
 from app.modules.usage.additional_quota_keys import get_additional_quota_definition_for_model
 
 _OPENROUTER_CREDITS_QUOTA_KEY = "openrouter_credits"
 _MODEL_CONTEXT_SUFFIX = re.compile(r"(?:\[[^\]]*\]|-1m)$")
-_PROVIDER_KEY_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 _OPENAI_PREFIXES = ("gpt-", "gpt5", "codex", "chatgpt-", "ccgpt", "o1-", "o3-", "o4-")
 _OPENAI_EXACT = frozenset({"o1", "o3", "o4"})
 _ANTHROPIC_PREFIXES = ("claude-", "opus-", "sonnet-", "haiku-")
@@ -33,16 +31,6 @@ _ANTHROPIC_PRICING_MODELS = frozenset(
     for model in DEFAULT_PRICING_MODELS
     if provider_name_for_anthropic_model(model) == ANTHROPIC_PROVIDER_NAME
 )
-
-
-@dataclass(frozen=True, slots=True)
-class PoolShareUpdate:
-    percent: float | None = None
-    percent_set: bool = False
-    percent_by_provider: Mapping[str, float | None] | None = None
-    percent_by_provider_set: bool = False
-    account_ids: list[str] | None = None
-    account_ids_set: bool = False
 
 
 def _model_candidates(model: str) -> tuple[str, ...]:
@@ -108,33 +96,6 @@ def resolve_provider_for_model(model: str | None) -> str | None:
     return None
 
 
-def _validate_share_value(value: object, label: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ValueError(f"{label} must be a number")
-    numeric = float(value)
-    if not math.isfinite(numeric) or numeric < 0.001 or numeric > 100:
-        raise ValueError(f"{label} must be between 0.001 and 100")
-    if abs(numeric * 1000 - round(numeric * 1000)) > 1e-8:
-        raise ValueError(f"{label} must have at most three decimal places")
-    return numeric
-
-
-def validate_pool_share_percent_by_provider(
-    raw: Mapping[str, float | None] | None,
-) -> dict[str, float | None] | None:
-    if raw is None:
-        return None
-    validated: dict[str, float | None] = {}
-    for key, value in raw.items():
-        provider = key.strip().lower() if isinstance(key, str) else ""
-        if not provider or not _PROVIDER_KEY_PATTERN.match(provider):
-            raise ValueError(f"Invalid provider key for pool_share_percent_by_provider: {key!r}")
-        validated[provider] = (
-            None if value is None else _validate_share_value(value, f"pool_share_percent_by_provider[{provider}]")
-        )
-    return validated
-
-
 def _set_shares(entries: Mapping[str, float | None]) -> dict[str, float] | None:
     kept = {provider: value for provider, value in sorted(entries.items()) if value is not None}
     return kept or None
@@ -145,6 +106,17 @@ def normalize_pool_share_percent_by_provider(
 ) -> dict[str, float] | None:
     validated = validate_pool_share_percent_by_provider(raw)
     return None if validated is None else _set_shares(validated)
+
+
+def merge_pool_share_percent_by_provider(
+    member: TeamMember,
+    raw: Mapping[str, float | None] | None,
+) -> dict[str, float] | None:
+    changes = validate_pool_share_percent_by_provider(raw)
+    if changes is None:
+        return None
+    current = member_pool_share_percent_by_provider(member) or {}
+    return _set_shares({**current, **changes})
 
 
 def member_pool_share_percent_by_provider(member: TeamMember) -> dict[str, float] | None:
@@ -178,7 +150,7 @@ async def member_pool_share_windows(
     now: datetime,
     model: str | None = None,
     provider: str | None = None,
-) -> list[PoolWindow]:
+) -> list[TeamPoolWindowResponse]:
     overrides = member_pool_share_percent_by_provider(member)
     if member.pool_share_percent is None and not overrides:
         return []
@@ -196,7 +168,7 @@ async def member_pool_share_windows(
             provider=target_provider,
         )
     providers = await reachable_account_providers(session, member.id, member.pool_share_account_ids)
-    windows: list[PoolWindow] = []
+    windows: list[TeamPoolWindowResponse] = []
     for account_provider in providers:
         limit = effective_pool_share_percent(member, account_provider)
         if limit is None:
@@ -242,14 +214,3 @@ async def enforce_pool_share_gate(
                 window=pool_window.window,
                 reset_at=pool_window.reset_at,
             )
-
-
-def apply_pool_share_update(member: TeamMember, update: PoolShareUpdate) -> None:
-    if update.percent_set:
-        member.pool_share_percent = update.percent
-    if update.percent_by_provider_set:
-        changes = validate_pool_share_percent_by_provider(update.percent_by_provider)
-        current = member_pool_share_percent_by_provider(member) or {}
-        member.pool_share_percent_by_provider = None if changes is None else _set_shares({**current, **changes})
-    if update.account_ids_set:
-        member.pool_share_account_ids = sorted(set(update.account_ids or [])) or None

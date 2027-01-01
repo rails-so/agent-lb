@@ -8,11 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Account
 from app.db.request_models import RequestLog
-from app.modules.api_keys.repository_data import (  # noqa: I001  # fmt: skip
-    ApiKeyAccountCost,
-    ApiKeyTrendBucket,
-    ApiKeyUsageSummary,
-    ApiKeyUsageTotals,
+from app.modules.api_keys.repository_data import ApiKeyTrendBucket
+from app.modules.api_keys.schemas import (
+    ApiKeyAccountCostResponse,
+    ApiKeyUsage7DayResponse,
+    ApiKeyUsageSummaryResponse,
 )
 from app.modules.request_logs import daily_rollup
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
@@ -22,8 +22,8 @@ class ApiKeyUsageQueries:
     _session: AsyncSession
 
     @staticmethod
-    def _build_account_costs(rows: Sequence[object]) -> list[ApiKeyAccountCost]:
-        account_costs: list[ApiKeyAccountCost] = []
+    def _build_account_costs(rows: Sequence[object]) -> list[ApiKeyAccountCostResponse]:
+        account_costs: list[ApiKeyAccountCostResponse] = []
         deleted_cost = 0.0
 
         for row in rows:
@@ -35,7 +35,7 @@ class ApiKeyUsageQueries:
                 deleted_cost += cost
                 continue
             account_costs.append(
-                ApiKeyAccountCost(
+                ApiKeyAccountCostResponse(
                     account_id=getattr(row, "account_id", None),
                     email=getattr(row, "email", None),
                     cost_usd=cost,
@@ -45,7 +45,7 @@ class ApiKeyUsageQueries:
 
         if deleted_cost > 0:
             account_costs.append(
-                ApiKeyAccountCost(
+                ApiKeyAccountCostResponse(
                     account_id=None,
                     email=None,
                     cost_usd=round(deleted_cost, 6),
@@ -63,7 +63,7 @@ class ApiKeyUsageQueries:
             exclude_forwarded_edge_logs(),
         )
 
-    async def list_usage_summary_by_key(self) -> dict[str, ApiKeyUsageSummary]:
+    async def list_usage_summary_by_key(self) -> dict[str, ApiKeyUsageSummaryResponse]:
         stmt = (
             select(
                 RequestLog.api_key_id,
@@ -82,7 +82,7 @@ class ApiKeyUsageQueries:
         result = await self._session.execute(stmt)
         rolled = await daily_rollup.api_key_totals(self._session)
         live = {row[0]: row[1:] for row in result.all()}
-        summaries: dict[str, ApiKeyUsageSummary] = {}
+        summaries: dict[str, ApiKeyUsageSummaryResponse] = {}
         for api_key_id in live.keys() | rolled.keys():
             if not api_key_id:
                 continue
@@ -100,7 +100,7 @@ class ApiKeyUsageQueries:
             output_sum = int(output_tokens or 0)
             cached_sum = int(cached_input_tokens or 0)
             cached_sum = max(0, min(cached_sum, input_sum))
-            summaries[api_key_id] = ApiKeyUsageSummary(
+            summaries[api_key_id] = ApiKeyUsageSummaryResponse(
                 request_count=int(request_count or 0),
                 total_tokens=input_sum + output_sum,
                 cached_input_tokens=cached_sum,
@@ -109,8 +109,7 @@ class ApiKeyUsageQueries:
 
         return summaries
 
-    async def get_usage_summary_by_key_id(self, key_id: str) -> ApiKeyUsageSummary:
-
+    async def get_usage_summary_by_key_id(self, key_id: str) -> ApiKeyUsageSummaryResponse:
         stmt = select(
             func.count(RequestLog.id).label("request_count"),
             func.coalesce(func.sum(RequestLog.input_tokens), 0).label("input_tokens"),
@@ -131,7 +130,7 @@ class ApiKeyUsageQueries:
         output_sum = int(row.output_tokens or 0) + (extra.output_or_reasoning_tokens if extra else 0)
         cached_sum = int(row.cached_input_tokens or 0) + (extra.cached_input_tokens if extra else 0)
         cached_sum = max(0, min(cached_sum, input_sum))
-        return ApiKeyUsageSummary(
+        return ApiKeyUsageSummaryResponse(
             request_count=int(row.request_count or 0) + (extra.requests if extra else 0),
             total_tokens=input_sum + output_sum,
             cached_input_tokens=cached_sum,
@@ -143,7 +142,7 @@ class ApiKeyUsageQueries:
         key_id: str,
         since: datetime,
         until: datetime,
-    ) -> list[ApiKeyAccountCost]:
+    ) -> list[ApiKeyAccountCostResponse]:
         deleted_expr = func.coalesce(RequestLog.deleted_at.is_not(None), False)
         stmt = (
             select(
@@ -209,7 +208,7 @@ class ApiKeyUsageQueries:
             for row in result.all()
         ]
 
-    async def usage_7d(self, key_id: str, since: datetime, until: datetime) -> ApiKeyUsageTotals:
+    async def usage_7d(self, key_id: str, since: datetime, until: datetime) -> ApiKeyUsage7DayResponse:
         filtered_logs = (
             select(
                 RequestLog.id.label("id"),
@@ -269,7 +268,8 @@ class ApiKeyUsageQueries:
         output_sum = int(row.total_output_tokens or 0)
         cached_sum = int(row.cached_input_tokens or 0)
         cached_sum = max(0, min(cached_sum, input_sum))
-        return ApiKeyUsageTotals(
+        return ApiKeyUsage7DayResponse(
+            key_id=key_id,
             total_requests=int(row.total_requests),
             total_tokens=input_sum + output_sum,
             cached_input_tokens=cached_sum,

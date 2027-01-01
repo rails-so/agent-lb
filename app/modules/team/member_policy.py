@@ -5,8 +5,7 @@ import re
 
 from app.db.access_models import TeamMember, TeamMemberStatus
 from app.modules.proxy.request_policy import resolve_model_alias, strip_model_alias_suffix
-from app.modules.team.pool_share import PoolWindow
-from app.modules.team.repository import TeamUsageTotals
+from app.modules.team.schemas import TeamPoolWindowResponse, TeamUsageWindowResponse
 from app.modules.team.windows import TEAM_WINDOWS
 
 _NEAR_CAP_RATIO = 0.8
@@ -17,8 +16,24 @@ GATE_OVER_CAP = "over_cap"
 GATE_SUSPENDED = "suspended"
 
 
-def cap_for(member: TeamMember, window: str, kind: str) -> float | int | None:
-    return getattr(member, f"{kind}_cap_{window}" + ("_usd" if kind == "cost" else ""), None)
+def cost_cap_for(member: TeamMember, window: str) -> float | None:
+    if window == "day":
+        return member.cost_cap_day_usd
+    if window == "week":
+        return member.cost_cap_week_usd
+    if window == "month":
+        return member.cost_cap_month_usd
+    return None
+
+
+def token_cap_for(member: TeamMember, window: str) -> int | None:
+    if window == "day":
+        return member.token_cap_day
+    if window == "week":
+        return member.token_cap_week
+    if window == "month":
+        return member.token_cap_month
+    return None
 
 
 def status_value(status: object) -> str:
@@ -28,7 +43,9 @@ def status_value(status: object) -> str:
 
 
 def compute_gate(
-    member: TeamMember, usage: dict[str, TeamUsageTotals], pool_windows: list[PoolWindow] | None = None
+    member: TeamMember,
+    usage: dict[str, TeamUsageWindowResponse],
+    pool_windows: list[TeamPoolWindowResponse] | None = None,
 ) -> str:
     if status_value(member.status) == TeamMemberStatus.SUSPENDED.value:
         return GATE_SUSPENDED
@@ -38,8 +55,8 @@ def compute_gate(
         totals = usage.get(window)
         if totals is None:
             continue
-        cost_cap = cap_for(member, window, "cost")
-        token_cap = cap_for(member, window, "token")
+        cost_cap = cost_cap_for(member, window)
+        token_cap = token_cap_for(member, window)
         if cost_cap is not None and float(cost_cap) > 0:
             ratio = totals.cost_usd / float(cost_cap)
             if ratio >= 1.0:
@@ -64,7 +81,6 @@ _MODEL_CONTEXT_SUFFIX = re.compile(r"(?:\[[^\]]*\]|-1m)$")
 
 
 def _model_match_keys(model: str) -> set[str]:
-
     normalized = model.strip().lower()
     if not normalized:
         return set()

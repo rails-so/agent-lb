@@ -18,7 +18,7 @@ from app.db.session import get_background_session
 from app.dependencies import ProxyContext, get_proxy_context
 from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeysService
-from app.modules.api_keys.service_data import ApiKeyData, ApiKeySelfLimitData
+from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.api_dependencies import proxy_dependencies
 from app.modules.proxy.constants import WARMUP_MODES
 from app.modules.proxy.model_metadata import (
@@ -35,9 +35,6 @@ from app.modules.proxy.schemas import (
     ModelListResponse,
     RateLimitStatusPayload,
     V1UsageLimitResponse,
-    V1UsageMemberResponse,
-    V1UsageMemberWindowResponse,
-    V1UsagePoolWindowResponse,
     V1UsageResponse,
     WarmupFailedAccount,
     WarmupRequest,
@@ -47,7 +44,6 @@ from app.modules.proxy.schemas import (
 )
 from app.modules.proxy.types import CreditStatusDetailsData, RateLimitStatusPayloadData, RateLimitWindowSnapshotData
 from app.modules.team.gate import get_member_self_status
-from app.modules.team.service import TeamMemberSelfStatus
 from app.modules.usage.mappers import usage_history_to_window_row
 from app.modules.usage.repository import UsageRepository
 
@@ -93,9 +89,9 @@ async def v1_usage(
         total_tokens=usage.total_tokens,
         cached_input_tokens=usage.cached_input_tokens,
         total_cost_usd=usage.total_cost_usd,
-        limits=[to_v1_usage_limit_response(limit) for limit in usage.limits],
+        limits=usage.limits,
         upstream_limits=ordered_aggregate_limits(aggregate_limits),
-        member=to_v1_usage_member_response(await get_member_self_status(api_key)),
+        member=await get_member_self_status(api_key),
     )
 
 
@@ -194,56 +190,6 @@ def ordered_aggregate_limits(aggregate_limits: dict[str, V1UsageLimitResponse]) 
     return [limit for window in ("5h", "7d", "monthly") if (limit := aggregate_limits.get(window)) is not None]
 
 
-def to_v1_usage_member_response(status: TeamMemberSelfStatus | None) -> V1UsageMemberResponse | None:
-    if status is None:
-        return None
-    return V1UsageMemberResponse(
-        id=status.id,
-        name=status.name,
-        status=status.status,
-        gate=status.gate,
-        allowed_models=status.allowed_models,
-        pool_share_percent=status.pool_share_percent,
-        pool_share_percent_by_provider=status.pool_share_percent_by_provider,
-        pool_windows=[
-            V1UsagePoolWindowResponse(
-                window=window.window,
-                used_percent=window.used_percent,
-                limit_percent=window.limit_percent,
-                reset_at=window.reset_at.isoformat() + "Z",
-                provider=window.provider,
-            )
-            for window in status.pool_windows
-        ],
-        windows=[
-            V1UsageMemberWindowResponse(
-                window=window.window,
-                cost_cap_usd=window.cost_cap_usd,
-                token_cap=window.token_cap,
-                cost_usd=window.cost_usd,
-                tokens=window.tokens,
-                window_start=window.window_start.isoformat() + "Z",
-                window_end=window.window_end.isoformat() + "Z",
-            )
-            for window in status.windows
-        ],
-    )
-
-
-def to_v1_usage_limit_response(limit: ApiKeySelfLimitData) -> V1UsageLimitResponse:
-    current_value = max(0, min(limit.current_value, limit.max_value))
-    return V1UsageLimitResponse(
-        limit_type=limit.limit_type,
-        limit_window=limit.limit_window,
-        max_value=limit.max_value,
-        current_value=current_value,
-        remaining_value=max(0, limit.max_value - current_value),
-        model_filter=limit.model_filter,
-        reset_at=limit.reset_at.isoformat() + "Z",
-        source=limit.source,
-    )
-
-
 async def build_codex_usage_payload_for_api_key(api_key: ApiKeyData) -> RateLimitStatusPayloadData:
     async with get_background_session() as session:
         service = ApiKeysService(ApiKeysRepository(session))
@@ -252,7 +198,7 @@ async def build_codex_usage_payload_for_api_key(api_key: ApiKeyData) -> RateLimi
     if usage is None:
         raise ProxyAuthError("Invalid API key")
 
-    key_limits = [to_v1_usage_limit_response(limit) for limit in usage.limits]
+    key_limits = usage.limits
     primary_credit_limit = select_codex_usage_limit(key_limits, "5h") or select_codex_usage_limit(key_limits, "daily")
     secondary_credit_limit = select_codex_usage_limit(key_limits, "7d") or select_codex_usage_limit(
         key_limits, "weekly"

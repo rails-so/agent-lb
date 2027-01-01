@@ -2,6 +2,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.modules.api_keys.schemas import LimitRuleResponse
+    from app.modules.proxy.schemas import V1UsageLimitResponse
 
 _SQLITE_BUSY_RETRY_ATTEMPTS = 4
 
@@ -89,69 +94,6 @@ class ApiKeyRequestUsageBudget:
 
 
 @dataclass(frozen=True, slots=True)
-class LimitRuleData:
-    id: int
-    limit_type: str
-    limit_window: str
-    max_value: int
-    current_value: int
-    model_filter: str | None
-    reset_at: datetime
-
-
-@dataclass(frozen=True, slots=True)
-class LimitRuleInput:
-    limit_type: str
-    limit_window: str
-    max_value: int
-    model_filter: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyCreateData:
-    name: str
-    allowed_models: list[str] | None
-    apply_to_codex_model: bool = False
-    enforced_model: str | None = None
-    enforced_reasoning_effort: str | None = None
-    enforced_service_tier: str | None = None
-    traffic_class: str = TRAFFIC_CLASS_FOREGROUND
-    expires_at: datetime | None = None
-    assigned_account_ids: list[str] | None = None
-    limits: list[LimitRuleInput] = field(default_factory=list)
-    member_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyUpdateData:
-    name: str | None = None
-    name_set: bool = False
-    allowed_models: list[str] | None = None
-    allowed_models_set: bool = False
-    apply_to_codex_model: bool | None = None
-    apply_to_codex_model_set: bool = False
-    enforced_model: str | None = None
-    enforced_model_set: bool = False
-    enforced_reasoning_effort: str | None = None
-    enforced_reasoning_effort_set: bool = False
-    enforced_service_tier: str | None = None
-    enforced_service_tier_set: bool = False
-    traffic_class: str | None = None
-    traffic_class_set: bool = False
-    expires_at: datetime | None = None
-    expires_at_set: bool = False
-    is_active: bool | None = None
-    is_active_set: bool = False
-    assigned_account_ids: list[str] | None = None
-    assigned_account_ids_set: bool = False
-    limits: list[LimitRuleInput] | None = None
-    limits_set: bool = False
-    reset_usage: bool = False
-    member_id: str | None = None
-    member_id_set: bool = False
-
-
-@dataclass(frozen=True, slots=True)
 class ApiKeyData:
     id: str
     name: str
@@ -166,25 +108,10 @@ class ApiKeyData:
     last_used_at: datetime | None
     apply_to_codex_model: bool = False
     traffic_class: str = TRAFFIC_CLASS_FOREGROUND
-    limits: list[LimitRuleData] = field(default_factory=list)
-    usage_summary: "ApiKeyUsageSummaryData | None" = None
+    limits: list[LimitRuleResponse] = field(default_factory=list)
     account_assignment_scope_enabled: bool = False
     assigned_account_ids: list[str] = field(default_factory=list)
-    pooled_credits: "PooledCreditData | None" = None
     member_id: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyCreatedData(ApiKeyData):
-    key: str = ""
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyUsageSummaryData:
-    request_count: int
-    total_tokens: int
-    cached_input_tokens: int
-    total_cost_usd: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,55 +129,12 @@ class ApiKeyUsageReservationData:
 
 
 @dataclass(frozen=True, slots=True)
-class ApiKeyTrendsPoint:
-    t: datetime
-    v: float
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyTrendsData:
-    key_id: str
-    cost: list[ApiKeyTrendsPoint] = field(default_factory=list)
-    tokens: list[ApiKeyTrendsPoint] = field(default_factory=list)
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyAccountCostData:
-    account_id: str | None
-    email: str | None
-    cost_usd: float
-    is_deleted: bool = False
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeyUsage7DayData:
-    key_id: str
-    total_tokens: int = 0
-    total_cost_usd: float = 0.0
-    total_requests: int = 0
-    cached_input_tokens: int = 0
-    account_costs: list[ApiKeyAccountCostData] = field(default_factory=list)
-
-
-@dataclass(frozen=True, slots=True)
-class ApiKeySelfLimitData:
-    limit_type: str
-    limit_window: str
-    max_value: int
-    current_value: int
-    remaining_value: int
-    model_filter: str | None
-    reset_at: datetime
-    source: str = "api_key_limit"
-
-
-@dataclass(frozen=True, slots=True)
 class ApiKeySelfUsageData:
     request_count: int = 0
     total_tokens: int = 0
     cached_input_tokens: int = 0
     total_cost_usd: float = 0.0
-    limits: list[ApiKeySelfLimitData] = field(default_factory=list)
+    limits: list[V1UsageLimitResponse] = field(default_factory=list)
 
 
 def _ensure_optional_int_token_budget(field_name: str, value: int | None) -> None:

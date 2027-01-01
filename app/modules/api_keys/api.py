@@ -9,24 +9,17 @@ from app.core.exceptions import DashboardBadRequestError, DashboardNotFoundError
 from app.core.request_locality import resolve_request_client_host
 from app.db.access_models import TeamMember
 from app.dependencies import ApiKeysContext, get_api_keys_context
-from app.modules.api_keys.schemas import (  # noqa: I001  # fmt: skip
-    ApiKeyAccountCostResponse,
+from app.modules.api_keys.schemas import (
     ApiKeyCreateRequest,
     ApiKeyCreateResponse,
     ApiKeyResponse,
     ApiKeyTrendsResponse,
     ApiKeyUpdateRequest,
     ApiKeyUsage7DayResponse,
-    ApiKeyUsageSummaryResponse,
-    LimitRuleResponse,
 )
-from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
-    ApiKeyCreateData,
-    ApiKeyData,
+from app.modules.api_keys.service_data import (
     ApiKeyNotFoundError,
-    ApiKeyUpdateData,
     ApiKeyValidationError,
-    LimitRuleInput,
     MemberKeyScopeRequiredError,
 )
 
@@ -37,88 +30,10 @@ router = APIRouter(
 )
 
 
-def _to_response(row: ApiKeyData, *, member_name: str | None = None) -> ApiKeyResponse:
-    return ApiKeyResponse(
-        id=row.id,
-        name=row.name,
-        member_id=row.member_id,
-        member_name=member_name,
-        key_prefix=row.key_prefix,
-        allowed_models=row.allowed_models,
-        apply_to_codex_model=row.apply_to_codex_model,
-        enforced_model=row.enforced_model,
-        enforced_reasoning_effort=row.enforced_reasoning_effort,
-        enforced_service_tier=row.enforced_service_tier,
-        traffic_class=row.traffic_class,
-        expires_at=row.expires_at,
-        is_active=row.is_active,
-        account_assignment_scope_enabled=row.account_assignment_scope_enabled,
-        assigned_account_ids=row.assigned_account_ids,
-        created_at=row.created_at,
-        last_used_at=row.last_used_at,
-        limits=[
-            LimitRuleResponse(
-                id=li.id,
-                limit_type=li.limit_type,
-                limit_window=li.limit_window,
-                max_value=li.max_value,
-                current_value=li.current_value,
-                model_filter=li.model_filter,
-                reset_at=li.reset_at,
-            )
-            for li in row.limits
-        ],
-        usage_summary=(
-            ApiKeyUsageSummaryResponse(
-                request_count=row.usage_summary.request_count,
-                total_tokens=row.usage_summary.total_tokens,
-                cached_input_tokens=row.usage_summary.cached_input_tokens,
-                total_cost_usd=row.usage_summary.total_cost_usd,
-            )
-            if row.usage_summary is not None
-            else None
-        ),
-        pooled_remaining_percent_primary=(row.pooled_credits.remaining_percent_primary if row.pooled_credits else None),
-        pooled_remaining_percent_secondary=(
-            row.pooled_credits.remaining_percent_secondary if row.pooled_credits else None
-        ),
-        pooled_capacity_credits_primary=(row.pooled_credits.capacity_credits_primary if row.pooled_credits else 0.0),
-    )
-
-
-async def _member_name(row: ApiKeyData, context: ApiKeysContext) -> str | None:
-    if row.member_id is None:
+async def _member_name(member_id: str | None, context: ApiKeysContext) -> str | None:
+    if member_id is None:
         return None
-    return await context.session.scalar(select(TeamMember.name).where(TeamMember.id == row.member_id))
-
-
-def _build_limit_inputs(payload: ApiKeyCreateRequest | ApiKeyUpdateRequest) -> list[LimitRuleInput]:
-    limit_inputs: list[LimitRuleInput] = []
-
-    if hasattr(payload, "limits") and payload.limits is not None:
-        for lr in payload.limits:
-            limit_inputs.append(
-                LimitRuleInput(
-                    limit_type=lr.limit_type,
-                    limit_window=lr.limit_window,
-                    max_value=lr.max_value,
-                    model_filter=lr.model_filter,
-                )
-            )
-    elif (
-        hasattr(payload, "weekly_token_limit")
-        and "weekly_token_limit" in payload.model_fields_set
-        and payload.weekly_token_limit is not None
-    ):
-        limit_inputs.append(
-            LimitRuleInput(
-                limit_type="total_tokens",
-                limit_window="weekly",
-                max_value=payload.weekly_token_limit,
-            )
-        )
-
-    return limit_inputs
+    return await context.session.scalar(select(TeamMember.name).where(TeamMember.id == member_id))
 
 
 @router.post("/", response_model=ApiKeyCreateResponse)
@@ -127,35 +42,17 @@ async def create_api_key(
     payload: ApiKeyCreateRequest = Body(...),
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyCreateResponse:
-    limit_inputs = _build_limit_inputs(payload)
-
     try:
-        created = await context.service.create_key(
-            ApiKeyCreateData(
-                name=payload.name,
-                allowed_models=payload.allowed_models,
-                apply_to_codex_model=payload.apply_to_codex_model,
-                enforced_model=payload.enforced_model,
-                enforced_reasoning_effort=payload.enforced_reasoning_effort,
-                enforced_service_tier=payload.enforced_service_tier,
-                traffic_class=payload.traffic_class or "foreground",
-                expires_at=payload.expires_at,
-                assigned_account_ids=payload.assigned_account_ids,
-                limits=limit_inputs,
-            )
-        )
+        created = await context.service.create_key(payload)
     except ApiKeyValidationError as exc:
         raise DashboardBadRequestError(str(exc), code="invalid_api_key_payload") from exc
-    resp = _to_response(created, member_name=await _member_name(created, context))
     AuditService.log_async(
         "api_key_created",
         actor_ip=resolve_request_client_host(request),
         details={"key_id": created.id},
     )
-    return ApiKeyCreateResponse(
-        **resp.model_dump(),
-        key=created.key,
-    )
+    member_name = await _member_name(created.member_id, context)
+    return created.model_copy(update={"member_name": member_name}) if member_name is not None else created
 
 
 @router.get("/", response_model=list[ApiKeyResponse])
@@ -169,8 +66,11 @@ async def list_api_keys(
         result = await context.session.execute(
             select(TeamMember.id, TeamMember.name).where(TeamMember.id.in_(member_ids))
         )
-        names = dict(result.all())
-    return [_to_response(row, member_name=names.get(row.member_id)) for row in rows]
+        names = {member_id: name for member_id, name in result.all()}
+    return [
+        row.model_copy(update={"member_name": names.get(row.member_id)}) if row.member_id is not None else row
+        for row in rows
+    ]
 
 
 @router.patch("/{key_id}", response_model=ApiKeyResponse)
@@ -180,51 +80,22 @@ async def update_api_key(
     payload: ApiKeyUpdateRequest = Body(...),
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyResponse:
-    fields = payload.model_fields_set
-
-    limits_set = "limits" in fields or "weekly_token_limit" in fields
-    limit_inputs = _build_limit_inputs(payload) if limits_set else None
-
-    update = ApiKeyUpdateData(
-        name=payload.name,
-        name_set="name" in fields,
-        allowed_models=payload.allowed_models,
-        allowed_models_set="allowed_models" in fields,
-        apply_to_codex_model=payload.apply_to_codex_model,
-        apply_to_codex_model_set="apply_to_codex_model" in fields,
-        enforced_model=payload.enforced_model,
-        enforced_model_set="enforced_model" in fields,
-        enforced_reasoning_effort=payload.enforced_reasoning_effort,
-        enforced_reasoning_effort_set="enforced_reasoning_effort" in fields,
-        enforced_service_tier=payload.enforced_service_tier,
-        enforced_service_tier_set="enforced_service_tier" in fields,
-        traffic_class=payload.traffic_class,
-        traffic_class_set="traffic_class" in fields,
-        expires_at=payload.expires_at,
-        expires_at_set="expires_at" in fields,
-        is_active=payload.is_active,
-        is_active_set="is_active" in fields,
-        assigned_account_ids=payload.assigned_account_ids,
-        assigned_account_ids_set="assigned_account_ids" in fields,
-        limits=limit_inputs,
-        limits_set=limits_set,
-        reset_usage=bool(payload.reset_usage),
-    )
     try:
-        row = await context.service.update_key(key_id, update)
+        row = await context.service.update_key(key_id, payload)
     except ApiKeyNotFoundError as exc:
         raise DashboardNotFoundError(str(exc)) from exc
     except MemberKeyScopeRequiredError as exc:
         raise DashboardBadRequestError(str(exc), code="member_key_scope_required") from exc
     except ApiKeyValidationError as exc:
         raise DashboardBadRequestError(str(exc), code="invalid_api_key_payload") from exc
-    if "is_active" in fields and payload.is_active is False and row.is_active is False:
+    if "is_active" in payload.model_fields_set and payload.is_active is False and row.is_active is False:
         AuditService.log_async(
             "api_key_revoked",
             actor_ip=resolve_request_client_host(request),
             details={"key_id": row.id},
         )
-    return _to_response(row, member_name=await _member_name(row, context))
+    member_name = await _member_name(row.member_id, context)
+    return row.model_copy(update={"member_name": member_name}) if member_name is not None else row
 
 
 @router.delete("/{key_id}")
@@ -254,11 +125,8 @@ async def regenerate_api_key(
         row = await context.service.regenerate_key(key_id)
     except ApiKeyNotFoundError as exc:
         raise DashboardNotFoundError(str(exc)) from exc
-    resp = _to_response(row, member_name=await _member_name(row, context))
-    return ApiKeyCreateResponse(
-        **resp.model_dump(),
-        key=row.key,
-    )
+    member_name = await _member_name(row.member_id, context)
+    return row.model_copy(update={"member_name": member_name}) if member_name is not None else row
 
 
 @router.get("/{key_id}/trends", response_model=ApiKeyTrendsResponse)
@@ -266,16 +134,10 @@ async def get_api_key_trends(
     key_id: str,
     context: ApiKeysContext = Depends(get_api_keys_context),
 ) -> ApiKeyTrendsResponse:
-    from app.modules.api_keys.schemas import ApiKeyTrendPoint
-
     result = await context.service.get_key_trends(key_id)
     if result is None:
         raise DashboardNotFoundError(f"API key not found: {key_id}")
-    return ApiKeyTrendsResponse(
-        key_id=result.key_id,
-        cost=[ApiKeyTrendPoint(t=p.t, v=p.v) for p in result.cost],
-        tokens=[ApiKeyTrendPoint(t=p.t, v=p.v) for p in result.tokens],
-    )
+    return result
 
 
 @router.get("/{key_id}/usage-7d", response_model=ApiKeyUsage7DayResponse)
@@ -286,19 +148,4 @@ async def get_api_key_usage_7d(
     result = await context.service.get_key_usage_7d(key_id)
     if result is None:
         raise DashboardNotFoundError(f"API key not found: {key_id}")
-    return ApiKeyUsage7DayResponse(
-        key_id=result.key_id,
-        total_tokens=result.total_tokens,
-        total_cost_usd=result.total_cost_usd,
-        total_requests=result.total_requests,
-        cached_input_tokens=result.cached_input_tokens,
-        account_costs=[
-            ApiKeyAccountCostResponse(
-                account_id=ac.account_id,
-                email=ac.email,
-                cost_usd=ac.cost_usd,
-                is_deleted=ac.is_deleted,
-            )
-            for ac in result.account_costs
-        ],
-    )
+    return result
