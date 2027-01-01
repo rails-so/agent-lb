@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from datetime import datetime
 
 from app.core import usage as usage_core
@@ -157,7 +158,7 @@ def _account_to_summary(
         runtime_reset_elapsed = (
             account.status == AccountStatus.RATE_LIMITED
             and account.reset_at is not None
-            and account.reset_at <= utcnow().timestamp()
+            and account.reset_at <= time.time()
         )
         primary_window_minutes = (
             effective_primary_usage.window_minutes

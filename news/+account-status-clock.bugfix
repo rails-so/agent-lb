@@ -1,0 +1,1 @@
+Judge account resets by the real time on machines that do not run in UTC: account status (also in availability, headroom, pools, model pick and quota warnings) and the check before a warm-up.
