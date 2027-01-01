@@ -83,12 +83,9 @@ async def default_probe_sender(account: Account, access_token: str) -> tuple[int
     if provider == GEMINI_PROVIDER_NAME:
         return await probe_gemini_account(account, access_token), None
     if compat_profile is not None:
-        if compat_profile.upstream_base_url is not None:
-            base_url = compat_profile.upstream_base_url
-        elif compat_profile.upstream_settings_attr is not None:
-            base_url = str(getattr(settings, compat_profile.upstream_settings_attr))
-        else:
-            raise ValueError(f"No upstream base URL configured for provider {provider!r}")
+        if compat_profile.upstream_settings_attr is None:
+            raise ValueError(f"Provider {provider!r} does not support pulse probes")
+        base_url = str(getattr(settings, compat_profile.upstream_settings_attr))
         return await probes.send_messages_probe(
             access_token=access_token,
             base_url=base_url,

@@ -20,6 +20,7 @@ from app.core.providers import (
     OPENAI_PROVIDER_NAME,
     normalize_provider_name,
 )
+from app.core.providers.openrouter import OPENROUTER_PROVIDER_NAME
 from app.core.utils.time import naive_utc_to_epoch, to_utc_naive, utcnow
 from app.db.models import Account, AccountStatus
 from app.modules.accounts import probes
@@ -202,6 +203,8 @@ class AccountPulseScheduler:
 
     def _is_pulse_candidate(self, account: Account, *, recovery_only: bool) -> bool:
         if account.status == AccountStatus.PAUSED:
+            return False
+        if normalize_provider_name(account.provider) == OPENROUTER_PROVIDER_NAME:
             return False
         if account.status in (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED):
             reset_at = account.reset_at
