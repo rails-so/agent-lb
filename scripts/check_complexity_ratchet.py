@@ -29,7 +29,9 @@ RUFF_RULES = "C901,PLR1702,PLR0912,PLR0913,PLR0915,PLR0916,PLR0917,ANN401,FBT,BL
 RUFF_ARGS = ("check", "--preview", "--no-fix", "--output-format=json", f"--select={RUFF_RULES}")
 PYREFLY_ARGS = ("check", "--output-format=json", "--python-platform=linux", "--python-interpreter-path")
 SUPPRESSION = re.compile(
-    r"#\s*(?:type|pyrefly|pyright|ty):\s*ignore|#\s*noqa|(?:eslint|oxlint)-disable|@ts-(?:ignore|expect-error|nocheck)"
+    r"#\s*(?:type|pyrefly|pyright|ty):\s*ignore|#\s*noqa|no_type[_]check"
+    r"|(?:eslint|oxlint)-disable|@ts-(?:ignore|expect-error|nocheck)",
+    re.IGNORECASE,
 )
 Baseline = dict[str, dict[str, int]]
 Row = tuple[str, str, int, str]
