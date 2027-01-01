@@ -1,0 +1,1 @@
+Remove cross-server ownership lease checks from durable HTTP bridge sessions, fence renewals and releases strictly by owner epoch, and purge aged draining bridge sessions alongside closed ones.

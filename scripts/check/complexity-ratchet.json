@@ -874,11 +874,11 @@
     "ANN401": 1
   },
   "app/modules/proxy/_service/http_bridge/mixin.py": {
-    "C901": 5,
+    "C901": 4,
     "PLR0912": 2,
     "PLR0913": 2,
     "PLR0915": 2,
-    "PLR1702": 34
+    "PLR1702": 29
   },
   "app/modules/proxy/_service/http_bridge/protocol.py": {
     "ANN401": 36
@@ -1118,17 +1118,11 @@
     "PLR0913": 1
   },
   "app/modules/proxy/durable_bridge_coordinator.py": {
-    "PLR0913": 5
-  },
-  "app/modules/proxy/durable_bridge_renewal.py": {
-    "PLR0913": 1
+    "PLR0913": 4
   },
   "app/modules/proxy/durable_bridge_repository.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0913": 2,
-    "PLR0915": 1,
-    "PLR1702": 5
+    "PLR0913": 1,
+    "PLR1702": 1
   },
   "app/modules/proxy/fleet_guards.py": {
     "PLR0913": 1
