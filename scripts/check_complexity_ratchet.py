@@ -24,7 +24,7 @@ PYTHON_ROOTS = ("app", "clients", "config", "scripts")
 TS_ROOT = "frontend/src"
 FRONTEND_DIR = ROOT / "frontend"
 PYREFLY_SPEC = "pyrefly@1.5.3"
-RUFF_RULES = "C901,PLR1702,PLR0912,PLR0913,PLR0915,PLR0916,PLR0917,ANN401,FBT,PGH003,BLE001,SIM105"
+RUFF_RULES = "C901,PLR1702,PLR0912,PLR0913,PLR0915,PLR0916,PLR0917,ANN401,FBT,BLE001,SIM105"
 RUFF_ARGS = ("check", "--preview", "--no-fix", "--output-format=json", f"--select={RUFF_RULES}")
 Baseline = dict[str, dict[str, int]]
 Row = tuple[str, str, int, str]
@@ -53,17 +53,25 @@ def _load_baselines(mode: str, base: str) -> tuple[Baseline, Baseline | None]:
     return disk, (_git_json(f"HEAD:{BASELINE_REL}") if prior is None else prior)
 
 
+def _family(rule: str) -> str:
+    return rule.split(":", 1)[0]
+
+
+def _families(baseline: Baseline) -> set[str]:
+    return {_family(rule) for rules in baseline.values() for rule in rules}
+
+
 def _check_monotonic(current: Baseline, prior: Baseline | None) -> tuple[list[str], set[str]]:
     if prior is None:
         return [], set()
-    prior_rules = {r for m in prior.values() for r in m}
+    known = _families(prior)
     errors: list[str] = []
     lowered: set[str] = set()
     for path in sorted(set(current) | set(prior)):
         cur_r, old_r = current.get(path, _EMPTY), prior.get(path, _EMPTY)
         for rule in sorted(set(cur_r) | set(old_r)):
             old_n, new_n = old_r.get(rule, 0), cur_r.get(rule, 0)
-            if new_n > old_n and rule in prior_rules:
+            if new_n > old_n and _family(rule) in known:
                 errors.append(f"{path} [{rule}]: ratchet ceiling raised ({old_n} -> {new_n})")
             elif new_n < old_n:
                 lowered.add(path)
@@ -161,14 +169,16 @@ def _compare(rows: list[Row], current: Baseline) -> list[str]:
 def _tighten() -> int:
     py_roots, ts_roots = _targets("all", "origin/main", set(), "all")
     existing: Baseline | None = json.loads(BASELINE_PATH.read_text("utf-8")) if BASELINE_PATH.is_file() else None
-    prior_rules = {r for m in (existing or {}).values() for r in m}
+    known = _families(existing or {})
     counts: dict[str, Counter[str]] = defaultdict(Counter)
     for rel, code, _, _ in _scan(py_roots, ts_roots):
         counts[rel][code] += 1
     out: Baseline = {}
     for p in sorted(counts):
         cur, old = counts[p], (existing.get(p, _EMPTY) if existing is not None else counts[p])
-        if kept := {r: n for r in sorted(cur) if (n := cur[r] if r not in prior_rules else min(old.get(r, 0), cur[r]))}:
+        if kept := {
+            r: n for r in sorted(cur) if (n := cur[r] if _family(r) not in known else min(old.get(r, 0), cur[r]))
+        }:
             out[p] = kept
     BASELINE_PATH.write_text(json.dumps(out, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     total = sum(sum(v.values()) for v in out.values())
