@@ -83,9 +83,6 @@
   "app/core/auth/dependencies.py": {
     "C901": 2
   },
-  "app/core/auth/guardian.py": {
-    "PLR1702": 2
-  },
   "app/core/auth/refresh.py": {
     "C901": 1,
     "FBT001": 1,
@@ -1457,9 +1454,6 @@
     "FBT002": 1,
     "PLR0913": 2
   },
-  "app/modules/routing_policy/service.py": {
-    "ANN401": 2
-  },
   "app/modules/routing_view/api.py": {
     "ANN401": 1
   },
@@ -1472,12 +1466,6 @@
   },
   "app/modules/runtime/service.py": {
     "C901": 1
-  },
-  "app/modules/settings/repository.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0913": 1,
-    "PLR0915": 1
   },
   "app/modules/sticky_sessions/api.py": {
     "FBT001": 1,
@@ -1956,11 +1944,6 @@
     "eslint(max-lines-per-function)": 3,
     "typescript(no-non-null-assertion)": 1
   },
-  "frontend/src/lb/pages/routing/policy-tab.tsx": {
-    "eslint(complexity)": 3,
-    "eslint(max-lines-per-function)": 2,
-    "typescript(no-non-null-assertion)": 1
-  },
   "frontend/src/lb/pages/settings/settings-page.tsx": {
     "eslint(complexity)": 1,
     "eslint(max-lines-per-function)": 1
@@ -2007,11 +1990,6 @@
   "frontend/src/utils/clipboard.ts": {
     "eslint(complexity)": 1
   },
-  "scripts/bench_upstream.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0915": 1
-  },
   "scripts/check_error_rules.py": {
     "C901": 1,
     "FBT001": 1,
@@ -2023,9 +2001,6 @@
   },
   "scripts/check_file_size.py": {
     "FBT001": 1
-  },
-  "scripts/check_model_lookup.py": {
-    "PLR1702": 2
   },
   "scripts/check_no_comments.py": {
     "FBT001": 1
@@ -2059,29 +2034,6 @@
     "ANN401": 2,
     "C901": 1,
     "PLR0912": 1
-  },
-  "scripts/model_aliases_probe.py": {
-    "C901": 1,
-    "PLR0912": 1,
-    "PLR0915": 1,
-    "PLR1702": 7
-  },
-  "scripts/openai_compat_cases.py": {
-    "ANN401": 2
-  },
-  "scripts/openai_compat_live_check.py": {
-    "C901": 1,
-    "PLR0915": 1
-  },
-  "scripts/proxy_bench.py": {
-    "C901": 2,
-    "PLR0912": 2,
-    "PLR0913": 1,
-    "PLR0915": 1,
-    "PLR1702": 8
-  },
-  "scripts/request_log_query.py": {
-    "C901": 1
   },
   "scripts/runtime_bin.py": {
     "C901": 1
