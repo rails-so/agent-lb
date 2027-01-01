@@ -5,6 +5,8 @@ import logging
 from typing import Any
 
 from app.core.clients.failure_observation import observation, observe_error
+from app.core.config.settings import get_settings
+from app.core.errors import is_previous_response_not_found_error, previous_response_id_from_not_found_message
 from app.core.openai.parsing import parse_sse_event_payload
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.modules.proxy._service.http_bridge.delta_relay import relay_delta
@@ -15,29 +17,27 @@ from app.modules.proxy._service.http_bridge.helpers import (
 )
 from app.modules.proxy._service.http_bridge.lane_order import lane_event_request
 from app.modules.proxy._service.http_bridge.retryable_overload import retryable_overload_event
-from app.modules.proxy._service.http_bridge.service_stubs import (
+from app.modules.proxy._service.streaming.helpers import _build_stream_incomplete_terminal_event_for_request
+from app.modules.proxy._service.support import (
+    _event_type_from_payload,
+    _HTTPBridgeSession,
+    _record_response_event,
+    _WebSocketRequestState,
+)
+from app.modules.proxy._service.websocket.helpers import (
     _assign_websocket_response_id,
-    _build_stream_incomplete_terminal_event_for_request,
     _find_websocket_request_state_by_response_id,
-    _http_error_status_from_payload,
-    _is_missing_tool_output_error,
-    _is_previous_response_not_found_error,
-    _is_security_work_authorization_required_error,
     _match_websocket_request_state_for_anonymous_event,
     _matching_websocket_request_states_for_missing_tool_output_error,
     _matching_websocket_request_states_for_previous_response_error,
     _maybe_rewrite_websocket_previous_response_not_found_event,
     _pop_matching_websocket_request_states,
     _pop_terminal_websocket_request_state,
-    _previous_response_id_from_not_found_message,
     _release_websocket_response_create_gate,
     _rewrite_websocket_continuity_corruption_event,
     _rewrite_websocket_downstream_response_id,
     _rewrite_websocket_previous_response_owner_unavailable_event,
     _rewrite_websocket_suppressed_duplicate_tool_call_completion_event,
-    _security_work_advisory_event,
-    _service_get_settings,
-    _service_tier_from_event_payload,
     _upstream_websocket_disconnect_message,
     _websocket_event_error_code,
     _websocket_event_error_message,
@@ -48,15 +48,18 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _websocket_precreated_retry_error_code,
     _websocket_response_id,
 )
-from app.modules.proxy._service.support import (
-    _event_type_from_payload,
-    _HTTPBridgeSession,
-    _record_response_event,
-    _WebSocketRequestState,
-)
 from app.modules.proxy.affinity import _extract_model_class
 from app.modules.proxy.helpers import _normalize_error_code
 from app.modules.proxy.kept_answer import note_issued_call
+from app.modules.proxy.service_helpers import (
+    _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE,
+    _SECURITY_WORK_RETRY_MESSAGE,
+    _http_error_status_from_payload,
+    _is_missing_tool_output_error,
+    _is_security_work_authorization_required_error,
+    _security_work_advisory_event,
+    _service_tier_from_event_payload,
+)
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
@@ -65,11 +68,6 @@ from app.modules.proxy.tool_call_dedupe import response_id_from_payload as tool_
 
 logger = logging.getLogger("app.modules.proxy.service")
 _TEXT_DELTA_EVENT_TYPES = frozenset({"response.output_text.delta", "response.refusal.delta"})
-_SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE = "security_work_authorization_required"
-_SECURITY_WORK_RETRY_MESSAGE = (
-    "Upstream flagged this request as possible cybersecurity work. "
-    "agent-lb is retrying on an account marked as authorized for security work."
-)
 _COMPACTION_OUTPUT_ITEM_CAP = 8
 
 
@@ -78,7 +76,7 @@ class _HTTPBridgeUpstreamEventsMixin:
         self: Any,
         session: "_HTTPBridgeSession",
     ) -> None:
-        runtime_settings = _service_get_settings()
+        runtime_settings = get_settings()
         observation_token = observation.set(None)
         try:
             while not session.upstream_close_attempted:
@@ -230,7 +228,7 @@ class _HTTPBridgeUpstreamEventsMixin:
             _websocket_event_error_type(event_type, payload),
         )
         event_error_param = _websocket_event_error_param(event_type, payload)
-        is_previous_response_not_found_event = _is_previous_response_not_found_error(
+        is_previous_response_not_found_event = is_previous_response_not_found_error(
             code=event_error_code,
             param=event_error_param,
             message=error_message,
@@ -240,7 +238,7 @@ class _HTTPBridgeUpstreamEventsMixin:
             param=event_error_param,
             message=error_message,
         )
-        previous_response_id_hint = _previous_response_id_from_not_found_message(error_message)
+        previous_response_id_hint = previous_response_id_from_not_found_message(error_message)
         text, payload, event, event_type, event_block = rewrite_parallel_tool_call_text(
             text,
             payload,

@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import logging
 
+from app.core.config.settings import get_settings
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_durable_lease_ttl_seconds,
     _http_bridge_previous_response_alias_key,
     _http_bridge_turn_state_alias_key,
 )
 from app.modules.proxy._service.http_bridge.protocol import _HTTPBridgeServiceProtocol
-from app.modules.proxy._service.http_bridge.service_stubs import _service_get_settings
 from app.modules.proxy._service.support import _HTTPBridgeSession, _HTTPBridgeSessionKey
 
 logger = logging.getLogger("app.modules.proxy.service")
@@ -31,7 +31,7 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
                 await self._durable_bridge.register_turn_state(
                     session_id=session.durable_session_id,
                     api_key_id=session.key.api_key_id,
-                    instance_id=_service_get_settings().http_responses_session_bridge_instance_id,
+                    instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     turn_state=turn_state,
                     lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),
@@ -66,7 +66,7 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
                 await self._durable_bridge.register_previous_response_id(
                     session_id=session.durable_session_id,
                     api_key_id=session.key.api_key_id,
-                    instance_id=_service_get_settings().http_responses_session_bridge_instance_id,
+                    instance_id=get_settings().http_responses_session_bridge_instance_id,
                     owner_epoch=session.durable_owner_epoch,
                     response_id=stripped_response_id,
                     lease_ttl_seconds=_http_bridge_durable_lease_ttl_seconds(),

@@ -11,23 +11,10 @@ from app.core.balancer import (
     PERMANENT_FAILURE_CODES,
 )
 from app.core.balancer.types import ClassifiedFailure, UpstreamError
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.http import lease_http_session as lease_http_session  # noqa: F401
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
 from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
     ProxyResponseError,
     UpstreamProxyRouteTrace,
-    _as_image_fetch_session,  # noqa: F401
-    _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
-    filter_inbound_headers,  # noqa: F401
-    push_stream_timeout_overrides,  # noqa: F401
 )
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
-from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
-from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
 from app.core.errors import (
     response_failed_event,
 )
@@ -44,121 +31,12 @@ from app.core.openai.response_observability import (
 from app.core.providers.tool_call_sanitizer import responses_event_has_tool_pause
 from app.core.upstream_proxy import ResolvedUpstreamRoute, UpstreamProxyRouteError, resolve_upstream_route_cached
 from app.core.utils.request_id import get_request_id
-from app.core.utils.sse import CODEX_KEEPALIVE_FRAME as CODEX_KEEPALIVE_FRAME  # noqa: F401
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
-from app.core.utils.time import utcnow as utcnow
 from app.db.models import (
     Account,
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
-from app.modules.proxy._service.compact import (
-    _service_tier_from_compact_payload as _service_tier_from_compact_payload,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_previous_response_alias_key as _http_bridge_previous_response_alias_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_previous_response_error_envelope as _http_bridge_previous_response_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_counts_against_queue as _http_bridge_request_counts_against_queue,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_stage as _http_bridge_request_stage,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_requires_cluster_registration as _http_bridge_requires_cluster_registration,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_runtime_config as _http_bridge_runtime_config,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_allows_api_key as _http_bridge_session_allows_api_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_has_visible_requests as _http_bridge_session_has_visible_requests,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_matches_preferred_account as _http_bridge_session_matches_preferred_account,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_retiring_with_visible_requests as _http_bridge_session_retiring_with_visible_requests,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_reusable_for_request as _http_bridge_session_reusable_for_request,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_local_bootstrap_rebind as _http_bridge_should_attempt_local_bootstrap_rebind,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_local_previous_response_recovery,  # noqa: F401
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_soft_affinity_reroute as _http_bridge_should_attempt_soft_affinity_reroute,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_rollover_after_context_overflow as _http_bridge_should_rollover_after_context_overflow,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_wait_for_registration as _http_bridge_should_wait_for_registration,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_startup_wait_timeout_error as _http_bridge_startup_wait_timeout_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_turn_state_alias_key as _http_bridge_turn_state_alias_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _is_http_bridge_previous_response_output_item as _is_http_bridge_previous_response_output_item,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _is_missing_durable_bridge_table_error as _is_missing_durable_bridge_table_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _log_http_bridge_event as _log_http_bridge_event,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _log_http_bridge_startup_wait_timeout as _log_http_bridge_startup_wait_timeout,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _make_http_bridge_session_key as _make_http_bridge_session_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _normalize_http_bridge_error_event as _normalize_http_bridge_error_event,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _normalized_http_bridge_instance_ring as _normalized_http_bridge_instance_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _preferred_http_bridge_reconnect_turn_state as _preferred_http_bridge_reconnect_turn_state,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_drain_recovery_allowed as _record_bridge_drain_recovery_allowed,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_first_turn_timeout as _record_bridge_first_turn_timeout,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_reattach as _record_bridge_reattach,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
-)
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
-)
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_service_tier_trace as _maybe_log_proxy_service_tier_trace,
-)
-from app.modules.proxy._service.observability import (
-    _record_continuity_fail_closed as _record_continuity_fail_closed,
-)
-from app.modules.proxy._service.observability import (
-    _record_continuity_owner_resolution as _record_continuity_owner_resolution,
-)
-from app.modules.proxy._service.observability import (
-    _summarize_input as _summarize_input,
-)
+from app.modules.proxy._service.observability import _maybe_log_proxy_service_tier_trace
 from app.modules.proxy._service.streaming.protocol import _StreamingServiceProtocol
 from app.modules.proxy._service.streaming.retry import _StreamingRetryMixin
 from app.modules.proxy._service.streaming.retry_selection import filter_optional_selector_kwargs
@@ -173,37 +51,7 @@ from app.modules.proxy._service.support import (
     _WebSocketUpstreamControl,
     is_first_output_event,
 )
-from app.modules.proxy._service.websocket.helpers import (
-    _assign_websocket_response_id,  # noqa: F401
-    _find_websocket_request_state_by_response_id,  # noqa: F401
-    _match_websocket_request_state_for_anonymous_event,  # noqa: F401
-    _matching_websocket_request_states_for_missing_tool_output_error,  # noqa: F401
-    _matching_websocket_request_states_for_previous_response_error,  # noqa: F401
-    _maybe_rewrite_websocket_previous_response_not_found_event,  # noqa: F401
-    _pop_matching_websocket_request_states,  # noqa: F401
-    _pop_terminal_websocket_request_state,  # noqa: F401
-    _prepare_websocket_request_state_for_auth_replay,  # noqa: F401
-    _prepare_websocket_request_state_for_visible_output_replay,  # noqa: F401
-    _release_websocket_response_create_gate,  # noqa: F401
-    _rewrite_websocket_continuity_corruption_event,  # noqa: F401
-    _rewrite_websocket_downstream_response_id,  # noqa: F401
-    _rewrite_websocket_previous_response_owner_unavailable_event,  # noqa: F401
-    _rewrite_websocket_suppressed_duplicate_tool_call_completion_event,  # noqa: F401
-    _upstream_websocket_disconnect_message,  # noqa: F401
-    _websocket_auth_failure_permanent_code,  # noqa: F401
-    _websocket_auth_failure_requires_reauth,  # noqa: F401
-    _websocket_connect_deadline,  # noqa: F401
-    _websocket_downstream_response_id,  # noqa: F401
-    _websocket_event_error_code,  # noqa: F401
-    _websocket_event_error_message,  # noqa: F401
-    _websocket_event_error_param,  # noqa: F401
-    _websocket_event_error_type,  # noqa: F401
-    _websocket_owner_pinned_quota_error_code,  # noqa: F401
-    _websocket_precreated_auth_error_code,  # noqa: F401
-    _websocket_precreated_retry_error_code,  # noqa: F401
-    _websocket_response_id,  # noqa: F401
-    _websocket_top_level_error_payload,  # noqa: F401
-)
+from app.modules.proxy._service.websocket.helpers import _websocket_event_error_code
 from app.modules.proxy.affinity import (
     _owner_lookup_session_id_from_headers,
 )

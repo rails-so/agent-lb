@@ -4,28 +4,24 @@ import asyncio
 import dataclasses
 import logging
 import math
+import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
-from typing import Any, AsyncIterator, Mapping, TypeVar, cast
+from typing import Any, AsyncIterator, Mapping, cast
 from uuid import uuid4
 
 import anyio
 
 from app.core.auth.dependencies import select_member_key_authorization
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
 from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
     ProxyResponseError,
-    _as_image_fetch_session,  # noqa: F401
-    _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
     _ws_transport_payload_budget_bytes,
     filter_inbound_headers,
-    push_stream_timeout_overrides,  # noqa: F401
 )
+from app.core.config.settings import get_settings
+from app.core.config.settings_cache import get_settings_cache
 from app.core.errors import (
+    is_previous_response_not_found_error,
     openai_error,
     response_failed_event,
 )
@@ -44,7 +40,7 @@ from app.core.openai.requests import (
 )
 from app.core.types import JsonValue
 from app.core.utils.request_id import ensure_request_id
-from app.core.utils.sse import format_sse_event, parse_sse_data_json
+from app.core.utils.sse import CODEX_KEEPALIVE_FRAME, format_sse_event, parse_sse_data_json
 from app.db.models import (
     StickySessionKind,
 )
@@ -63,6 +59,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_should_rollover_after_context_overflow,
     _log_http_bridge_event,
     _make_http_bridge_session_key,
+    _partial_output_proxy_error_event_block,
     _record_bridge_reattach,
     _trim_http_bridge_previous_response_input_items,
 )
@@ -73,31 +70,14 @@ from app.modules.proxy._service.http_bridge.lane_claim import (
     text_off_lane,
 )
 from app.modules.proxy._service.http_bridge.lane_order import is_notice_event, lane_is_busy
-from app.modules.proxy._service.http_bridge.service_stubs import (
-    _build_rewritten_stream_response_failed_event,
-    _codex_keepalive_frame,
-    _header_value_case_insensitive,
-    _http_bridge_startup_keepalive_grace_seconds,
-    _is_previous_response_not_found_error,
-    _maybe_log_proxy_request_shape,
-    _normalize_service_tier_value,
-    _normalize_session_id,
-    _openai_error_envelope_from_response_failed_payload,
-    _partial_output_proxy_error_event_block,
+from app.modules.proxy._service.http_bridge.socket_errors import BRIDGE_SOCKET_RETIRED, BRIDGE_SOCKET_RETIRED_MESSAGE
+from app.modules.proxy._service.observability import _maybe_log_proxy_request_shape
+from app.modules.proxy._service.response_create import (
     _responses_request_contains_input_image,
     _responses_request_uses_image_generation,
-    _service_get_settings,
-    _service_get_settings_cache,
-    _service_note_response_create,
-    _service_time,
-    _stream_keepalive_max_count,
-    _websocket_downstream_response_id,
-    _websocket_event_error_code,
-    _websocket_event_error_message,
-    _websocket_event_error_param,
-    _websocket_event_error_type,
 )
-from app.modules.proxy._service.http_bridge.socket_errors import BRIDGE_SOCKET_RETIRED, BRIDGE_SOCKET_RETIRED_MESSAGE
+from app.modules.proxy._service.response_create_diagnostics import _note_response_create
+from app.modules.proxy._service.streaming.helpers import _build_rewritten_stream_response_failed_event
 from app.modules.proxy._service.support import (
     _HTTP_BRIDGE_FIRST_EVENT_COOLDOWN_SECONDS,
     _event_type_from_payload,
@@ -108,6 +88,13 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
     is_first_output_event,
     strip_encrypted_reasoning_from_request_text,
+)
+from app.modules.proxy._service.websocket.helpers import (
+    _websocket_downstream_response_id,
+    _websocket_event_error_code,
+    _websocket_event_error_message,
+    _websocket_event_error_param,
+    _websocket_event_error_type,
 )
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
@@ -123,25 +110,17 @@ from app.modules.proxy.helpers import (
 )
 from app.modules.proxy.input_fingerprints import InputFingerprints
 from app.modules.proxy.kept_answer import client_kept_answer
+from app.modules.proxy.service_helpers import (
+    _header_value_case_insensitive,
+    _normalize_service_tier_value,
+    _normalize_session_id,
+    _openai_error_envelope_from_response_failed_payload,
+)
 
 logger = logging.getLogger("app.modules.proxy.service")
-T = TypeVar("T")
 _REQUEST_TRANSPORT_HTTP = "http"
-_UPSTREAM_CLOSE_CODES_SKIP_SAME_ACCOUNT_RETRY = frozenset({1011})
-_WEBSOCKET_AUTH_INVALIDATED_FAILURE_CODE = "account_auth_invalidated"
-_SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE = "security_work_authorization_required"
-_NO_SECURITY_WORK_AUTHORIZED_ACCOUNTS_CODE = "no_security_work_authorized_accounts"
-_SECURITY_WORK_RETRY_MESSAGE = (
-    "Upstream flagged this request as possible cybersecurity work. "
-    "agent-lb is retrying on an account marked as authorized for security work."
-)
-_SECURITY_WORK_NO_AUTHORIZED_ACCOUNTS_MESSAGE = (
-    "Upstream flagged this request as possible cybersecurity work, but no account is marked as authorized for "
-    "security work. agent-lb is continuing with normal account selection; the upstream request may still fail until "
-    "an account with Trusted Access for Cyber is marked as security-work-authorized."
-)
-_HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS = 5.0
-_HTTP_BRIDGE_BACKGROUND_CLEANUP_WARN_THRESHOLD = 100
+_HTTP_BRIDGE_STARTUP_KEEPALIVE_GRACE_SECONDS = 0.5
+_STREAM_KEEPALIVE_MAX_COUNT = 6
 
 
 class _HTTPBridgeStreamingMixin:
@@ -232,14 +211,14 @@ class _HTTPBridgeStreamingMixin:
         retry_protocol_only_failures: bool = False,
         client_session_id: str | None = None,
     ) -> AsyncIterator[str]:
-        dashboard_settings = await _service_get_settings_cache().get()
-        runtime_config = _http_bridge_runtime_config(dashboard_settings, _service_get_settings())
+        dashboard_settings = await get_settings_cache().get()
+        runtime_config = _http_bridge_runtime_config(dashboard_settings, get_settings())
         request_id = ensure_request_id()
         self._raise_for_unsupported_input_image_references(payload)
         rewritten_file_account_id = await self._resolve_file_account_for_responses(payload, headers)
         if runtime_config.enabled:
             payload_bytes = len(payload.encode_payload(payload.to_payload()))
-            ws_budget = _ws_transport_payload_budget_bytes(_service_get_settings())
+            ws_budget = _ws_transport_payload_budget_bytes(get_settings())
             if payload_bytes > ws_budget:
                 logger.info(
                     "stream_responses bypassing http bridge for large payload size=%s budget=%s request_id=%s",
@@ -333,8 +312,8 @@ class _HTTPBridgeStreamingMixin:
     ) -> AsyncIterator[str]:
         del suppress_text_done_events
         request_id = ensure_request_id()
-        dashboard_settings = await _service_get_settings_cache().get()
-        runtime_config = _http_bridge_runtime_config(dashboard_settings, _service_get_settings())
+        dashboard_settings = await get_settings_cache().get()
+        runtime_config = _http_bridge_runtime_config(dashboard_settings, get_settings())
         incoming_turn_state_header = _sticky_key_from_turn_state_header(headers) if not forwarded_request else None
         incoming_session_header = _sticky_key_from_session_header(headers) if not forwarded_request else None
         had_prompt_cache_key = _prompt_cache_key_from_request_model(payload) is not None
@@ -564,8 +543,7 @@ class _HTTPBridgeStreamingMixin:
                         response_id=request_state.response_id or request_id,
                         previous_response_id=request_state.previous_response_id,
                         preferred_account_id=request_state.preferred_account_id,
-                        default_code="bridge_owner_unreachable",
-                        default_message="HTTP bridge owner request failed",
+                        default_error=("bridge_owner_unreachable", "HTTP bridge owner request failed"),
                     )
                     return
                 should_attempt_previous_response_recovery = (
@@ -681,7 +659,7 @@ class _HTTPBridgeStreamingMixin:
                             block_event_type = _event_type_from_payload(None, block_payload)
                             if is_first_output_event(block_event_type):
                                 retry_request_state.latency_first_token_ms = int(
-                                    (_service_time().monotonic() - retry_request_state.started_at) * 1000
+                                    (time.monotonic() - retry_request_state.started_at) * 1000
                                 )
                         yield event_block
                 except BaseException:
@@ -692,7 +670,7 @@ class _HTTPBridgeStreamingMixin:
                     if retry_request_state is not None:
                         with anyio.CancelScope(shield=True):
                             await self._detach_http_bridge_request(session, request_state=retry_request_state)
-                            session.last_used_at = _service_time().monotonic()
+                            session.last_used_at = time.monotonic()
                 return
         session = session_or_forward
         incoming_input_preview = effective_payload.input
@@ -825,8 +803,7 @@ class _HTTPBridgeStreamingMixin:
                     response_id=request_state.response_id or request_id,
                     previous_response_id=request_state.previous_response_id,
                     preferred_account_id=request_state.preferred_account_id,
-                    default_code="upstream_error",
-                    default_message="Upstream error",
+                    default_error=("upstream_error", "Upstream error"),
                 )
                 return
             lane_busy = is_lane_busy(exc)
@@ -1083,7 +1060,7 @@ class _HTTPBridgeStreamingMixin:
             )
         self._http_bridge_account_cooldowns[session.key] = _FilePinEntry(
             account_id=session.account.id,
-            expires_at=_service_time().monotonic() + _HTTP_BRIDGE_FIRST_EVENT_COOLDOWN_SECONDS,
+            expires_at=time.monotonic() + _HTTP_BRIDGE_FIRST_EVENT_COOLDOWN_SECONDS,
         )
         affinity_key = session.affinity.key
         affinity_kind = session.affinity.kind
@@ -1137,21 +1114,21 @@ class _HTTPBridgeStreamingMixin:
                 0.001,
                 float(
                     getattr(
-                        _service_get_settings(),
+                        get_settings(),
                         "http_bridge_first_event_timeout_seconds",
                         180.0,
                     )
                 ),
             )
-            first_event_deadline = max(request_state.started_at, _service_time().monotonic()) + first_event_timeout
+            first_event_deadline = max(request_state.started_at, time.monotonic()) + first_event_timeout
             degraded_retried = False
             failover_retried = False
             quarantined_ids: set[str] = set()
             while True:
-                keepalive_interval = getattr(_service_get_settings(), "sse_keepalive_interval_seconds", 10.0)
+                keepalive_interval = getattr(get_settings(), "sse_keepalive_interval_seconds", 10.0)
                 if keepalive_interval > 0:
-                    settings = _service_get_settings()
-                    stream_keepalive_max_count = _stream_keepalive_max_count()
+                    settings = get_settings()
+                    stream_keepalive_max_count = _STREAM_KEEPALIVE_MAX_COUNT
                     stream_idle_timeout_seconds = getattr(
                         settings,
                         "stream_idle_timeout_seconds",
@@ -1163,27 +1140,27 @@ class _HTTPBridgeStreamingMixin:
                     )
                     wait_timeout = keepalive_interval
                     if not yielded_any and not keepalive_sent:
-                        wait_timeout = max(wait_timeout, _http_bridge_startup_keepalive_grace_seconds())
+                        wait_timeout = max(wait_timeout, _HTTP_BRIDGE_STARTUP_KEEPALIVE_GRACE_SECONDS)
                     try:
                         event_block = await next_event_block(event_queue, wait_timeout)
                     except asyncio.TimeoutError:
                         keepalive_count += 1
                         downstream_response_id = _websocket_downstream_response_id(request_state)
                         if upstream_yielded and lane_is_busy(session.pending_requests, request_state):
-                            first_event_deadline = _service_time().monotonic() + first_event_timeout
+                            first_event_deadline = time.monotonic() + first_event_timeout
                         has_first_event = (
                             answer_started
                             or request_state.response_id is not None
                             or request_state.response_event_count > 0
                         )
-                        if not has_first_event and _service_time().monotonic() >= first_event_deadline:
+                        if not has_first_event and time.monotonic() >= first_event_deadline:
                             degraded_retry = False
                             if (
                                 not degraded_retried
                                 and request_state.previous_response_id is None
                                 and request_state.request_text
                                 and getattr(
-                                    _service_get_settings(),
+                                    get_settings(),
                                     "http_bridge_strip_foreign_encrypted_reasoning",
                                     True,
                                 )
@@ -1219,7 +1196,7 @@ class _HTTPBridgeStreamingMixin:
                                                 else None
                                             ),
                                         )
-                                        first_event_deadline = _service_time().monotonic() + first_event_timeout
+                                        first_event_deadline = time.monotonic() + first_event_timeout
                                         keepalive_count = 0
                                         continue
                             if (
@@ -1256,7 +1233,7 @@ class _HTTPBridgeStreamingMixin:
                                             else None
                                         ),
                                     )
-                                    first_event_deadline = _service_time().monotonic() + first_event_timeout
+                                    first_event_deadline = time.monotonic() + first_event_timeout
                                     keepalive_count = 0
                                     keepalive_sent = False
                                     continue
@@ -1294,7 +1271,7 @@ class _HTTPBridgeStreamingMixin:
                                 ),
                             )
 
-                            _service_note_response_create(
+                            _note_response_create(
                                 request_state,
                                 account_id_value=session.account.id,
                                 error_code=timeout_code,
@@ -1357,7 +1334,7 @@ class _HTTPBridgeStreamingMixin:
                                 )
                             )
                         else:
-                            yield _codex_keepalive_frame()
+                            yield CODEX_KEEPALIVE_FRAME
                         continue
                 else:
                     event_block = await event_queue.get()
@@ -1367,9 +1344,9 @@ class _HTTPBridgeStreamingMixin:
                 block_payload, block_event_type = read_event_block(event_block)
                 if request_state.latency_first_token_ms is None and is_first_output_event(block_event_type):
                     request_state.latency_first_token_ms = int(
-                        (_service_time().monotonic() - request_state.started_at) * 1000
+                        (time.monotonic() - request_state.started_at) * 1000
                     )
-                if not propagate_http_errors and _is_previous_response_not_found_error(
+                if not propagate_http_errors and is_previous_response_not_found_error(
                     code=_normalize_error_code(
                         _websocket_event_error_code(block_event_type, block_payload),
                         _websocket_event_error_type(block_event_type, block_payload),
@@ -1415,4 +1392,4 @@ class _HTTPBridgeStreamingMixin:
         finally:
             with anyio.CancelScope(shield=True):
                 await self._detach_http_bridge_request(session, request_state=request_state)
-                session.last_used_at = _service_time().monotonic()
+                session.last_used_at = time.monotonic()

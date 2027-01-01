@@ -2,25 +2,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, AsyncIterator, Mapping, TypeVar
+import time
+from typing import Any, AsyncIterator, Mapping
 
 import aiohttp
 
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
-    ProxyResponseError,
-    _as_image_fetch_session,  # noqa: F401
-    _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
-    filter_inbound_headers,  # noqa: F401
-    push_stream_timeout_overrides,  # noqa: F401
-)
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
-from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
-from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
+from app.core.clients.proxy import ProxyResponseError
+from app.core.config.settings import get_settings
 from app.core.errors import (
     openai_error,
     response_failed_event,
@@ -50,21 +38,15 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_turn_state_alias_key,
     _log_http_bridge_event,
     _normalized_http_bridge_instance_ring,
-)
-from app.modules.proxy._service.http_bridge.service_stubs import (
-    _header_value_case_insensitive,
-    _headers_with_authorization,
     _partial_output_proxy_error_event_block,
-    _record_continuity_owner_resolution,
-    _service_get_settings,
-    _service_time,
-    _websocket_response_id,
 )
+from app.modules.proxy._service.observability import _record_continuity_owner_resolution
 from app.modules.proxy._service.support import (
     _event_type_from_payload,
     _HTTPBridgeOwnerForward,
     _HTTPBridgeSessionKey,
 )
+from app.modules.proxy._service.websocket.helpers import _websocket_response_id
 from app.modules.proxy.affinity import (
     _extract_model_class,
 )
@@ -75,26 +57,12 @@ from app.modules.proxy.http_bridge_forwarding import (
     HTTPBridgeForwardContext,
     OwnerForwardRelayFailure,
 )
+from app.modules.proxy.service_helpers import (
+    _header_value_case_insensitive,
+    _headers_with_authorization,
+)
 
 logger = logging.getLogger("app.modules.proxy.service")
-T = TypeVar("T")
-_TEXT_DELTA_EVENT_TYPES = frozenset({"response.output_text.delta", "response.refusal.delta"})
-_REQUEST_TRANSPORT_HTTP = "http"
-_UPSTREAM_CLOSE_CODES_SKIP_SAME_ACCOUNT_RETRY = frozenset({1011})
-_WEBSOCKET_AUTH_INVALIDATED_FAILURE_CODE = "account_auth_invalidated"
-_SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE = "security_work_authorization_required"
-_NO_SECURITY_WORK_AUTHORIZED_ACCOUNTS_CODE = "no_security_work_authorized_accounts"
-_SECURITY_WORK_RETRY_MESSAGE = (
-    "Upstream flagged this request as possible cybersecurity work. "
-    "agent-lb is retrying on an account marked as authorized for security work."
-)
-_SECURITY_WORK_NO_AUTHORIZED_ACCOUNTS_MESSAGE = (
-    "Upstream flagged this request as possible cybersecurity work, but no account is marked as authorized for "
-    "security work. agent-lb is continuing with normal account selection; the upstream request may still fail until "
-    "an account with Trusted Access for Cyber is marked as security-work-authorized."
-)
-_HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS = 5.0
-_HTTP_BRIDGE_BACKGROUND_CLEANUP_WARN_THRESHOLD = 100
 
 
 class _HTTPBridgeOwnerForwardingMixin:
@@ -188,7 +156,7 @@ class _HTTPBridgeOwnerForwardingMixin:
         owner_instance = _durable_bridge_lookup_active_owner(durable_lookup)
         if owner_instance is None:
             return False
-        if owner_instance == _service_get_settings().http_responses_session_bridge_instance_id:
+        if owner_instance == get_settings().http_responses_session_bridge_instance_id:
             return False
         if self._ring_membership is None:
             return False
@@ -211,7 +179,7 @@ class _HTTPBridgeOwnerForwardingMixin:
         request_started_at: float,
         proxy_api_authorization: str | None,
     ) -> AsyncIterator[str]:
-        current_instance, _ = _normalized_http_bridge_instance_ring(_service_get_settings())
+        current_instance, _ = _normalized_http_bridge_instance_ring(get_settings())
         forwarded_turn_state = _header_value_case_insensitive(headers, "x-codex-turn-state") or downstream_turn_state
         identity = get_request_identity()
         forward_context = HTTPBridgeForwardContext(
@@ -226,7 +194,7 @@ class _HTTPBridgeOwnerForwardingMixin:
             original_affinity_key=owner_forward.key.affinity_key,
         )
         forward_headers = _headers_with_authorization(headers, proxy_api_authorization)
-        start = _service_time().monotonic()
+        start = time.monotonic()
         _log_http_bridge_event(
             "owner_forward_start",
             owner_forward.key,
@@ -308,8 +276,7 @@ class _HTTPBridgeOwnerForwardingMixin:
                     response_id=terminal_response_id,
                     previous_response_id=payload.previous_response_id,
                     preferred_account_id=None,
-                    default_code="bridge_owner_unreachable",
-                    default_message="HTTP bridge owner request failed",
+                    default_error=("bridge_owner_unreachable", "HTTP bridge owner request failed"),
                 )
                 return
             raise
@@ -364,4 +331,4 @@ class _HTTPBridgeOwnerForwardingMixin:
             )
         finally:
             if PROMETHEUS_AVAILABLE and bridge_forward_latency_seconds is not None:
-                bridge_forward_latency_seconds.observe(max(_service_time().monotonic() - start, 0.0))
+                bridge_forward_latency_seconds.observe(max(time.monotonic() - start, 0.0))

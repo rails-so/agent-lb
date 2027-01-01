@@ -10,20 +10,6 @@ from typing import Any, cast
 
 import anyio
 
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.http import lease_http_session as lease_http_session  # noqa: F401
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
-    ProxyResponseError,  # noqa: F401
-    _as_image_fetch_session,  # noqa: F401
-    _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
-    filter_inbound_headers,  # noqa: F401
-    push_stream_timeout_overrides,  # noqa: F401
-)
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
 from app.core.clients.proxy_websocket import (
     UpstreamWebSocketMessage,
 )
@@ -42,189 +28,8 @@ from app.core.openai.parsing import parse_sse_event
 from app.core.openai.request_input import extract_input_file_ids, extract_input_image_file_references
 from app.core.openai.requests import ResponsesRequest
 from app.core.types import JsonValue
-from app.core.utils.sse import CODEX_KEEPALIVE_FRAME as CODEX_KEEPALIVE_FRAME  # noqa: F401
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
-from app.core.utils.time import utcnow as utcnow
-from app.modules.proxy._service.compact import (
-    _service_tier_from_compact_payload as _service_tier_from_compact_payload,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _active_http_bridge_instance_ring as _active_http_bridge_instance_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _build_http_bridge_prewarm_text as _build_http_bridge_prewarm_text,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _durable_bridge_lookup_active_owner as _durable_bridge_lookup_active_owner,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _durable_bridge_lookup_allows_local_reuse as _durable_bridge_lookup_allows_local_reuse,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _effective_http_bridge_idle_ttl_seconds as _effective_http_bridge_idle_ttl_seconds,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _forwarded_http_bridge_session_key as _forwarded_http_bridge_session_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _has_http_bridge_response_output_marker as _has_http_bridge_response_output_marker,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_allow_durable_takeover as _http_bridge_allow_durable_takeover,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_can_local_recover_without_ring as _http_bridge_can_local_recover_without_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_can_recover_during_drain as _http_bridge_can_recover_during_drain,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_continuity_lost_error_envelope as _http_bridge_continuity_lost_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_durable_lease_ttl_seconds as _http_bridge_durable_lease_ttl_seconds,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_endpoint_matches_current_instance as _http_bridge_endpoint_matches_current_instance,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_eviction_priority as _http_bridge_eviction_priority,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_has_durable_recovery_anchor as _http_bridge_has_durable_recovery_anchor,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_input_item_type as _http_bridge_input_item_type,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_is_context_overflow_error as _http_bridge_is_context_overflow_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_key_strength as _http_bridge_key_strength,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_owner_check_required as _http_bridge_owner_check_required,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_owner_instance as _http_bridge_owner_instance,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_owner_lookup_unavailable_error_envelope as _http_bridge_owner_lookup_unavailable_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_payload_looks_like_full_resend as _http_bridge_payload_looks_like_full_resend,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_payload_without_previous_response_id as _http_bridge_payload_without_previous_response_id,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_precreated_retry_failure_error as _http_bridge_precreated_retry_failure_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_previous_response_alias_key as _http_bridge_previous_response_alias_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_previous_response_error_envelope as _http_bridge_previous_response_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_counts_against_queue as _http_bridge_request_counts_against_queue,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_stage as _http_bridge_request_stage,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_requires_cluster_registration as _http_bridge_requires_cluster_registration,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_runtime_config as _http_bridge_runtime_config,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_allows_api_key as _http_bridge_session_allows_api_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_has_visible_requests as _http_bridge_session_has_visible_requests,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_matches_preferred_account as _http_bridge_session_matches_preferred_account,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_retiring_with_visible_requests as _http_bridge_session_retiring_with_visible_requests,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_reusable_for_request as _http_bridge_session_reusable_for_request,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_local_bootstrap_rebind as _http_bridge_should_attempt_local_bootstrap_rebind,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_local_previous_response_recovery,  # noqa: F401
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_soft_affinity_reroute as _http_bridge_should_attempt_soft_affinity_reroute,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_rollover_after_context_overflow as _http_bridge_should_rollover_after_context_overflow,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_wait_for_registration as _http_bridge_should_wait_for_registration,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_startup_wait_timeout_error as _http_bridge_startup_wait_timeout_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_turn_state_alias_key as _http_bridge_turn_state_alias_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _is_http_bridge_previous_response_output_item as _is_http_bridge_previous_response_output_item,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _is_missing_durable_bridge_table_error as _is_missing_durable_bridge_table_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _log_http_bridge_event as _log_http_bridge_event,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _log_http_bridge_startup_wait_timeout as _log_http_bridge_startup_wait_timeout,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _make_http_bridge_session_key as _make_http_bridge_session_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _normalize_http_bridge_error_event as _normalize_http_bridge_error_event,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _normalized_http_bridge_instance_ring as _normalized_http_bridge_instance_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _preferred_http_bridge_reconnect_turn_state as _preferred_http_bridge_reconnect_turn_state,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_drain_recovery_allowed as _record_bridge_drain_recovery_allowed,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_first_turn_timeout as _record_bridge_first_turn_timeout,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_reattach as _record_bridge_reattach,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
-)
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape,
-)
-from app.modules.proxy._service.observability import (
-    _maybe_log_proxy_service_tier_trace as _maybe_log_proxy_service_tier_trace,
-)
-from app.modules.proxy._service.observability import (
-    _record_continuity_fail_closed as _record_continuity_fail_closed,
-)
-from app.modules.proxy._service.observability import (
-    _record_continuity_owner_resolution as _record_continuity_owner_resolution,
-)
-from app.modules.proxy._service.observability import (
-    _summarize_input as _summarize_input,
-)
+from app.modules.proxy._service.observability import _record_continuity_fail_closed
 from app.modules.proxy._service.support import (
     _WEBSOCKET_FULL_REPLAY_WAIT_MIN_ITEMS,
     _clear_websocket_request_error_overrides,
@@ -241,6 +46,7 @@ from app.modules.proxy.helpers import (
     _parse_openai_error,
 )
 from app.modules.proxy.kept_answer import client_kept_answer
+from app.modules.proxy.service_helpers import _http_bridge_request_counts_against_queue
 
 
 def _facade() -> Any:

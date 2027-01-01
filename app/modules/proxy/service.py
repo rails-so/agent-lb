@@ -7,7 +7,6 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from typing import Any, AsyncIterator, Literal, Mapping, NoReturn, TypeVar, cast
 
 import aiohttp
@@ -27,15 +26,11 @@ from app.core.balancer import (
 )
 from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
-from app.core.clients.http import lease_http_session as lease_http_session  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
 from app.core.clients.proxy import (
-    ImageFetchSession,  # noqa: F401
     ProxyResponseError,
     UpstreamProxyRouteTrace,
-    _as_image_fetch_session,  # noqa: F401
     _inline_content_images,  # noqa: F401
-    _inline_input_image_urls,  # noqa: F401
     filter_inbound_headers,
     push_stream_timeout_overrides,  # noqa: F401
 )
@@ -57,10 +52,7 @@ from app.core.errors import (
     previous_response_stream_incomplete_error,
     response_failed_event,
 )
-from app.core.metrics.prometheus import (
-    PROMETHEUS_AVAILABLE,
-    bridge_same_account_takeover_total,
-)
+from app.core.metrics.prometheus import PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE
 from app.core.openai.models import CompactResponsePayload, OpenAIResponsePayload
 from app.core.openai.requests import (
     ResponsesCompactRequest,
@@ -70,9 +62,6 @@ from app.core.types import JsonValue
 from app.core.upstream_proxy import UpstreamProxyRouteError
 from app.core.upstream_proxy.resolver import resolve_upstream_route as resolve_upstream_route
 from app.core.utils.request_id import ensure_request_id, get_request_id
-from app.core.utils.sse import CODEX_KEEPALIVE_FRAME as CODEX_KEEPALIVE_FRAME  # noqa: F401
-from app.core.utils.sse import format_sse_event, parse_sse_data_json  # noqa: F401
-from app.core.utils.time import utcnow as utcnow
 from app.db.models import (
     Account,
     DashboardSettings,
@@ -85,173 +74,23 @@ from app.modules.accounts.auth_manager import (
     AuthManager,
     account_is_fresh_cached,
 )
-from app.modules.api_keys.service_data import (
-    API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS,
-    API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS,
-    API_KEY_USAGE_RESERVATION_MAX_TOKEN_BUDGET,
-    ApiKeyData,
-    ApiKeyRequestUsageBudget,
-)
+from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy._service.api_key_usage import _ApiKeyUsageMixin
 from app.modules.proxy._service.codex_control import _CodexControlMixin
 from app.modules.proxy._service.compact import _CompactMixin
-from app.modules.proxy._service.compact import _service_tier_from_compact_payload as _service_tier_from_compact_payload
 from app.modules.proxy._service.file_ops import _FileOpsMixin
 from app.modules.proxy._service.http_bridge import _HTTPBridgeMixin
-from app.modules.proxy._service.http_bridge.helpers import (
-    _active_http_bridge_instance_ring as _active_http_bridge_instance_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _build_http_bridge_prewarm_text as _build_http_bridge_prewarm_text,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _durable_bridge_lookup_active_owner as _durable_bridge_lookup_active_owner,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _durable_bridge_lookup_allows_local_reuse as _durable_bridge_lookup_allows_local_reuse,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _effective_http_bridge_idle_ttl_seconds as _effective_http_bridge_idle_ttl_seconds,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _forwarded_http_bridge_session_key as _forwarded_http_bridge_session_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _has_http_bridge_response_output_marker as _has_http_bridge_response_output_marker,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_allow_durable_takeover as _http_bridge_allow_durable_takeover,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_can_local_recover_without_ring as _http_bridge_can_local_recover_without_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_can_recover_during_drain as _http_bridge_can_recover_during_drain,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_continuity_lost_error_envelope as _http_bridge_continuity_lost_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_durable_lease_ttl_seconds as _http_bridge_durable_lease_ttl_seconds,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_endpoint_matches_current_instance as _http_bridge_endpoint_matches_current_instance,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_eviction_priority as _http_bridge_eviction_priority,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_has_durable_recovery_anchor as _http_bridge_has_durable_recovery_anchor,
-)
-from app.modules.proxy._service.http_bridge.helpers import _http_bridge_input_item_type as _http_bridge_input_item_type
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_is_context_overflow_error as _http_bridge_is_context_overflow_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import _http_bridge_key_strength as _http_bridge_key_strength
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_owner_check_required as _http_bridge_owner_check_required,
-)
-from app.modules.proxy._service.http_bridge.helpers import _http_bridge_owner_instance as _http_bridge_owner_instance
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_owner_lookup_unavailable_error_envelope as _http_bridge_owner_lookup_unavailable_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_payload_looks_like_full_resend as _http_bridge_payload_looks_like_full_resend,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_payload_without_previous_response_id as _http_bridge_payload_without_previous_response_id,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_precreated_retry_failure_error as _http_bridge_precreated_retry_failure_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_previous_response_alias_key as _http_bridge_previous_response_alias_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_previous_response_error_envelope as _http_bridge_previous_response_error_envelope,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_request_counts_against_queue as _http_bridge_request_counts_against_queue,
-)
-from app.modules.proxy._service.http_bridge.helpers import _http_bridge_request_stage as _http_bridge_request_stage
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_requires_cluster_registration as _http_bridge_requires_cluster_registration,
-)
-from app.modules.proxy._service.http_bridge.helpers import _http_bridge_runtime_config as _http_bridge_runtime_config
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_allows_api_key as _http_bridge_session_allows_api_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_has_visible_requests as _http_bridge_session_has_visible_requests,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_matches_preferred_account as _http_bridge_session_matches_preferred_account,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_retiring_with_visible_requests as _http_bridge_session_retiring_with_visible_requests,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_session_reusable_for_request as _http_bridge_session_reusable_for_request,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_local_bootstrap_rebind as _http_bridge_should_attempt_local_bootstrap_rebind,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_attempt_soft_affinity_reroute as _http_bridge_should_attempt_soft_affinity_reroute,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_rollover_after_context_overflow as _http_bridge_should_rollover_after_context_overflow,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_should_wait_for_registration as _http_bridge_should_wait_for_registration,
-)
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_startup_wait_timeout_error as _http_bridge_startup_wait_timeout_error,
 )
 from app.modules.proxy._service.http_bridge.helpers import (
-    _http_bridge_turn_state_alias_key as _http_bridge_turn_state_alias_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _is_http_bridge_previous_response_output_item as _is_http_bridge_previous_response_output_item,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _is_missing_durable_bridge_table_error as _is_missing_durable_bridge_table_error,
-)
-from app.modules.proxy._service.http_bridge.helpers import _log_http_bridge_event as _log_http_bridge_event
-from app.modules.proxy._service.http_bridge.helpers import (
     _log_http_bridge_startup_wait_timeout as _log_http_bridge_startup_wait_timeout,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _make_http_bridge_session_key as _make_http_bridge_session_key,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _normalize_http_bridge_error_event as _normalize_http_bridge_error_event,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _normalized_http_bridge_instance_ring as _normalized_http_bridge_instance_ring,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _preferred_http_bridge_reconnect_turn_state as _preferred_http_bridge_reconnect_turn_state,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_drain_recovery_allowed as _record_bridge_drain_recovery_allowed,
-)
-from app.modules.proxy._service.http_bridge.helpers import (
-    _record_bridge_first_turn_timeout as _record_bridge_first_turn_timeout,
-)
-from app.modules.proxy._service.http_bridge.helpers import _record_bridge_reattach as _record_bridge_reattach
-from app.modules.proxy._service.http_bridge.helpers import (
-    _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.observability import _maybe_log_proxy_request_shape as _maybe_log_proxy_request_shape
 from app.modules.proxy._service.observability import (
     _maybe_log_proxy_service_tier_trace as _maybe_log_proxy_service_tier_trace,
 )
 from app.modules.proxy._service.observability import _record_continuity_fail_closed as _record_continuity_fail_closed
-from app.modules.proxy._service.observability import (
-    _record_continuity_owner_resolution as _record_continuity_owner_resolution,
-)
-from app.modules.proxy._service.observability import _summarize_input as _summarize_input
 from app.modules.proxy._service.observability import continuity_fail_closed_total as continuity_fail_closed_total
 from app.modules.proxy._service.observability import (
     continuity_owner_resolution_total as continuity_owner_resolution_total,
@@ -264,16 +103,9 @@ from app.modules.proxy._service.response_create import (
 from app.modules.proxy._service.response_create import (
     _UPSTREAM_RESPONSE_CREATE_WARN_BYTES as _UPSTREAM_RESPONSE_CREATE_WARN_BYTES,
 )
-from app.modules.proxy._service.response_create import _count_external_image_urls as _count_external_image_urls
-from app.modules.proxy._service.response_create import (
-    _enforce_response_create_size_limit as _enforce_response_create_size_limit,
-)
 from app.modules.proxy._service.response_create import _fingerprint_input_items as _fingerprint_input_items
 from app.modules.proxy._service.response_create import (
     _inject_missing_interrupted_function_call_outputs as _inject_missing_interrupted_function_call_outputs,
-)
-from app.modules.proxy._service.response_create import (
-    _inline_top_level_input_image_urls as _inline_top_level_input_image_urls,
 )
 from app.modules.proxy._service.response_create import (
     _missing_function_call_outputs_for_previous_response as _missing_function_call_outputs_for_previous_response,
@@ -288,12 +120,6 @@ from app.modules.proxy._service.response_create import (
     _response_create_text_with_size_guard as _response_create_text_with_size_guard,
 )
 from app.modules.proxy._service.response_create import (
-    _responses_request_contains_input_image as _responses_request_contains_input_image,
-)
-from app.modules.proxy._service.response_create import (
-    _responses_request_uses_image_generation as _responses_request_uses_image_generation,
-)
-from app.modules.proxy._service.response_create import (
     _slim_historical_response_input_item as _slim_historical_response_input_item,
 )
 from app.modules.proxy._service.response_create import (
@@ -301,9 +127,6 @@ from app.modules.proxy._service.response_create import (
 )
 from app.modules.proxy._service.response_create_diagnostics import (
     _note_oversized_response_create as _note_oversized_response_create,
-)
-from app.modules.proxy._service.response_create_diagnostics import (
-    _note_response_create as _note_response_create,
 )
 from app.modules.proxy._service.streaming import _StreamingMixin
 from app.modules.proxy._service.streaming.helpers import (
@@ -315,7 +138,6 @@ from app.modules.proxy._service.streaming.helpers import (
 from app.modules.proxy._service.streaming.helpers import (
     _call_stream_with_supported_optional_kwargs as _call_stream_with_supported_optional_kwargs,
 )
-from app.modules.proxy._service.streaming.helpers import _classify_upstream_close as _classify_upstream_close
 from app.modules.proxy._service.streaming.helpers import (
     _push_stream_attempt_timeout_overrides as _push_stream_attempt_timeout_overrides,
 )
@@ -350,41 +172,12 @@ from app.modules.proxy._service.support import (
     _RequestLogFailureMetadata,
     _WebSocketContinuityState,
     _WebSocketRequestState,
-    _WebSocketUpstreamControl,  # noqa: F401
 )
 from app.modules.proxy._service.transcribe import _TranscribeMixin
 from app.modules.proxy._service.warmup import _WarmupMixin
 from app.modules.proxy._service.websocket import _WebSocketMixin
 from app.modules.proxy._service.websocket.helpers import (
-    _assign_websocket_response_id,  # noqa: F401
-    _find_websocket_request_state_by_response_id,  # noqa: F401
-    _match_websocket_request_state_for_anonymous_event,  # noqa: F401
-    _matching_websocket_request_states_for_missing_tool_output_error,  # noqa: F401
-    _matching_websocket_request_states_for_previous_response_error,  # noqa: F401
-    _maybe_rewrite_websocket_previous_response_not_found_event,  # noqa: F401
-    _pop_matching_websocket_request_states,  # noqa: F401
-    _pop_terminal_websocket_request_state,  # noqa: F401
-    _prepare_websocket_request_state_for_auth_replay,  # noqa: F401
-    _prepare_websocket_request_state_for_visible_output_replay,  # noqa: F401
-    _release_websocket_response_create_gate,  # noqa: F401
-    _rewrite_websocket_continuity_corruption_event,  # noqa: F401
-    _rewrite_websocket_downstream_response_id,  # noqa: F401
-    _rewrite_websocket_previous_response_owner_unavailable_event,  # noqa: F401
-    _rewrite_websocket_suppressed_duplicate_tool_call_completion_event,  # noqa: F401
-    _upstream_websocket_disconnect_message,  # noqa: F401
-    _websocket_auth_failure_permanent_code,  # noqa: F401
-    _websocket_auth_failure_requires_reauth,  # noqa: F401
-    _websocket_connect_deadline,  # noqa: F401
-    _websocket_downstream_response_id,  # noqa: F401
-    _websocket_event_error_code,  # noqa: F401
-    _websocket_event_error_message,  # noqa: F401
-    _websocket_event_error_param,  # noqa: F401
-    _websocket_event_error_type,  # noqa: F401
-    _websocket_owner_pinned_quota_error_code,  # noqa: F401
-    _websocket_precreated_auth_error_code,  # noqa: F401
-    _websocket_precreated_retry_error_code,  # noqa: F401
-    _websocket_response_id,  # noqa: F401
-    _websocket_top_level_error_payload,  # noqa: F401
+    _release_websocket_response_create_gate,
 )
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
@@ -394,7 +187,6 @@ from app.modules.proxy.caller_policy import resolve_caller_selection_policy
 from app.modules.proxy.compat_errors import is_account_neutral_error_code as _is_account_neutral_error_code
 from app.modules.proxy.durable_bridge_coordinator import DurableBridgeSessionCoordinator
 from app.modules.proxy.helpers import (
-    _apply_error_metadata,
     _header_account_id,
     _normalize_error_code,
     _parse_openai_error,
@@ -406,58 +198,70 @@ from app.modules.proxy.mirror_tokens import pull_mirrored_account
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
 from app.modules.proxy.ring_membership import RingMembershipService
 from app.modules.proxy.selection_diagnostics import enrich_selection_error
+from app.modules.proxy.service_helpers import (
+    _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE as _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE,
+)
+from app.modules.proxy.service_helpers import (
+    _SECURITY_WORK_RETRY_MESSAGE as _SECURITY_WORK_RETRY_MESSAGE,
+)
+from app.modules.proxy.service_helpers import (
+    _await_cancelled_task as _await_cancelled_task,
+)
+from app.modules.proxy.service_helpers import (
+    _call_with_supported_optional_kwargs as _call_with_supported_optional_kwargs,
+)
+from app.modules.proxy.service_helpers import (
+    _estimated_lease_tokens_from_request_usage_budget as _estimated_lease_tokens_from_request_usage_budget,
+)
+from app.modules.proxy.service_helpers import (
+    _headers_with_turn_state as _headers_with_turn_state,
+)
+from app.modules.proxy.service_helpers import (
+    _is_local_account_cap_code as _is_local_account_cap_code,
+)
+from app.modules.proxy.service_helpers import (
+    _is_missing_tool_output_error as _is_missing_tool_output_error,
+)
+from app.modules.proxy.service_helpers import (
+    _is_security_work_authorization_required_error as _is_security_work_authorization_required_error,
+)
+from app.modules.proxy.service_helpers import (
+    _normalize_service_tier_value as _normalize_service_tier_value,
+)
+from app.modules.proxy.service_helpers import (
+    _normalize_session_id as _normalize_session_id,
+)
+from app.modules.proxy.service_helpers import (
+    _prefer_earlier_reset_window as _prefer_earlier_reset_window,
+)
+from app.modules.proxy.service_helpers import (
+    _proxy_admission_wait_timeout_seconds as _proxy_admission_wait_timeout_seconds,
+)
+from app.modules.proxy.service_helpers import (
+    _raise_proxy_unavailable as _raise_proxy_unavailable,
+)
+from app.modules.proxy.service_helpers import (
+    _remaining_budget_seconds as _remaining_budget_seconds,
+)
+from app.modules.proxy.service_helpers import (
+    _routing_strategy as _routing_strategy,
+)
+from app.modules.proxy.service_helpers import (
+    _security_work_advisory_event as _security_work_advisory_event,
+)
+from app.modules.proxy.service_helpers import (
+    _service_tier_from_event_payload as _service_tier_from_event_payload,
+)
+from app.modules.proxy.service_helpers import (
+    _supported_optional_kwargs as _supported_optional_kwargs,
+)
 from app.modules.proxy.work_admission import WorkAdmissionController
 
 logger = logging.getLogger(__name__)
 
 
-_TASK_CANCEL_TIMEOUT_SECONDS = 1.0
-_TaskResultT = TypeVar("_TaskResultT")
 _ResponsesPayloadT = TypeVar("_ResponsesPayloadT", ResponsesRequest, ResponsesCompactRequest)
 _DOWNSTREAM_WEBSOCKET_RECEIVE_POLL_SECONDS = 1.0
-
-
-_HTTP_BRIDGE_STARTUP_KEEPALIVE_GRACE_SECONDS = 0.5
-_DEFAULT_PROXY_ADMISSION_WAIT_TIMEOUT_SECONDS = 10.0
-
-
-def _proxy_admission_wait_timeout_seconds(settings: Any | None = None) -> float:
-    settings = settings or get_settings()
-    raw_timeout = getattr(
-        settings,
-        "proxy_admission_wait_timeout_seconds",
-        _DEFAULT_PROXY_ADMISSION_WAIT_TIMEOUT_SECONDS,
-    )
-    try:
-        timeout = float(raw_timeout)
-    except (TypeError, ValueError):
-        timeout = _DEFAULT_PROXY_ADMISSION_WAIT_TIMEOUT_SECONDS
-    return max(0.001, timeout)
-
-
-_PREWARM_RESPONSE_TIMEOUT_SECONDS = 2.0
-_HTTP_BRIDGE_BACKGROUND_CLOSE_TIMEOUT_SECONDS = 5.0
-_HTTP_BRIDGE_BACKGROUND_CLEANUP_WARN_THRESHOLD = 100
-
-
-_STREAM_KEEPALIVE_MAX_COUNT = 6
-
-
-async def _await_cancelled_task(
-    task: asyncio.Task[_TaskResultT],
-    *,
-    timeout_seconds: float = _TASK_CANCEL_TIMEOUT_SECONDS,
-    label: str,
-) -> bool:
-    task.cancel()
-    try:
-        await asyncio.wait_for(task, timeout=timeout_seconds)
-    except asyncio.CancelledError:
-        return True
-    except TimeoutError:
-        logger.warning("Timed out waiting for %s cancellation", label)
-        return False
-    return True
 
 
 _TEXT_DELTA_EVENT_TYPES = frozenset({"response.output_text.delta", "response.refusal.delta"})
@@ -501,7 +305,6 @@ _UPSTREAM_UNAVAILABLE_NON_TRANSIENT_MESSAGE_MARKERS = (
     "clientconnectorcertificateerror",
     "sslcertverificationerror",
 )
-_UPSTREAM_CLOSE_CODES_SKIP_SAME_ACCOUNT_RETRY = frozenset({1011})
 _MAX_TRANSIENT_SAME_ACCOUNT_RETRIES = 3
 
 
@@ -535,54 +338,12 @@ _SUPPRESSED_DUPLICATE_TOOL_CALL_MESSAGE = (
 )
 _WEBSOCKET_PREVIOUS_RESPONSE_ACCOUNT_CACHE_LIMIT = 4096
 _WEBSOCKET_CONTINUITY_CACHE_LIMIT = 4096
-_SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE = "security_work_authorization_required"
 _NO_SECURITY_WORK_AUTHORIZED_ACCOUNTS_CODE = "no_security_work_authorized_accounts"
-_SECURITY_WORK_AUTHORIZATION_REQUIRED_HINTS = (
-    "flagged for possible cybersecurity risk",
-    "authorized for security work",
-    "chatgpt.com/cyber",
-)
-_SECURITY_WORK_RETRY_MESSAGE = (
-    "Upstream flagged this request as possible cybersecurity work. "
-    "agent-lb is retrying on an account marked as authorized for security work."
-)
 _SECURITY_WORK_NO_AUTHORIZED_ACCOUNTS_MESSAGE = (
     "Upstream flagged this request as possible cybersecurity work, but no account is marked as authorized for "
     "security work. agent-lb is continuing with normal account selection; the upstream request may still fail until "
     "an account with Trusted Access for Cyber is marked as security-work-authorized."
 )
-
-
-@dataclass(frozen=True, slots=True)
-class _HTTPBridgeRuntimeConfig:
-    enabled: bool
-    idle_ttl_seconds: float
-    codex_idle_ttl_seconds: float
-    max_sessions: int
-    queue_limit: int
-    prompt_cache_idle_ttl_seconds: float
-    gateway_safe_mode: bool
-    response_create_concurrency: int = 64
-
-
-def _estimated_lease_tokens_from_request_usage_budget(budget: ApiKeyRequestUsageBudget | None) -> float:
-    if budget is None:
-        return 0.0
-    input_tokens = _bounded_lease_token_estimate(
-        budget.input_tokens,
-        default=API_KEY_USAGE_RESERVATION_DEFAULT_INPUT_TOKENS,
-    )
-    output_tokens = _bounded_lease_token_estimate(
-        budget.output_tokens,
-        default=API_KEY_USAGE_RESERVATION_DEFAULT_OUTPUT_TOKENS,
-    )
-    return float(input_tokens + output_tokens)
-
-
-def _bounded_lease_token_estimate(value: int | None, *, default: int) -> int:
-    if value is None:
-        return default
-    return max(0, min(value, API_KEY_USAGE_RESERVATION_MAX_TOKEN_BUDGET))
 
 
 class ProxyService(
@@ -1602,62 +1363,6 @@ class ProxyService(
         )
 
 
-def _is_local_account_cap_code(code: str | None) -> bool:
-    return code in {"account_response_create_cap", "account_stream_cap"}
-
-
-def _http_error_status_from_payload(payload: dict[str, JsonValue] | None) -> int | None:
-    if not isinstance(payload, dict):
-        return None
-    for status_field in ("status", "status_code"):
-        status = payload.get(status_field)
-        if isinstance(status, int) and not isinstance(status, bool):
-            return status
-    return None
-
-
-def _openai_error_envelope_from_response_failed_payload(
-    payload: dict[str, JsonValue] | None,
-) -> OpenAIErrorEnvelope:
-    default_envelope = openai_error("upstream_error", "Upstream error")
-    if not isinstance(payload, dict):
-        return default_envelope
-    response_payload = payload.get("response")
-    if not isinstance(response_payload, dict):
-        return default_envelope
-    error_payload = response_payload.get("error")
-    if not isinstance(error_payload, dict):
-        return default_envelope
-
-    message_value = error_payload.get("message")
-    if isinstance(message_value, str) and message_value.strip():
-        message = message_value.strip()
-    else:
-        message = "Upstream error"
-
-    code_value = error_payload.get("code")
-    code = code_value.strip() if isinstance(code_value, str) and code_value.strip() else "upstream_error"
-
-    type_value = error_payload.get("type")
-    error_type = type_value.strip() if isinstance(type_value, str) and type_value.strip() else "server_error"
-
-    envelope = openai_error(code, message, error_type)
-    param_value = error_payload.get("param")
-    if isinstance(param_value, str) and param_value.strip():
-        envelope["error"]["param"] = param_value.strip()
-    error_detail = envelope["error"]
-    plan_type = error_payload.get("plan_type")
-    if plan_type is not None:
-        error_detail["plan_type"] = str(plan_type)
-    resets_at = error_payload.get("resets_at")
-    if isinstance(resets_at, int | float):
-        error_detail["resets_at"] = resets_at
-    resets_in = error_payload.get("resets_in_seconds")
-    if isinstance(resets_in, int | float):
-        error_detail["resets_in_seconds"] = resets_in
-    return envelope
-
-
 def _previous_response_id_from_not_found_message(message: str | None) -> str | None:
     return previous_response_id_from_not_found_message(message)
 
@@ -1677,25 +1382,6 @@ def _message_mentions_previous_response_id(message: str | None, previous_respons
         )
         is not None
     )
-
-
-def _normalize_session_id(session_id: str | None) -> str | None:
-    if not isinstance(session_id, str):
-        return None
-    stripped = session_id.strip()
-    return stripped or None
-
-
-def _is_missing_tool_output_error(
-    *,
-    code: str | None,
-    param: str | None,
-    message: str | None,
-) -> bool:
-    if code != "invalid_request_error" or param != "input" or message is None:
-        return False
-    normalized = " ".join(message.lower().split())
-    return normalized.startswith("no tool output found for function call call_")
 
 
 def _is_previous_response_not_found_error(
@@ -1792,104 +1478,6 @@ def _previous_response_id_from_payload(payload: Mapping[str, JsonValue] | None) 
     return None
 
 
-def _partial_output_proxy_error_event_block(
-    exc: ProxyResponseError,
-    *,
-    response_id: str,
-    previous_response_id: str | None,
-    preferred_account_id: str | None,
-    default_code: str,
-    default_message: str,
-) -> str:
-    error = _parse_openai_error(exc.payload)
-    error_code = _normalize_error_code(
-        error.code if error else None,
-        error.type if error else None,
-    )
-    error_message = error.message if error else None
-    effective_previous_response_id = previous_response_id or _previous_response_id_from_not_found_message(
-        error_message,
-    )
-    rewritten_error = _rewrite_previous_response_stream_error(
-        previous_response_id=effective_previous_response_id,
-        preferred_account_id=preferred_account_id,
-        error_code=error_code,
-        error_type=error.type if error else None,
-        error_message=error_message,
-        error_param=error.param if error else None,
-    )
-    if rewritten_error is not None:
-        rewritten_code, rewritten_message, upstream_error_code = rewritten_error
-        if upstream_error_code is None:
-            event = response_failed_event(
-                rewritten_code,
-                rewritten_message,
-                error_type="server_error",
-                response_id=response_id,
-            )
-            return format_sse_event(event)
-    event = response_failed_event(
-        error_code or default_code,
-        error_message or default_message,
-        error_type=(error.type if error and error.type else "server_error"),
-        response_id=response_id,
-        error_param=error.param if error else None,
-    )
-    _apply_error_metadata(event["response"]["error"], error)
-    return format_sse_event(event)
-
-
-def _routing_strategy(settings: DashboardSettings) -> RoutingStrategy:
-    value = getattr(settings, "routing_strategy", None) or "capacity_weighted"
-    if value == "single_account":
-        return "single_account"
-    if value == "sequential_drain":
-        return "sequential_drain"
-    if value == "reset_drain":
-        return "reset_drain"
-    if value == "round_robin":
-        return "round_robin"
-    if value == "usage_weighted":
-        return "usage_weighted"
-    if value == "relative_availability":
-        return "relative_availability"
-    if value == "fill_first":
-        return "fill_first"
-    return "capacity_weighted"
-
-
-async def _call_with_supported_optional_kwargs(
-    func: Callable[..., Awaitable[Any]],
-    /,
-    *args: Any,
-    optional_kwargs: Mapping[str, Any],
-    **required_kwargs: Any,
-) -> Any:
-    return await func(*args, **_supported_optional_kwargs(func, optional_kwargs, required_kwargs))
-
-
-def _supported_optional_kwargs(
-    func: Callable[..., Any],
-    optional_kwargs: Mapping[str, Any],
-    required_kwargs: Mapping[str, Any],
-) -> dict[str, Any]:
-    kwargs = dict(required_kwargs)
-    kwargs.update(optional_kwargs)
-    if optional_kwargs:
-        try:
-            signature = inspect.signature(func)
-        except (TypeError, ValueError):
-            signature = None
-        accepts_var_keyword = signature is not None and any(
-            parameter.kind is inspect.Parameter.VAR_KEYWORD for parameter in signature.parameters.values()
-        )
-        if signature is not None and not accepts_var_keyword:
-            for name in optional_kwargs:
-                if name not in signature.parameters:
-                    kwargs.pop(name, None)
-    return kwargs
-
-
 def _relative_availability_power(settings: DashboardSettings) -> float:
     raw_value = getattr(settings, "relative_availability_power", None)
     value = float(raw_value) if raw_value is not None else 2.0
@@ -1900,10 +1488,6 @@ def _relative_availability_top_k(settings: DashboardSettings) -> int:
     raw_value = getattr(settings, "relative_availability_top_k", None)
     value = int(raw_value) if raw_value is not None else 5
     return min(max(value, 1), 20)
-
-
-def _prefer_earlier_reset_window(settings: DashboardSettings) -> ResetPreferenceWindow:
-    return "primary" if getattr(settings, "prefer_earlier_reset_window", None) == "primary" else "secondary"
 
 
 def _openai_sticky_hold_until_exhausted() -> bool:
@@ -1922,10 +1506,6 @@ def _sticky_reallocation_secondary_budget_threshold_pct(settings: DashboardSetti
     return float(value if value is not None else 100.0)
 
 
-def _remaining_budget_seconds(deadline: float) -> float:
-    return max(0.0, deadline - time.monotonic())
-
-
 def _proxy_request_timeout_event(request_id: str) -> ResponseFailedEvent:
     return response_failed_event(
         "upstream_request_timeout",
@@ -1934,51 +1514,10 @@ def _proxy_request_timeout_event(request_id: str) -> ResponseFailedEvent:
     )
 
 
-def _security_work_advisory_event(
-    *,
-    code: str,
-    message: str,
-    request_id: str | None,
-    action: str,
-    account_id: str | None = None,
-) -> dict[str, JsonValue]:
-    warning: dict[str, JsonValue] = {
-        "code": code,
-        "message": message,
-        "category": "security_work_authorization",
-        "action": action,
-    }
-    if request_id:
-        warning["request_id"] = request_id
-    if account_id:
-        warning["account_id"] = account_id
-    return {
-        "type": "agent_lb.warning",
-        "warning": warning,
-    }
-
-
-def _is_security_work_authorization_required_error(code: str | None, message: str | None) -> bool:
-    normalized_code = (code or "").strip().lower()
-    if normalized_code == _SECURITY_WORK_AUTHORIZATION_REQUIRED_CODE:
-        return True
-    normalized_message = (message or "").strip().lower()
-    if not normalized_message:
-        return False
-    return all(hint in normalized_message for hint in _SECURITY_WORK_AUTHORIZATION_REQUIRED_HINTS)
-
-
 def _raise_proxy_budget_exhausted() -> NoReturn:
     raise ProxyResponseError(
         502,
         openai_error("upstream_request_timeout", "Proxy request budget exhausted"),
-    )
-
-
-def _raise_proxy_unavailable(message: str) -> NoReturn:
-    raise ProxyResponseError(
-        502,
-        openai_error("upstream_unavailable", message),
     )
 
 
@@ -2085,48 +1624,12 @@ def _detached_account_copy(account: Account) -> Account:
     return Account(**data)
 
 
-def _headers_with_turn_state(headers: Mapping[str, str], turn_state: str | None) -> dict[str, str]:
-    forwarded = dict(headers)
-    if turn_state:
-        forwarded["x-codex-turn-state"] = turn_state
-    return forwarded
-
-
-def _record_same_account_takeover(*, preferred_account_id: str | None, selected_account_id: str | None) -> None:
-    if not PROMETHEUS_AVAILABLE or bridge_same_account_takeover_total is None or preferred_account_id is None:
-        return
-    if selected_account_id is None:
-        bridge_same_account_takeover_total.labels(outcome="fail").inc()
-    elif selected_account_id == preferred_account_id:
-        bridge_same_account_takeover_total.labels(outcome="success").inc()
-    else:
-        bridge_same_account_takeover_total.labels(outcome="fallback").inc()
-
-
 def _previous_response_owner_lookup_failed_error_envelope() -> OpenAIErrorEnvelope:
     return openai_error(
         "upstream_unavailable",
         "Previous response owner lookup failed; retry later.",
         error_type="server_error",
     )
-
-
-def _header_value_case_insensitive(headers: Mapping[str, str], name: str) -> str | None:
-    target = name.lower()
-    for key, value in headers.items():
-        if key.lower() == target:
-            return value
-    return None
-
-
-def _headers_with_authorization(headers: Mapping[str, str], authorization: str | None) -> dict[str, str]:
-    merged = dict(headers)
-    if authorization is None:
-        return merged
-    if _header_value_case_insensitive(merged, "authorization") is not None:
-        return merged
-    merged["Authorization"] = authorization
-    return merged
 
 
 def _service_tier_from_response(
@@ -2140,29 +1643,9 @@ def _service_tier_from_response(
     return _normalize_service_tier_value(extra.get("service_tier"))
 
 
-def _service_tier_from_event_payload(payload: dict[str, JsonValue] | None) -> str | None:
-    if not isinstance(payload, dict):
-        return None
-    response = payload.get("response")
-    if not isinstance(response, dict):
-        return None
-    return _normalize_service_tier_value(response.get("service_tier"))
-
-
 def _effective_service_tier(requested_service_tier: str | None, actual_service_tier: str | None) -> str | None:
     if isinstance(actual_service_tier, str):
         return actual_service_tier
     if isinstance(requested_service_tier, str):
         return requested_service_tier
     return None
-
-
-def _normalize_service_tier_value(value: JsonValue) -> str | None:
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    if not stripped:
-        return None
-    if stripped.lower() == "fast":
-        return "priority"
-    return stripped

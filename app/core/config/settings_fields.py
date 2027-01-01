@@ -105,14 +105,6 @@ class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     exchange_auto_reset_max_attempts: int = 3
     exchange_auto_reset_base_seconds: float = 900.0
     exchange_auto_reset_providers: tuple[str, ...] = ("anthropic",)
-    auth_guardian_enabled: bool = False
-    auth_guardian_interval_seconds: int = Field(default=21600, gt=0)
-    auth_guardian_max_refresh_age_seconds: int = Field(default=43200, gt=0)
-    auth_guardian_batch_size: int = Field(default=100, gt=0)
-    auth_guardian_concurrency: int = Field(default=3, gt=0)
-    auth_guardian_jitter_seconds: float = Field(default=300.0, ge=0)
-    auth_guardian_failure_backoff_base_seconds: float = Field(default=300.0, ge=0)
-    auth_guardian_failure_backoff_max_seconds: float = Field(default=3600.0, ge=0)
 
     anthropic_helper_cache_1h_enabled: bool = True
     anthropic_session_cache_1h_enabled: bool = True
@@ -197,7 +189,6 @@ class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     http_bridge_strip_foreign_encrypted_reasoning: bool = True
     http_responses_session_bridge_idle_ttl_seconds: float = Field(default=120.0, gt=0)
     http_responses_session_bridge_codex_idle_ttl_seconds: float = Field(default=900.0, gt=0)
-    http_responses_session_bridge_codex_prewarm_enabled: bool = False
     http_responses_session_bridge_max_sessions: int = Field(default=1024, gt=0)
     http_responses_session_bridge_queue_limit: int = Field(default=64, gt=0)
     http_responses_session_bridge_response_create_concurrency: int = Field(default=64, gt=0)

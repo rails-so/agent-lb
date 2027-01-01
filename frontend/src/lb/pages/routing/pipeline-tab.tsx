@@ -17,13 +17,11 @@ import {
   usePlannerForecast,
   usePlannerSettings,
   useRouteDecisions,
-  useRoutingPolicy,
   useTodaySummary,
 } from "./data";
 
 function PipelineStages({ routed }: { routed: boolean }) {
   const decisions = useRouteDecisions(localMidnight());
-  const policy = useRoutingPolicy();
   const receipts = useTodaySummary();
   const rows = decisions.data?.decisions ?? [];
   const deciderTimes = rows
@@ -87,14 +85,6 @@ function PipelineStages({ routed }: { routed: boolean }) {
             "Picks a model and agent",
             "Goes down the task's list of options, skips any that are over pace or unhealthy, and asks a small, fast decider model to choose.",
             <div className="live">
-              <span>
-                policy{" "}
-                <b>
-                  {policy.data?.activeVersion != null
-                    ? `v${policy.data.activeVersion}`
-                    : "unavailable"}
-                </b>
-              </span>
               <span>
                 <b>
                   {decisions.data?.counts.noPick ??
