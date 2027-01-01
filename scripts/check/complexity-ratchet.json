@@ -2694,8 +2694,7 @@
     "FBT001": 2,
     "PLR0912": 1,
     "PLR0915": 1,
-    "PLR1702": 2,
-    "pyrefly:unsupported-operation": 1
+    "PLR1702": 2
   },
   "app/subscriptions_cli.py": {
     "C901": 1,

@@ -76,13 +76,15 @@ def _fable_observation(account: dict[str, Any], quotas: list[dict[str, Any]]) ->
         policy = None
     if raw_scoped is None and quota is None:
         return {"routing_policy_eligible": policy, "scoped_weekly": None, "freshness": "unknown"}
-    scoped = (
-        _window_from_used(raw_scoped.get("usedPercent"), raw_scoped.get("resetAt"))
-        if raw_scoped is not None
-        else quota["primary"]
-    )
-    recorded_at = _optional_text(raw_scoped.get("recordedAt")) if raw_scoped else quota["recorded_at"]
-    reported_fresh = raw_scoped.get("fresh") if raw_scoped else None
+    if raw_scoped is not None:
+        scoped = _window_from_used(raw_scoped.get("usedPercent"), raw_scoped.get("resetAt"))
+        recorded_at = _optional_text(raw_scoped.get("recordedAt"))
+        reported_fresh = raw_scoped.get("fresh")
+    else:
+        assert quota is not None
+        scoped = quota["primary"]
+        recorded_at = quota["recorded_at"]
+        reported_fresh = None
     return {
         "routing_policy_eligible": policy,
         "scoped_weekly": scoped,
