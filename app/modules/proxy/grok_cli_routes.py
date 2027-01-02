@@ -395,17 +395,35 @@ def _strict_json_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
-def _collect_cursor_models(node: Any, found: list[Any]) -> None:
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key in {"model", "modelName", "model_name"}:
-                found.append(value)
-            elif isinstance(value, (dict, list)):
-                _collect_cursor_models(value, found)
-    elif isinstance(node, list):
-        for item in node:
-            if isinstance(item, (dict, list)):
-                _collect_cursor_models(item, found)
+_CURSOR_MODEL_KEYS = frozenset(
+    {
+        "model",
+        "modelName",
+        "model_name",
+        "modelId",
+        "model_id",
+        "displayModelId",
+        "display_model_id",
+    }
+)
+
+
+def _collect_cursor_models(root: Any) -> list[Any]:
+    found: list[Any] = []
+    stack: list[Any] = [root]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key in _CURSOR_MODEL_KEYS:
+                    found.append(value)
+                elif isinstance(value, (dict, list)):
+                    stack.append(value)
+        elif isinstance(node, list):
+            for item in node:
+                if isinstance(item, (dict, list)):
+                    stack.append(item)
+    return found
 
 
 @router.api_route("/cursor/{path:path}", methods=["POST"])
@@ -434,12 +452,10 @@ async def grok_cli_cursor_passthrough(
             parsed = candidate
     except _DuplicateJsonKeyError:
         duplicate_json_key = True
-    except ValueError:
+    except (ValueError, RecursionError):
         parsed = None
 
-    raw_models: list[Any] = []
-    if parsed is not None:
-        _collect_cursor_models(parsed, raw_models)
+    raw_models = _collect_cursor_models(parsed) if parsed is not None else []
     has_model_restriction = api_key is not None and (bool(api_key.allowed_models) or bool(api_key.enforced_model))
     if has_model_restriction:
         if duplicate_json_key or parsed is None or not raw_models:

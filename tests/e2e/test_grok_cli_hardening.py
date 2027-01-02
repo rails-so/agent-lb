@@ -430,13 +430,31 @@ async def test_grok_cli_rotation_probe_cursor_bypass_and_edge_cases(async_client
         b'{"model":"grok-4.7","modelDetails":{"model_name":"claude-opus-5"}}',
         b'{"model":"grok-4.7","model_details":{"model_name":"claude-opus-5"}}',
         b'{"model":"grok-4.7","model":"claude-opus-5"}',
+        b'{"model":"grok-4.7","requestedModel":{"modelId":"claude-opus-5"}}',
+        b'{"model":"grok-4.7","modelDetails":{"modelId":"claude-opus-5"}}',
     ):
-        r_bypass = await async_client.post(
+        for rpc_path in (
             "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat",
-            headers={"Authorization": f"Bearer {key_allowed}", "content-type": "application/json"},
-            content=bypass_body,
+            "/grok-cli/cursor/agent.v1.AgentService/Run",
+            "/grok-cli/cursor/agent.v1.AgentService/RunSSE",
+        ):
+            r_bypass = await async_client.post(
+                rpc_path,
+                headers={"Authorization": f"Bearer {key_allowed}", "content-type": "application/json"},
+                content=bypass_body,
+            )
+            assert r_bypass.status_code == 403
+
+    for rpc_path in (
+        "/grok-cli/cursor/agent.v1.AgentService/Run",
+        "/grok-cli/cursor/agent.v1.AgentService/RunSSE",
+    ):
+        r_run_ok = await async_client.post(
+            rpc_path,
+            headers={"Authorization": f"Bearer {key_allowed}"},
+            json={"requestedModel": {"modelId": "grok-4.7"}},
         )
-        assert r_bypass.status_code == 403
+        assert r_run_ok.status_code == 200, r_run_ok.text
 
     r_ok_cursor = await async_client.post(
         "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat?key=should-be-stripped",
