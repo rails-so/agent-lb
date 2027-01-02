@@ -14,7 +14,6 @@ import aiohttp
 from app.core.config.settings import get_settings
 
 UPSTREAM_GZIP_MIN_BYTES = 16 * 1024
-_GZIP_LEVEL = 6
 _DROPPED_HEADERS = frozenset({"content-encoding", "content-length"})
 _GZIP_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="upstream-gzip")
 
@@ -28,10 +27,12 @@ class CompressionDeadlineExceeded(Exception):
 
 
 async def gzip_body(raw: bytes, *, deadline: float | None) -> bytes | None:
-
-    if not get_settings().upstream_request_gzip_enabled or len(raw) < UPSTREAM_GZIP_MIN_BYTES:
+    settings = get_settings()
+    if not settings.upstream_request_gzip_enabled or len(raw) < UPSTREAM_GZIP_MIN_BYTES:
         return None
-    future = asyncio.get_running_loop().run_in_executor(_GZIP_EXECUTOR, gzip.compress, raw, _GZIP_LEVEL)
+    future = asyncio.get_running_loop().run_in_executor(
+        _GZIP_EXECUTOR, gzip.compress, raw, settings.upstream_request_gzip_level
+    )
     if deadline is None:
         return await future
     try:
