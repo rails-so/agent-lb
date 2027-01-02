@@ -1,0 +1,1 @@
+Use copy-on-write shallow copies when slimming oversized upstream websocket response.create payloads to avoid repeated deep copies.
