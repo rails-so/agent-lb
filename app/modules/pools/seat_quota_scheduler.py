@@ -11,6 +11,7 @@ from pathlib import Path
 
 from app.modules.pools.grok_weekly import collect_grok_usage
 from app.modules.pools.seat_pace import record_seat_history
+from app.modules.proxy.grok_cli_quota import sync_grok_cli_accounts_quota
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,10 @@ class SeatQuotaScheduler:
                 await asyncio.to_thread(collect_grok_usage)
             except OSError:
                 logger.warning("Grok weekly usage collector failed")
+            try:
+                await sync_grok_cli_accounts_quota()
+            except Exception:
+                logger.warning("Grok CLI DB seat quota sync failed", exc_info=True)
             try:
                 await asyncio.to_thread(record_seat_history, datetime.now(UTC))
             except OSError:

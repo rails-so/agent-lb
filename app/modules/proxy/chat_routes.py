@@ -78,8 +78,17 @@ async def v1_chat_completions(
     timer = PreAttemptTimer(request)
     effective_model = effective_model_for_api_key(api_key, payload.model)
     if routes_openai_chat(effective_model):
+        from app.modules.proxy.grok_cli_routes import proxy_grok_cli_http, should_route_grok_cli
         from app.modules.proxy.openrouter_api import chat_response
 
+        if await should_route_grok_cli(request, effective_model, api_key):
+            return await proxy_grok_cli_http(
+                request,
+                upstream_path="v1/chat/completions",
+                effective_model=effective_model,
+                raw_body=await request.json(),
+                api_key=api_key,
+            )
         return await chat_response(request, effective_model, payload.stream, api_key)
     cursor_compat_client = is_cursor_compat_client(request, api_key)
     validate_model_access(api_key, effective_model)

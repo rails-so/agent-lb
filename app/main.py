@@ -31,6 +31,7 @@ from app.modules.account_schedule.scheduler import build_account_resume_schedule
 from app.modules.accounts import api as accounts_api
 from app.modules.accounts.availability_api import availability_router
 from app.modules.accounts.cache_warmer import build_accounts_cache_warmer
+from app.modules.accounts.grok_cli_import import router as grok_cli_import_router
 from app.modules.accounts.openrouter_balance_alert import build_openrouter_balance_alert_scheduler
 from app.modules.accounts.pulse import build_account_pulse_scheduler
 from app.modules.accounts.reset_credit_scheduler import build_reset_credit_auto_redeem_scheduler
@@ -56,6 +57,7 @@ from app.modules.pools.quota_warning_alert import build_quota_warning_alert_sche
 from app.modules.pools.seat_quota_scheduler import build_seat_quota_scheduler
 from app.modules.proxy import api as proxy_api
 from app.modules.proxy.gemini_routes import router as gemini_router
+from app.modules.proxy.grok_cli_routes import router as grok_cli_router
 from app.modules.proxy.meta_service import close_http_client as close_meta_http_client
 from app.modules.proxy.models_api import router as models
 from app.modules.proxy.rate_limit_cache import get_rate_limit_headers_cache
@@ -387,9 +389,11 @@ def configure_app(app: FastAPI, settings) -> None:
     app.include_router(models)
     register_muse_routes(app)
     app.include_router(gemini_router)
+    app.include_router(grok_cli_router)
     for dashboard_router in (
         audit_api.router,
         accounts_api.router,
+        grok_cli_import_router,
         availability_router,
         account_schedule_api.router,
         dashboard_api.router,

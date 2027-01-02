@@ -5,6 +5,7 @@ from app.core.providers.anthropic import ANTHROPIC_PROVIDER_NAME, AnthropicProvi
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME, GeminiProvider
 from app.core.providers.glm import GLM_PROVIDER_NAME, GlmProvider
 from app.core.providers.grok import GROK_PROVIDER_NAME, GrokProvider
+from app.core.providers.grok_cli import GROK_CLI_PROVIDER_NAME, GrokCliProvider
 from app.core.providers.kimi import KIMI_PROVIDER_NAME, KimiProvider
 from app.core.providers.openai import OPENAI_PROVIDER_NAME, OpenAIProvider
 from app.core.providers.types import Provider
@@ -22,6 +23,7 @@ _PROVIDERS: dict[str, Provider] = {
     GEMINI_PROVIDER_NAME: GeminiProvider(),
     GLM_PROVIDER_NAME: GlmProvider(),
     GROK_PROVIDER_NAME: GrokProvider(),
+    GROK_CLI_PROVIDER_NAME: GrokCliProvider(),
     KIMI_PROVIDER_NAME: KimiProvider(),
     OPENAI_PROVIDER_NAME: OpenAIProvider(),
 }

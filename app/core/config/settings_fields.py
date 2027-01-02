@@ -100,6 +100,10 @@ class SettingsFields(GeminiSettingsFields, OpenRouterSettingsFields):
     kimi_anthropic_upstream_base_url: str = "https://api.kimi.com/coding"
     abliteration_anthropic_upstream_base_url: str = "https://api.abliteration.ai"
     grok_upstream_base_url: str = "https://api.grok.com"
+    grok_cli_upstream_base_url: str = "https://cli-chat-proxy.grok.com"
+    grok_cli_cursor_upstream_base_url: str = "https://api2.cursor.sh"
+    grok_cli_model_discovery_ttl_seconds: float = 300.0
+    grok_cli_routing_strategy: str = "usage_weighted"
     kimi_oauth_token_url: str = "https://auth.kimi.com/api/oauth/token"
     kimi_oauth_client_id: str = "17e5f671-d194-4dfb-9706-5516cb48c098"
     token_refresh_timeout_seconds: float = 8.0

@@ -16,6 +16,7 @@ from app.core.openai.model_registry import get_model_registry, is_public_model
 from app.core.providers import (
     ANTHROPIC_PROVIDER_NAME,
     GEMINI_PROVIDER_NAME,
+    GROK_CLI_PROVIDER_NAME,
     GROK_PROVIDER_NAME,
     normalize_provider_name,
 )
@@ -50,6 +51,16 @@ async def _has_connected_grok_account() -> bool:
         accounts = await AccountsRepository(session).list_accounts()
         return any(
             normalize_provider_name(account.provider) == GROK_PROVIDER_NAME
+            and account.status in _CONNECTED_GROK_STATUSES
+            for account in accounts
+        )
+
+
+async def _has_connected_grok_cli_account() -> bool:
+    async with get_background_session() as session:
+        accounts = await AccountsRepository(session).list_accounts()
+        return any(
+            normalize_provider_name(account.provider) == GROK_CLI_PROVIDER_NAME
             and account.status in _CONNECTED_GROK_STATUSES
             for account in accounts
         )
@@ -131,6 +142,7 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
             ensure_gemini_models_loaded(timeout_seconds=discovery_timeout),
         )
         has_grok_account = await _has_connected_grok_account() if _api_key_permits_any_grok(api_key) else False
+        has_grok_cli_account = await _has_connected_grok_cli_account()
 
         items: list[ModelListItem] = []
         seen_ids: set[str] = set()
@@ -144,6 +156,15 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
         for model in ("deepseek-flash", "deepseek-flash-floor"):
             if allowed_models is None or model in allowed_models:
                 _append(ModelListItem(id=model, created=created, owned_by="openrouter"))
+
+        if has_grok_cli_account:
+            from app.modules.proxy.grok_cli_gateway import GrokCliGateway
+            from app.modules.proxy.grok_cli_routes import grok_cli_model_allowed_for_api_key
+
+            for grok_cli_model in await GrokCliGateway().discover_models(api_key):
+                if not grok_cli_model_allowed_for_api_key(api_key, grok_cli_model):
+                    continue
+                _append(ModelListItem(id=grok_cli_model, created=created, owned_by=GROK_CLI_PROVIDER_NAME))
 
         for profile in ANTHROPIC_COMPAT_PROFILES:
             for model in profile.listed_models:

@@ -3,7 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from app.core.providers import ANTHROPIC_PROVIDER_NAME, OPENAI_PROVIDER_NAME, normalize_provider_name
+from app.core.providers import (
+    ANTHROPIC_PROVIDER_NAME,
+    GROK_CLI_PROVIDER_NAME,
+    OPENAI_PROVIDER_NAME,
+    normalize_provider_name,
+)
 from app.core.routing_table import read_routing_table
 from app.core.utils.time import utcnow
 from app.db.models import AccountStatus
@@ -348,6 +353,7 @@ def build_pools(summaries: list[AccountSummary], *, generated_at: datetime | Non
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     grok_api_accounts = _by_provider(summaries, GROK_POOL_PROVIDER)
+    grok_cli_accounts = _by_provider(summaries, GROK_CLI_PROVIDER_NAME)
     pools = [
         _fable_pool(anthropic),
         _weekly_pool(anthropic, pool_id="anthropic-general", provider=ANTHROPIC_PROVIDER_NAME, now=now),
@@ -373,6 +379,15 @@ def build_pools(summaries: list[AccountSummary], *, generated_at: datetime | Non
             provider=ABLITERATION_POOL_PROVIDER,
         ),
     ]
+    if grok_cli_accounts:
+        pools.append(
+            _weekly_pool(
+                grok_cli_accounts,
+                pool_id="grok",
+                provider=GROK_CLI_PROVIDER_NAME,
+                now=now,
+            ).model_copy(update={"kind": "cli_seat"})
+        )
     if grok_api_accounts:
         pools.append(
             _primary_window_pool(
@@ -419,7 +434,8 @@ class PoolsService:
             plan = entry.get("plan") if isinstance(entry, dict) else None
             plan = plan if isinstance(plan, str) and plan else None
             plans.add(account.plan or plan or account.id)
-        grok = grok_pool(now=response.generated_at)
+        has_db_grok_pool = any(pool.id == "grok" for pool in response.pools)
+        grok = None if has_db_grok_pool else grok_pool(now=response.generated_at)
         gemini = gemini_pool(now=response.generated_at)
         extra = [pool for pool in (grok, gemini) if pool]
         all_pools = [*response.pools, *seat_pools, *budget_pools, *extra]

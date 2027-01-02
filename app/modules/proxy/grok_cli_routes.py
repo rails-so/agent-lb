@@ -1,0 +1,381 @@
+from __future__ import annotations
+
+import json
+import time
+from collections.abc import AsyncIterator
+from typing import Any
+
+from anyio import CancelScope
+from fastapi import APIRouter, Request, Response, Security
+from fastapi.responses import JSONResponse, StreamingResponse
+
+from app.core.auth.dependencies import validate_proxy_api_key
+from app.core.errors import openai_error
+from app.core.exceptions import ProxyModelNotAllowed
+from app.core.model_aliases import model_is_visible
+from app.core.providers import GROK_PROVIDER_NAME, normalize_provider_name
+from app.core.providers.grok import canonical_grok_model, is_grok_model
+from app.core.providers.grok_cli import GROK_CLI_PROVIDER_NAME, GROK_CLI_SEAT_XAI
+from app.db.models import AccountStatus
+from app.db.request_models import LimitType
+from app.db.session import get_background_session
+from app.modules.accounts.repository import AccountsRepository
+from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.proxy.grok_cli_gateway import GrokCliGateway, GrokCliGatewayError, GrokCliOpenedAttempt
+from app.modules.proxy.reservations import effective_model_for_api_key
+from app.modules.proxy.response_errors import logged_error_json_response
+
+router = APIRouter(prefix="/grok-cli", tags=["grok-cli"])
+
+_TAIL_BYTES = 128 * 1024
+_ACTIVE_GROK_API_STATUSES = frozenset({AccountStatus.ACTIVE, AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED})
+
+
+def get_grok_cli_gateway(request: Request) -> GrokCliGateway:
+    gateway = getattr(request.app.state, "grok_cli_gateway", None)
+    if not isinstance(gateway, GrokCliGateway):
+        gateway = GrokCliGateway()
+        request.app.state.grok_cli_gateway = gateway
+    return gateway
+
+
+def grok_cli_model_allowed_for_api_key(api_key: ApiKeyData | None, model: str) -> bool:
+    if not model_is_visible(model):
+        return False
+    if api_key is None:
+        return True
+    if api_key.enforced_model:
+        enforced = canonical_grok_model(api_key.enforced_model)
+        if enforced != canonical_grok_model(model):
+            return False
+    if not api_key.allowed_models:
+        return True
+    target = canonical_grok_model(model)
+    for allowed in api_key.allowed_models:
+        cleaned = allowed.strip().lower()
+        if cleaned in {"grok-*", "*"}:
+            return True
+        if is_grok_model(cleaned) and canonical_grok_model(cleaned) == target:
+            return True
+    return False
+
+
+def _validate_grok_cli_model_access(api_key: ApiKeyData | None, model: str) -> None:
+    if not grok_cli_model_allowed_for_api_key(api_key, model):
+        raise ProxyModelNotAllowed(f"This API key does not have access to model '{model}'")
+
+
+def _has_paid_grok_cost_limit(api_key: ApiKeyData | None, model: str) -> bool:
+    if api_key is None or not api_key.limits:
+        return False
+    target = canonical_grok_model(model)
+    for limit in api_key.limits:
+        if limit.limit_type != LimitType.COST_USD:
+            continue
+        if limit.model_filter is None:
+            continue
+        if is_grok_model(limit.model_filter) and canonical_grok_model(limit.model_filter) == target:
+            return True
+    return False
+
+
+async def _has_connected_grok_api_account() -> bool:
+    async with get_background_session() as session:
+        accounts = await AccountsRepository(session).list_accounts()
+        return any(
+            normalize_provider_name(account.provider) == GROK_PROVIDER_NAME
+            and account.status in _ACTIVE_GROK_API_STATUSES
+            for account in accounts
+        )
+
+
+async def should_route_grok_cli(
+    request: Request,
+    effective_model: str,
+    api_key: ApiKeyData | None,
+) -> bool:
+    if not is_grok_model(effective_model):
+        return False
+    explicit = (request.headers.get("x-agent-lb-provider") or "").strip().lower()
+    if explicit in {"grok_cli", "grok-cli"}:
+        return True
+    if explicit in {"grok", "grok-api"}:
+        return False
+    gateway = get_grok_cli_gateway(request)
+    if not await gateway.has_servable_accounts(api_key, seat_kind=GROK_CLI_SEAT_XAI):
+        return False
+    if _has_paid_grok_cost_limit(api_key, effective_model) and await _has_connected_grok_api_account():
+        return False
+    return True
+
+
+def _stream_attempt_body(gateway: GrokCliGateway, attempt: GrokCliOpenedAttempt) -> AsyncIterator[bytes]:
+    async def iterator() -> AsyncIterator[bytes]:
+        tail = bytearray()
+        failed = False
+        try:
+            async for chunk in attempt.response.content.iter_any():
+                if not chunk:
+                    continue
+                tail.extend(chunk)
+                if len(tail) > _TAIL_BYTES:
+                    del tail[:-_TAIL_BYTES]
+                yield chunk
+        except BaseException:
+            failed = True
+            raise
+        finally:
+            with CancelScope(shield=True):
+                await gateway.finish(attempt, tail=bytes(tail), failed=failed)
+
+    return iterator()
+
+
+def _error_response(request: Request, exc: GrokCliGatewayError) -> Response:
+    error_type = {
+        401: "authentication_error",
+        403: "permission_error",
+        429: "rate_limit_error",
+    }.get(exc.status_code, "invalid_request_error" if exc.status_code < 500 else "server_error")
+    return logged_error_json_response(
+        request,
+        exc.status_code,
+        openai_error(exc.code, exc.message, error_type=error_type),
+    )
+
+
+async def proxy_grok_cli_http(
+    request: Request,
+    *,
+    upstream_path: str,
+    effective_model: str,
+    raw_body: dict[str, Any],
+    api_key: ApiKeyData | None,
+) -> Response:
+    _validate_grok_cli_model_access(api_key, effective_model)
+    body = dict(raw_body)
+    body["model"] = effective_model
+    encoded = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    gateway = get_grok_cli_gateway(request)
+    try:
+        attempt = await gateway.open_request(
+            method="POST",
+            path=upstream_path,
+            raw_body=encoded,
+            inbound_headers=request.headers,
+            model=effective_model,
+            api_key=api_key,
+            parsed_body=body,
+            cursor_passthrough=False,
+            transport="grok-cli",
+        )
+    except GrokCliGatewayError as exc:
+        return _error_response(request, exc)
+
+    stream_requested = bool(body.get("stream")) or "text/event-stream" in attempt.media_type.lower()
+    if stream_requested:
+        return StreamingResponse(
+            _stream_attempt_body(gateway, attempt),
+            status_code=attempt.status_code,
+            media_type=attempt.media_type,
+            headers=attempt.headers,
+        )
+    try:
+        content = await attempt.response.read()
+    except BaseException:
+        with CancelScope(shield=True):
+            await gateway.finish(attempt, tail=b"", failed=True)
+        raise
+    await gateway.finish(attempt, tail=content, failed=False)
+    return Response(
+        content=content,
+        status_code=attempt.status_code,
+        media_type=attempt.media_type,
+        headers=attempt.headers,
+    )
+
+
+async def _parse_json_object(request: Request) -> tuple[dict[str, Any] | None, Response | None]:
+    raw = await request.body()
+    try:
+        parsed = json.loads(raw or b"{}")
+    except ValueError:
+        return None, logged_error_json_response(
+            request,
+            400,
+            openai_error("invalid_request_error", "Request body is not valid JSON.", error_type="invalid_request_error"),
+        )
+    if not isinstance(parsed, dict):
+        return None, logged_error_json_response(
+            request,
+            400,
+            openai_error(
+                "invalid_request_error", "Request body must be a JSON object.", error_type="invalid_request_error"
+            ),
+        )
+    return parsed, None
+
+
+@router.get("/v1/models")
+async def list_grok_cli_models(
+    request: Request,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    gateway = get_grok_cli_gateway(request)
+    models = await gateway.discover_models(api_key)
+    created = int(time.time())
+    data = [
+        {
+            "id": model_id,
+            "object": "model",
+            "created": created,
+            "owned_by": GROK_CLI_PROVIDER_NAME,
+        }
+        for model_id in models
+        if grok_cli_model_allowed_for_api_key(api_key, model_id)
+    ]
+    return JSONResponse({"object": "list", "data": data})
+
+
+@router.get("/v1/models/{model_id:path}")
+async def retrieve_grok_cli_model(
+    request: Request,
+    model_id: str,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    gateway = get_grok_cli_gateway(request)
+    models = await gateway.discover_models(api_key)
+    if model_id in models and grok_cli_model_allowed_for_api_key(api_key, model_id):
+        return JSONResponse(
+            {
+                "id": model_id,
+                "object": "model",
+                "created": int(time.time()),
+                "owned_by": GROK_CLI_PROVIDER_NAME,
+            }
+        )
+    return JSONResponse(
+        status_code=404,
+        content=openai_error(
+            "model_not_found",
+            f"The model '{model_id}' does not exist or you do not have access to it.",
+            error_type="invalid_request_error",
+        ),
+    )
+
+
+@router.post("/v1/responses")
+async def grok_cli_responses(
+    request: Request,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    body, error = await _parse_json_object(request)
+    if error is not None or body is None:
+        assert error is not None
+        return error
+    raw_model = body.get("model")
+    if not isinstance(raw_model, str) or not raw_model.strip():
+        return logged_error_json_response(
+            request,
+            400,
+            openai_error("invalid_request_error", "model is required", error_type="invalid_request_error"),
+        )
+    effective_model = effective_model_for_api_key(api_key, raw_model.strip())
+    return await proxy_grok_cli_http(
+        request,
+        upstream_path="v1/responses",
+        effective_model=effective_model,
+        raw_body=body,
+        api_key=api_key,
+    )
+
+
+@router.post("/v1/chat/completions")
+async def grok_cli_chat_completions(
+    request: Request,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    body, error = await _parse_json_object(request)
+    if error is not None or body is None:
+        assert error is not None
+        return error
+    raw_model = body.get("model")
+    if not isinstance(raw_model, str) or not raw_model.strip():
+        return logged_error_json_response(
+            request,
+            400,
+            openai_error("invalid_request_error", "model is required", error_type="invalid_request_error"),
+        )
+    effective_model = effective_model_for_api_key(api_key, raw_model.strip())
+    return await proxy_grok_cli_http(
+        request,
+        upstream_path="v1/chat/completions",
+        effective_model=effective_model,
+        raw_body=body,
+        api_key=api_key,
+    )
+
+
+@router.post("/v1/messages")
+async def grok_cli_messages(
+    request: Request,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    body, error = await _parse_json_object(request)
+    if error is not None or body is None:
+        assert error is not None
+        return error
+    raw_model = body.get("model")
+    if not isinstance(raw_model, str) or not raw_model.strip():
+        return logged_error_json_response(
+            request,
+            400,
+            openai_error("invalid_request_error", "model is required", error_type="invalid_request_error"),
+        )
+    effective_model = effective_model_for_api_key(api_key, raw_model.strip())
+    return await proxy_grok_cli_http(
+        request,
+        upstream_path="v1/messages",
+        effective_model=effective_model,
+        raw_body=body,
+        api_key=api_key,
+    )
+
+
+@router.api_route("/cursor/{path:path}", methods=["GET", "POST"])
+async def grok_cli_cursor_passthrough(
+    request: Request,
+    path: str,
+    api_key: ApiKeyData | None = Security(validate_proxy_api_key),
+) -> Response:
+    raw = await request.body()
+    query = request.scope.get("query_string", b"").decode("ascii", "ignore")
+    full_path = f"{path}?{query}" if query else path
+    parsed: dict[str, Any] | None = None
+    try:
+        candidate = json.loads(raw) if raw else None
+        if isinstance(candidate, dict):
+            parsed = candidate
+    except ValueError:
+        parsed = None
+    gateway = get_grok_cli_gateway(request)
+    try:
+        attempt = await gateway.open_request(
+            method=request.method,
+            path=full_path,
+            raw_body=raw,
+            inbound_headers=request.headers,
+            model=str((parsed or {}).get("model") or "grok-cli-cursor"),
+            api_key=api_key,
+            parsed_body=parsed,
+            cursor_passthrough=True,
+            transport="grok-cli-cursor",
+        )
+    except GrokCliGatewayError as exc:
+        return _error_response(request, exc)
+    return StreamingResponse(
+        _stream_attempt_body(gateway, attempt),
+        status_code=attempt.status_code,
+        media_type=attempt.media_type,
+        headers=attempt.headers,
+    )

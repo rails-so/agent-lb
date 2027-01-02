@@ -16,6 +16,7 @@ from app.core.providers.anthropic_compat import (
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME, GeminiProvider
 from app.core.providers.glm import GLM_DEFAULT_PLAN, GLM_PROVIDER_NAME, GlmProvider
 from app.core.providers.grok import GROK_DEFAULT_PLAN, GROK_PROVIDER_NAME, GrokProvider
+from app.core.providers.grok_cli import GROK_CLI_DEFAULT_PLAN, GROK_CLI_PROVIDER_NAME, GrokCliProvider
 from app.core.providers.kimi import KIMI_DEFAULT_PLAN, KIMI_PROVIDER_NAME, KimiProvider
 from app.core.providers.openai import OPENAI_PROVIDER_NAME, OpenAIProvider
 from app.core.providers.registry import ProviderLookupError, get_provider, list_provider_names, normalize_provider_name
@@ -29,6 +30,8 @@ __all__ = [
     "GEMINI_PROVIDER_NAME",
     "GLM_DEFAULT_PLAN",
     "GLM_PROVIDER_NAME",
+    "GROK_CLI_DEFAULT_PLAN",
+    "GROK_CLI_PROVIDER_NAME",
     "GROK_DEFAULT_PLAN",
     "GROK_PROVIDER_NAME",
     "KIMI_DEFAULT_PLAN",
@@ -41,6 +44,7 @@ __all__ = [
     "AnthropicProvider",
     "GeminiProvider",
     "GlmProvider",
+    "GrokCliProvider",
     "GrokProvider",
     "KimiProvider",
     "OpenAIProvider",
