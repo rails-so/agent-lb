@@ -296,8 +296,11 @@ async def import_grok_cli_seats(
             )
             saved = await repo.upsert_account_slot(account, preserve_unknown_workspace_duplicates=True)
             existing_accounts.append(saved)
-        alias = entry.get("alias") or f"Grok CLI ({seat_kind})"
-        if isinstance(alias, str) and alias.strip():
+        explicit_alias = entry.get("alias")
+        alias = explicit_alias if isinstance(explicit_alias, str) and explicit_alias.strip() else (
+            None if matched is not None and saved.alias else f"Grok CLI ({seat_kind})"
+        )
+        if alias is not None:
             await repo.update_alias(saved.id, alias.strip())
             saved.alias = alias.strip()
         results.append(

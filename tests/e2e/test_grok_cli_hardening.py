@@ -32,6 +32,7 @@ class _HardeningState:
         self.token_status: dict[str, int] = {}
         self.token_raw_error: dict[str, tuple[int, bytes]] = {}
         self.large_json_tokens: set[str] = set()
+        self.no_usage_tokens: set[str] = set()
         self.redirect_tokens: set[str] = set()
 
 
@@ -90,8 +91,9 @@ class _HardeningHandler(BaseHTTPRequestHandler):
             "id": f"resp-{token}",
             "model": "grok-4.7",
             "served_by_token": token,
-            "usage": {"input_tokens": 10, "output_tokens": 5},
         }
+        if token not in _STATE.no_usage_tokens:
+            payload["usage"] = {"input_tokens": 10, "output_tokens": 5}
         if token in _STATE.large_json_tokens:
             payload["padding"] = "x" * 210_000
         raw = json.dumps(payload).encode("utf-8")
@@ -423,6 +425,19 @@ async def test_grok_cli_rotation_probe_cursor_bypass_and_edge_cases(async_client
     )
     assert r_enforced.status_code == 403
 
+    for bypass_body in (
+        b'{"model":"grok-4.7","modelDetails":{"modelName":"claude-opus-5"}}',
+        b'{"model":"grok-4.7","modelDetails":{"model_name":"claude-opus-5"}}',
+        b'{"model":"grok-4.7","model_details":{"model_name":"claude-opus-5"}}',
+        b'{"model":"grok-4.7","model":"claude-opus-5"}',
+    ):
+        r_bypass = await async_client.post(
+            "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat",
+            headers={"Authorization": f"Bearer {key_allowed}", "content-type": "application/json"},
+            content=bypass_body,
+        )
+        assert r_bypass.status_code == 403
+
     r_ok_cursor = await async_client.post(
         "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat?key=should-be-stripped",
         headers={"Authorization": f"Bearer {key_allowed}"},
@@ -430,6 +445,24 @@ async def test_grok_cli_rotation_probe_cursor_bypass_and_edge_cases(async_client
     )
     assert r_ok_cursor.status_code == 200, r_ok_cursor.text
     assert _STATE.requests[-1][1] == "/aiserver.v1.ChatService/StreamUnifiedChat"
+
+    _STATE.no_usage_tokens.add("CURSOR-GATE-1")
+    no_usage_key = (
+        await async_client.post(
+            "/api/api-keys/",
+            json={
+                "name": "cursor-no-usage-cap",
+                "limits": [{"limitType": "total_tokens", "limitWindow": "daily", "maxValue": 100000}],
+            },
+        )
+    ).json()["key"]
+    for _ in range(15):
+        r_nu = await async_client.post(
+            "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat",
+            headers={"Authorization": f"Bearer {no_usage_key}"},
+            json={"model": "grok-4.7"},
+        )
+        assert r_nu.status_code == 200, r_nu.text
 
     _STATE.large_json_tokens.add("HEALTHY-FAILOVER")
     capped_key = (

@@ -166,7 +166,12 @@ def _extract_usage_from_json_text(text: str) -> tuple[int | None, int | None]:
     if not isinstance(payload, dict):
         return None, None
     response = payload.get("response") if isinstance(payload.get("response"), dict) else None
-    usage = (response.get("usage") if response else None) or payload.get("usage")
+    message = payload.get("message") if isinstance(payload.get("message"), dict) else None
+    usage = (
+        (response.get("usage") if response else None)
+        or (message.get("usage") if message else None)
+        or payload.get("usage")
+    )
     if not isinstance(usage, dict):
         return None, None
     inp = usage.get("input_tokens") if isinstance(usage.get("input_tokens"), int) else usage.get("prompt_tokens")
@@ -280,7 +285,7 @@ async def settle_grok_cli_reservation(
     try:
         has_observed = bool(input_tokens or output_tokens)
         if not has_observed:
-            if succeeded and fallback_input_tokens > 0 and reservation.items:
+            if succeeded and fallback_input_tokens > 0:
                 input_tokens = fallback_input_tokens
                 output_tokens = 0
             else:

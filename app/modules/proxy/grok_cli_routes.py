@@ -382,19 +382,30 @@ async def grok_cli_messages(
     )
 
 
-def _extract_cursor_model(parsed: dict[str, Any] | None) -> str | None:
-    if not isinstance(parsed, dict):
-        return None
-    direct = parsed.get("model")
-    if isinstance(direct, str) and direct.strip():
-        return direct.strip()
-    for container_key, field_key in (("modelDetails", "modelName"), ("model_details", "model_name")):
-        nested = parsed.get(container_key)
-        if isinstance(nested, dict):
-            val = nested.get(field_key)
-            if isinstance(val, str) and val.strip():
-                return val.strip()
-    return None
+class _DuplicateJsonKeyError(ValueError):
+    pass
+
+
+def _strict_json_pairs_hook(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise _DuplicateJsonKeyError(key)
+        result[key] = value
+    return result
+
+
+def _collect_cursor_models(node: Any, found: list[Any]) -> None:
+    if isinstance(node, dict):
+        for key, value in node.items():
+            if key in {"model", "modelName", "model_name"}:
+                found.append(value)
+            elif isinstance(value, (dict, list)):
+                _collect_cursor_models(value, found)
+    elif isinstance(node, list):
+        for item in node:
+            if isinstance(item, (dict, list)):
+                _collect_cursor_models(item, found)
 
 
 @router.api_route("/cursor/{path:path}", methods=["POST"])
@@ -416,23 +427,36 @@ async def grok_cli_cursor_passthrough(
         )
     raw = await request.body()
     parsed: dict[str, Any] | None = None
+    duplicate_json_key = False
     try:
-        candidate = json.loads(raw) if raw else None
+        candidate = json.loads(raw, object_pairs_hook=_strict_json_pairs_hook) if raw else None
         if isinstance(candidate, dict):
             parsed = candidate
+    except _DuplicateJsonKeyError:
+        duplicate_json_key = True
     except ValueError:
         parsed = None
-    extracted_model = _extract_cursor_model(parsed)
+
+    raw_models: list[Any] = []
+    if parsed is not None:
+        _collect_cursor_models(parsed, raw_models)
     has_model_restriction = api_key is not None and (bool(api_key.allowed_models) or bool(api_key.enforced_model))
     if has_model_restriction:
-        if extracted_model is None:
+        if duplicate_json_key or parsed is None or not raw_models:
             raise ProxyModelNotAllowed(
-                "Restricted API keys must send a JSON body with an explicit allowed model for Cursor passthrough"
+                "Restricted API keys must send a valid JSON body with explicit allowed model fields for Cursor passthrough"
             )
-        _validate_grok_cli_model_access(api_key, extracted_model)
-        effective_model = extracted_model
+        checked_models: list[str] = []
+        for candidate_model in raw_models:
+            if not isinstance(candidate_model, str) or not candidate_model.strip():
+                raise ProxyModelNotAllowed("Invalid model field in Cursor passthrough payload")
+            cleaned = candidate_model.strip()
+            _validate_grok_cli_model_access(api_key, cleaned)
+            checked_models.append(cleaned)
+        effective_model = checked_models[0]
     else:
-        effective_model = extracted_model or "grok-4.7"
+        first_str = next((m.strip() for m in raw_models if isinstance(m, str) and m.strip()), None)
+        effective_model = first_str or "grok-4.7"
         _validate_grok_cli_model_access(api_key, effective_model)
     reservation = await enforce_request_limits(
         api_key,
