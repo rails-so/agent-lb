@@ -29,6 +29,7 @@ from app.modules.request_logs.repository import RequestLogsRepository
 GLM_POOL_PROVIDER = "glm"
 KIMI_POOL_PROVIDER = "kimi"
 ABLITERATION_POOL_PROVIDER = "abliteration"
+GROK_POOL_PROVIDER = "grok"
 
 
 _OK_HEADROOM_PERCENT = 25.0
@@ -346,33 +347,43 @@ def build_pools(summaries: list[AccountSummary], *, generated_at: datetime | Non
     now = generated_at or utcnow()
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
+    grok_api_accounts = _by_provider(summaries, GROK_POOL_PROVIDER)
+    pools = [
+        _fable_pool(anthropic),
+        _weekly_pool(anthropic, pool_id="anthropic-general", provider=ANTHROPIC_PROVIDER_NAME, now=now),
+        _weekly_pool(
+            _by_provider(summaries, OPENAI_PROVIDER_NAME),
+            pool_id="openai-codex",
+            provider=OPENAI_PROVIDER_NAME,
+            now=now,
+        ),
+        _primary_window_pool(
+            _by_provider(summaries, KIMI_POOL_PROVIDER),
+            pool_id="kimi",
+            provider=KIMI_POOL_PROVIDER,
+        ),
+        _primary_window_pool(
+            _by_provider(summaries, GLM_POOL_PROVIDER),
+            pool_id="glm",
+            provider=GLM_POOL_PROVIDER,
+        ),
+        _primary_window_pool(
+            _by_provider(summaries, ABLITERATION_POOL_PROVIDER),
+            pool_id="abliteration",
+            provider=ABLITERATION_POOL_PROVIDER,
+        ),
+    ]
+    if grok_api_accounts:
+        pools.append(
+            _primary_window_pool(
+                grok_api_accounts,
+                pool_id="grok-api",
+                provider=GROK_POOL_PROVIDER,
+            )
+        )
     return PoolsResponse(
         generated_at=now,
-        pools=[
-            _fable_pool(anthropic),
-            _weekly_pool(anthropic, pool_id="anthropic-general", provider=ANTHROPIC_PROVIDER_NAME, now=now),
-            _weekly_pool(
-                _by_provider(summaries, OPENAI_PROVIDER_NAME),
-                pool_id="openai-codex",
-                provider=OPENAI_PROVIDER_NAME,
-                now=now,
-            ),
-            _primary_window_pool(
-                _by_provider(summaries, KIMI_POOL_PROVIDER),
-                pool_id="kimi",
-                provider=KIMI_POOL_PROVIDER,
-            ),
-            _primary_window_pool(
-                _by_provider(summaries, GLM_POOL_PROVIDER),
-                pool_id="glm",
-                provider=GLM_POOL_PROVIDER,
-            ),
-            _primary_window_pool(
-                _by_provider(summaries, ABLITERATION_POOL_PROVIDER),
-                pool_id="abliteration",
-                provider=ABLITERATION_POOL_PROVIDER,
-            ),
-        ],
+        pools=pools,
     )
 
 

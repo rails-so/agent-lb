@@ -12,7 +12,7 @@ from app.core.config.settings import get_settings
 from app.core.exceptions import ProxyAuthError, ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.metrics import prometheus as prom
 from app.core.parsed_body import ParsedBodyRoute
-from app.core.providers import get_anthropic_compat_profile
+from app.core.providers import GROK_PROVIDER_NAME, get_anthropic_compat_profile
 from app.core.types import JsonValue
 from app.core.upload_admission import is_headless_claude_user_agent
 from app.core.utils.client_session import get_caller_seat, get_client_session_id
@@ -139,6 +139,12 @@ async def v1_messages(
     resolved_request = await context.service.resolve_message_request(payload)
     payload = resolved_request.payload
     validate_model_access(api_key, payload.model)
+    if resolved_request.provider_name == GROK_PROVIDER_NAME:
+        return anthropic_error_response(
+            400,
+            "invalid_request_error",
+            "Grok API models use /v1/responses or /v1/chat/completions.",
+        )
     warn_untagged_headless_opus(request, payload.model)
     held = await start_gate.held_start(request.headers, payload)
     if held is not None:

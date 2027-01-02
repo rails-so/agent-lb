@@ -6,6 +6,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only, selectinload
 
+from app.core.providers.grok import is_grok_model
 from app.core.utils.time import utcnow
 from app.db.access_models import ApiKeyUsageReservation, ApiKeyUsageReservationItem
 from app.db.models import Account, AccountStatus
@@ -297,15 +298,17 @@ class ApiKeysRepository(ApiKeyUsageQueries, ApiKeyReservations):
             while True:
                 async with sqlite_writer_section(self._session):
                     result = await self._session.execute(
-                        select(ApiKeyUsageReservation.id)
+                        select(ApiKeyUsageReservation.id, ApiKeyUsageReservation.model)
                         .where(ApiKeyUsageReservation.status == "reserved")
                         .where(ApiKeyUsageReservation.updated_at < cutoff)
                         .order_by(ApiKeyUsageReservation.updated_at.asc())
                         .limit(batch_size)
                     )
-                    reservation_ids = list(result.scalars().all())
-                    if not reservation_ids:
+                    rows = list(result.all())
+                    if not rows:
                         break
+                    reservation_ids = [row.id for row in rows]
+                    models_by_id = {row.id: row.model for row in rows}
 
                     item_result = await self._session.execute(
                         select(
@@ -332,29 +335,40 @@ class ApiKeysRepository(ApiKeyUsageQueries, ApiKeyReservations):
                         )
 
                     for reservation_id in reservation_ids:
+                        keep_spent = is_grok_model(models_by_id.get(reservation_id))
+                        items = items_by_reservation_id[reservation_id]
+                        cost_microdollars = (
+                            max(
+                                (item.reserved_delta for item in items if item.limit_type == LimitType.COST_USD),
+                                default=None,
+                            )
+                            if keep_spent
+                            else None
+                        )
                         claimed = await self._session.execute(
                             update(ApiKeyUsageReservation)
                             .where(ApiKeyUsageReservation.id == reservation_id)
                             .where(ApiKeyUsageReservation.status == "reserved")
                             .where(ApiKeyUsageReservation.updated_at < cutoff)
                             .values(
-                                status="released",
+                                status="failed" if keep_spent else "released",
                                 input_tokens=None,
                                 output_tokens=None,
                                 cached_input_tokens=None,
-                                cost_microdollars=None,
+                                cost_microdollars=cost_microdollars,
                             )
                             .returning(ApiKeyUsageReservation.id)
                         )
                         if claimed.scalar_one_or_none() is None:
                             continue
 
-                        for item in items_by_reservation_id[reservation_id]:
-                            await self.adjust_reserved_usage(
-                                item.limit_id,
-                                delta=-item.reserved_delta,
-                                expected_reset_at=item.expected_reset_at,
-                            )
+                        for item in items:
+                            if not keep_spent:
+                                await self.adjust_reserved_usage(
+                                    item.limit_id,
+                                    delta=-item.reserved_delta,
+                                    expected_reset_at=item.expected_reset_at,
+                                )
                             await self.upsert_reservation_item_actual(
                                 reservation_id,
                                 item=UsageReservationItemData(
@@ -364,7 +378,7 @@ class ApiKeysRepository(ApiKeyUsageQueries, ApiKeyReservations):
                                     expected_reset_at=item.expected_reset_at,
                                     actual_delta=item.actual_delta,
                                 ),
-                                actual_delta=0,
+                                actual_delta=item.reserved_delta if keep_spent else 0,
                             )
                         released_count += 1
                     await self._session.commit()

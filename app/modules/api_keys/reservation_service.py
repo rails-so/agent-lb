@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from decimal import Decimal
+from math import ceil
 
 from sqlalchemy.exc import OperationalError
 
+from app.core.providers.grok import is_grok_model
+from app.core.providers.grok_budget import GrokRequestBudget
 from app.db.request_models import LimitType
 from app.db.session import sqlite_writer_section
 from app.modules.api_keys.key_validation import _ensure_valid_api_key_row, _lazy_reset_expired_limits
@@ -17,6 +21,7 @@ from app.modules.api_keys.reservation_pricing import (  # noqa: I001  # fmt: ski
     _model_has_list_price,
     _next_usage_reservation_id,
     _normalize_request_usage_budget,
+    _plan_grok_cost_reservation,
     _rate_limit_exceeded_error,
     _reserve_delta_for_limit,
 )
@@ -41,6 +46,7 @@ class ApiKeyReservationService:
         request_service_tier: str | None = None,
         request_usage_budget: ApiKeyRequestUsageBudget | None = None,
         request_is_file_operation: bool = False,
+        grok_budget: GrokRequestBudget | None = None,
     ) -> ApiKeyUsageReservationData:
         for attempt in range(_SQLITE_BUSY_RETRY_ATTEMPTS):
             try:
@@ -50,6 +56,7 @@ class ApiKeyReservationService:
                     request_service_tier=request_service_tier,
                     request_usage_budget=request_usage_budget,
                     request_is_file_operation=request_is_file_operation,
+                    grok_budget=grok_budget,
                 )
             except OperationalError as exc:
                 await self._repository.rollback()
@@ -67,6 +74,7 @@ class ApiKeyReservationService:
         request_service_tier: str | None,
         request_usage_budget: ApiKeyRequestUsageBudget | None,
         request_is_file_operation: bool = False,
+        grok_budget: GrokRequestBudget | None = None,
     ) -> ApiKeyUsageReservationData:
         now = self._now()
         async with sqlite_writer_section(self._repository.session):
@@ -80,7 +88,17 @@ class ApiKeyReservationService:
 
             reservation_items: list[UsageReservationItemData] = []
             normalized_usage_budget = _normalize_request_usage_budget(request_usage_budget)
+            grok_cost_reserve: int | None = None
+            effective_output_tokens: int | None = None
             try:
+                if is_grok_model(request_model):
+                    effective_output_tokens, grok_cost_reserve = _plan_grok_cost_reservation(
+                        refreshed.limits,
+                        request_model=request_model,
+                        normalized_usage_budget=normalized_usage_budget,
+                        request_usage_budget=request_usage_budget,
+                        grok_budget=grok_budget,
+                    )
                 for limit in refreshed.limits:
                     if (
                         request_is_file_operation
@@ -102,12 +120,15 @@ class ApiKeyReservationService:
                         )
                     if limit.current_value >= limit.max_value:
                         raise _rate_limit_exceeded_error(limit)
-                    reserve_delta = _reserve_delta_for_limit(
-                        limit,
-                        request_model=request_model,
-                        request_service_tier=request_service_tier,
-                        request_usage_budget=normalized_usage_budget,
-                    )
+                    if limit.limit_type == LimitType.COST_USD and grok_cost_reserve is not None:
+                        reserve_delta = grok_cost_reserve
+                    else:
+                        reserve_delta = _reserve_delta_for_limit(
+                            limit,
+                            request_model=request_model,
+                            request_service_tier=request_service_tier,
+                            request_usage_budget=normalized_usage_budget,
+                        )
                     if reserve_delta > 0:
                         result = await self._repository.try_reserve_usage(
                             limit.id,
@@ -141,6 +162,7 @@ class ApiKeyReservationService:
             reservation_id=reservation_id,
             key_id=key_id,
             model=request_model or "",
+            effective_output_tokens=effective_output_tokens,
         )
 
     async def finalize_usage_reservation(
@@ -156,6 +178,8 @@ class ApiKeyReservationService:
         cache_read_input_tokens: int | None = None,
         cache_creation_tier: str | None = None,
         cache_creation_1h_input_tokens: int | None = None,
+        upstream_cost_usd: float | None = None,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         for attempt in range(_SQLITE_BUSY_RETRY_ATTEMPTS):
             try:
@@ -171,6 +195,8 @@ class ApiKeyReservationService:
                     cache_read_input_tokens=cache_read_input_tokens,
                     cache_creation_tier=cache_creation_tier,
                     cache_creation_1h_input_tokens=cache_creation_1h_input_tokens,
+                    upstream_cost_usd=upstream_cost_usd,
+                    keep_at_least_reserved=keep_at_least_reserved,
                 )
                 return
             except OperationalError as exc:
@@ -225,6 +251,8 @@ class ApiKeyReservationService:
         cache_read_input_tokens: int | None = None,
         cache_creation_tier: str | None = None,
         cache_creation_1h_input_tokens: int | None = None,
+        upstream_cost_usd: float | None = None,
+        keep_at_least_reserved: bool = False,
     ) -> None:
         async with sqlite_writer_section(self._repository.session):
             reservation = await self._repository.get_usage_reservation(reservation_id)
@@ -254,6 +282,9 @@ class ApiKeyReservationService:
                 cache_creation_tier=cache_creation_tier,
                 cache_creation_1h_input_tokens=cache_creation_1h_input_tokens,
             )
+            if is_grok_model(model) and upstream_cost_usd is not None and upstream_cost_usd >= 0:
+                upstream_microdollars = int(ceil(Decimal(str(upstream_cost_usd)) * Decimal(1_000_000)))
+                cost_microdollars = max(cost_microdollars or 0, upstream_microdollars)
 
             consumed_tokens = (
                 effective_input_tokens
@@ -275,6 +306,8 @@ class ApiKeyReservationService:
                             output_tokens=effective_output_tokens,
                             cost_microdollars=cost_microdollars or 0,
                         )
+                        if item.limit_type == LimitType.COST_USD and keep_at_least_reserved:
+                            actual_delta = max(actual_delta, item.reserved_delta)
                     delta = actual_delta - item.reserved_delta
                     if delta != 0:
                         await self._repository.adjust_reserved_usage(
@@ -317,10 +350,16 @@ class ApiKeyReservationService:
 
         raise RuntimeError("unreachable")
 
+    async def forfeit_usage_reservation(self, reservation_id: str) -> None:
+        await self._abandon_usage_reservation(reservation_id, keep_spent=True)
+
     async def release_usage_reservation(self, reservation_id: str) -> None:
+        await self._abandon_usage_reservation(reservation_id, keep_spent=False)
+
+    async def _abandon_usage_reservation(self, reservation_id: str, *, keep_spent: bool) -> None:
         for attempt in range(_SQLITE_BUSY_RETRY_ATTEMPTS):
             try:
-                await self._release_usage_reservation_once(reservation_id)
+                await self._abandon_usage_reservation_once(reservation_id, keep_spent=keep_spent)
                 return
             except OperationalError as exc:
                 await self._repository.rollback()
@@ -330,7 +369,7 @@ class ApiKeyReservationService:
 
         raise RuntimeError("unreachable")
 
-    async def _release_usage_reservation_once(self, reservation_id: str) -> None:
+    async def _abandon_usage_reservation_once(self, reservation_id: str, *, keep_spent: bool) -> None:
         async with sqlite_writer_section(self._repository.session):
             reservation = await self._repository.get_usage_reservation(reservation_id)
             if reservation is None or reservation.status != "reserved":
@@ -339,32 +378,43 @@ class ApiKeyReservationService:
             claimed = await self._repository.transition_usage_reservation_status(
                 reservation_id,
                 expected_status="reserved",
-                new_status="released",
+                new_status="settling" if keep_spent else "released",
             )
             if not claimed:
                 await self._repository.rollback()
                 return
 
             try:
-                for item in reservation.items:
-                    await self._repository.adjust_reserved_usage(
-                        item.limit_id,
-                        delta=-item.reserved_delta,
-                        expected_reset_at=item.expected_reset_at,
+                cost_microdollars = (
+                    max(
+                        (item.reserved_delta for item in reservation.items if item.limit_type == LimitType.COST_USD),
+                        default=None,
                     )
+                    if keep_spent
+                    else None
+                )
+                for item in reservation.items:
+                    if not keep_spent:
+                        await self._repository.adjust_reserved_usage(
+                            item.limit_id,
+                            delta=-item.reserved_delta,
+                            expected_reset_at=item.expected_reset_at,
+                        )
                     await self._repository.upsert_reservation_item_actual(
                         reservation_id,
                         item=item,
-                        actual_delta=0,
+                        actual_delta=item.reserved_delta if keep_spent else 0,
                     )
                 await self._repository.settle_usage_reservation(
                     reservation_id,
-                    status="released",
+                    status="failed" if keep_spent else "released",
                     input_tokens=None,
                     output_tokens=None,
                     cached_input_tokens=None,
-                    cost_microdollars=None,
+                    cost_microdollars=cost_microdollars,
                 )
+                if keep_spent:
+                    await self._repository.update_last_used(reservation.api_key_id, commit=False)
                 await self._repository.commit()
             except Exception:
                 await self._repository.rollback()

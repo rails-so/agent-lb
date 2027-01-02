@@ -55,6 +55,7 @@ class ConnectRetryingResponse:
         self._first_byte_seconds = first_byte_seconds
         self._sleep_fn = sleep_fn
         self._context: AsyncContextManager[aiohttp.ClientResponse] | None = None
+        self.retried = False
 
     async def __aenter__(self) -> aiohttp.ClientResponse:
         bound = asyncio.timeout_at(self._first_byte_deadline)
@@ -82,6 +83,7 @@ class ConnectRetryingResponse:
             except upstream_body.CompressionDeadlineExceeded as exc:
                 raise compression_deadline_error() from exc
             except CONNECT_ERRORS as exc:
+                self.retried = True
                 last_error = exc
                 logger.warning(
                     "upstream_connect_failed provider=%s attempt=%d/%d error=%s",

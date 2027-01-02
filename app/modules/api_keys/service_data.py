@@ -78,6 +78,12 @@ class ApiKeyUnpricedModelError(ValueError):
         )
 
 
+class ApiKeyCostCapRequiredError(ValueError):
+    def __init__(self, *, model: str) -> None:
+        self.model = model
+        super().__init__(f"Model {model!r} requires a hard per-key cost_usd spend cap; request refused")
+
+
 @dataclass(frozen=True, slots=True)
 class ApiKeyRequestUsageBudget:
     input_tokens: int | None = None
@@ -199,6 +205,7 @@ class ApiKeyUsageReservationData:
     reservation_id: str
     key_id: str
     model: str
+    effective_output_tokens: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

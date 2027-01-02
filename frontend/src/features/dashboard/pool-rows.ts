@@ -78,6 +78,8 @@ export type AccountPlan = {
 };
 
 const MODEL_LABELS: Record<string, string> = {
+  "grok-5-beta": "Grok 5 Beta",
+  "grok-4.7": "Grok 4.7",
   "grok-4.7-low": "Grok 4.7 low",
   "grok-4.7-medium": "Grok 4.7 medium",
   "gpt-6.1-sol": "GPT-6.1 Sol",

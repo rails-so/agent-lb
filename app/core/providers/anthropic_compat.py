@@ -161,6 +161,32 @@ ANTHROPIC_COMPAT_PROFILES: tuple[AnthropicCompatProfile, ...] = (
             "abliterated-model",
         ),
     ),
+    AnthropicCompatProfile(
+        provider_name="grok",
+        model_prefixes=("grok-",),
+        messages_quota_key="grok_api",
+        messages_thinking_quota_key="grok_api",
+        count_tokens_quota_key="grok_count_tokens",
+        sticky_prefix="grok",
+        label="Grok",
+        no_available_accounts_code="no_available_grok_accounts",
+        quota_cooldown_code="grok_quota_cooldown",
+        other_provider_routing_message="OpenAI and Anthropic accounts are not eligible for Grok routing.",
+        upstream_settings_attr="grok_upstream_base_url",
+        default_probe_model="grok-4.7",
+        import_defaults=AnthropicCompatImportDefaults(
+            email="grok@x.ai",
+            alias="Grok API",
+            plan_type="grok-api",
+            account_id_seed="xai_grok_api",
+        ),
+        supports_upstream_count_tokens=False,
+        serves_openai_chat=True,
+        listed_models=(
+            "grok-5-beta",
+            "grok-4.7",
+        ),
+    ),
 )
 
 _PROFILES_BY_PROVIDER = {profile.provider_name: profile for profile in ANTHROPIC_COMPAT_PROFILES}
@@ -187,3 +213,7 @@ def provider_name_for_anthropic_model(model: str) -> str:
 
 def routes_openai_chat(model: str) -> bool:
     return get_anthropic_compat_profile(provider_name_for_anthropic_model(model)).serves_openai_chat
+
+
+def routes_grok_responses(model: str) -> bool:
+    return provider_name_for_anthropic_model(model) == "grok"

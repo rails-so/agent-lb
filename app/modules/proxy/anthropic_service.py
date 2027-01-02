@@ -271,6 +271,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
             model_error: AnthropicProxyError | None = None
             last_error_status: int | None = None
             last_error_message: str | None = None
+            billable_failure = False
             streamed_bytes = False
 
             last_stall: UpstreamStallTimeout | None = None
@@ -400,7 +401,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     if payload.stream and first_byte_seconds > 0
                                     else None
                                 )
-                                async with ConnectRetryingResponse(
+                                connect_cm = ConnectRetryingResponse(
                                     lambda: self._open_messages(
                                         session,
                                         provider_name=provider_name,
@@ -414,7 +415,9 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     first_byte_deadline=first_byte_deadline,
                                     first_byte_seconds=first_byte_seconds,
                                     sleep_fn=_CONNECT_RETRY_SLEEP,
-                                ) as resp:
+                                )
+                                async with connect_cm as resp:
+                                    billable_failure |= connect_cm.retried
                                     await admission_stack.aclose()
                                     quota_observed_at = datetime.now(timezone.utc).replace(tzinfo=None)
                                     unified_headers = (
@@ -570,6 +573,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         last_error_message = error_message
                                         continue
                                     if resp.status in TRANSIENT_UPSTREAM_STATUSES:
+                                        billable_failure = True
                                         error_message = await read_error_message(resp)
                                         await self._load_balancer.record_error(account)
                                         await circuit_guard.record_http_status(resp.status)
@@ -588,6 +592,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     if resp.status >= 400:
                                         error_details = await read_error_details(resp)
                                         if resp.status >= 500:
+                                            billable_failure = True
                                             await self._load_balancer.record_error(account)
                                         await circuit_guard.record_http_status(resp.status)
                                         await self._persist_request_log(
@@ -687,14 +692,23 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     unsent = bytearray()
                                     scanned = 0
                                     stream_log_ctx: dict[str, Any] = dict(
-                                        account=account, reservation=api_key_reservation, provider_name=provider_name,
-                                        request_id=request_id, model=payload.model, reasoning_effort=reasoning_effort,
-                                        started_at=started_at, api_key=api_key, session_id=session_id,
-                                        useragent=useragent, useragent_group=useragent_group,
-                                        cache_creation_tier=cache_creation_tier, unified_headers=unified_headers,
+                                        account=account,
+                                        reservation=api_key_reservation,
+                                        provider_name=provider_name,
+                                        request_id=request_id,
+                                        model=payload.model,
+                                        reasoning_effort=reasoning_effort,
+                                        started_at=started_at,
+                                        api_key=api_key,
+                                        session_id=session_id,
+                                        useragent=useragent,
+                                        useragent_group=useragent_group,
+                                        cache_creation_tier=cache_creation_tier,
+                                        unified_headers=unified_headers,
                                         quota_observed_at=quota_observed_at,
                                         unified_5h_utilization=unified_5h_utilization,
                                         unified_7d_utilization=unified_7d_utilization,
+                                        keep_at_least_reserved=provider_name == "grok" and billable_failure,
                                     )
                                     try:
                                         async for chunk in stall_bounded_chunks(
@@ -711,7 +725,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                             else:
                                                 if openai_body is not None:
                                                     text_buffer, usage, chunk_error, saw_output = collect_chat_usage(
-                                                        text_buffer, chunk_bytes, usage
+                                                        text_buffer,
+                                                        chunk_bytes,
+                                                        usage,
+                                                        provider_name=provider_name,
                                                     )
                                                 else:
                                                     (
@@ -754,7 +771,9 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         yield bytes(unsent)
                                     if raw_body is not None:
                                         if openai_body is not None:
-                                            usage = chat_usage(json.loads(raw_body)) or usage
+                                            usage = (
+                                                chat_usage(json.loads(raw_body), provider_name=provider_name) or usage
+                                            )
                                         else:
                                             parsed_usage, response_metadata = _parse_json_response(bytes(raw_body))
                                             usage = parsed_usage or usage
@@ -860,9 +879,11 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                     unified_5h_utilization=unified_5h_utilization,
                                     unified_7d_utilization=unified_7d_utilization,
                                     response_metadata=response_metadata,
+                                    keep_at_least_reserved=provider_name == "grok" and billable_failure,
                                 )
                             )
                             if not streamed_bytes:
+                                billable_failure = True
                                 last_stall = stall
                                 last_error_status = 529
                                 last_error_message = str(stall)
@@ -908,6 +929,8 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     )
                     raise AnthropicProxyError(503, message, code=code) from exc
                 except AnthropicProxyError as exc:
+                    if provider_name == "grok" and billable_failure:
+                        await self._forfeit_api_key_reservation(api_key_reservation)
                     fallback = model_error or (mirror_error if last_error_message is None else None)
                     if fallback is not None and pool_exhausted(exc, provider_name):
                         await self._release_api_key_reservation(api_key_reservation)
@@ -942,7 +965,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     await self._release_api_key_reservation(api_key_reservation)
                     raise fallback
                 if last_stall is not None:
-                    await self._release_api_key_reservation(api_key_reservation)
+                    await self._release_or_forfeit_api_key_reservation(
+                        api_key_reservation,
+                        keep_spent=provider_name == "grok",
+                    )
                     raise AnthropicProxyError(529, str(last_stall), code="overloaded_error")
                 message = last_error_message or f"No available {provider_label(provider_name)} accounts"
                 eligibility = await self._provider_quota_eligibility(provider_name, quota_key, model=payload.model)
@@ -956,7 +982,12 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     pending_wait_error = exhausted_error
                     account_override = None
                     continue
-                await self._release_api_key_reservation(api_key_reservation)
+                await self._release_or_forfeit_api_key_reservation(
+                    api_key_reservation,
+                    keep_spent=provider_name == "grok"
+                    and last_account is not None
+                    and (billable_failure or last_error_status is None or last_error_status >= 500),
+                )
                 await self._persist_request_log(
                     account=last_account,
                     provider_name=provider_name,
@@ -1015,6 +1046,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
             provider_name=provider_name,
             quota_key=quota_key,
         )
+
 
 __all__ = [
     "AnthropicCountTokensResult",

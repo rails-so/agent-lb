@@ -9,6 +9,7 @@ from app.core.providers import (
     ANTHROPIC_COMPAT_PROFILES,
     ANTHROPIC_PROVIDER_NAME,
     GEMINI_PROVIDER_NAME,
+    GROK_PROVIDER_NAME,
     OPENAI_PROVIDER_NAME,
     normalize_provider_name,
 )
@@ -263,12 +264,18 @@ class AccountsLifecycle(AccountsTransfer):
             if base_url is None:
                 assert compat_profile.upstream_settings_attr is not None
                 base_url = str(getattr(get_settings(), compat_profile.upstream_settings_attr))
-            probe_status, _ = await self._send_messages_probe_request(
-                access_token=access_token,
-                base_url=base_url,
-                model=model or compat_profile.default_probe_model,
-                account_id=account_id if provider == ANTHROPIC_PROVIDER_NAME else None,
-            )
+            if provider == GROK_PROVIDER_NAME:
+                probe_status, _ = await probes.send_models_probe(
+                    access_token=access_token,
+                    base_url=base_url,
+                )
+            else:
+                probe_status, _ = await self._send_messages_probe_request(
+                    access_token=access_token,
+                    base_url=base_url,
+                    model=model or compat_profile.default_probe_model,
+                    account_id=account_id if provider == ANTHROPIC_PROVIDER_NAME else None,
+                )
         else:
             probe_status = await self._send_probe_request(
                 access_token=access_token,

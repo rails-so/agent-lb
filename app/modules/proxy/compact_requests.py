@@ -6,12 +6,14 @@ from pydantic import ValidationError
 
 from app.core.auth.dependencies import validate_proxy_api_key
 from app.core.clients.proxy import ProxyResponseError
+from app.core.errors import openai_error
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.models import CompactResponseResult, OpenAIError
 from app.core.openai.models import OpenAIErrorEnvelope as OpenAIErrorEnvelopeModel
 from app.core.openai.requests import ResponsesCompactRequest
 from app.core.openai.v1_requests import V1ResponsesCompactRequest
 from app.core.parsed_body import ParsedBodyRoute
+from app.core.providers.grok import is_grok_model
 from app.dependencies import ProxyContext, get_proxy_context
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.api_key_usage import estimate_api_key_request_usage
@@ -81,6 +83,16 @@ async def compact_responses(
     openai_cache_affinity: bool = False,
 ) -> JSONResponse:
     apply_api_key_enforcement(payload, api_key)
+    if is_grok_model(payload.model):
+        return logged_error_json_response(
+            request,
+            400,
+            openai_error(
+                "invalid_request_error",
+                "Grok models do not support responses/compact.",
+                error_type="invalid_request_error",
+            ),
+        )
     validate_model_access(api_key, payload.model)
     admission_denial = await opportunistic_admission_denial(
         request,

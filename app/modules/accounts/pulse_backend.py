@@ -10,6 +10,7 @@ from typing import Protocol, cast
 from app.core.providers import (
     ANTHROPIC_COMPAT_PROFILES,
     GEMINI_PROVIDER_NAME,
+    GROK_PROVIDER_NAME,
     normalize_provider_name,
 )
 from app.core.utils.time import naive_utc_to_epoch, utcnow
@@ -88,7 +89,12 @@ async def default_probe_sender(account: Account, access_token: str) -> tuple[int
     if provider == GEMINI_PROVIDER_NAME:
         return await probe_gemini_account(account, access_token), None
     if compat_profile is not None:
-        base_url = str(getattr(settings, compat_profile.upstream_settings_attr))
+        base_url = compat_profile.upstream_base_url or str(getattr(settings, compat_profile.upstream_settings_attr))
+        if provider == GROK_PROVIDER_NAME:
+            return await probes.send_models_probe(
+                access_token=access_token,
+                base_url=base_url,
+            )
         return await probes.send_messages_probe(
             access_token=access_token,
             base_url=base_url,

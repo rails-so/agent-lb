@@ -53,6 +53,7 @@ export function poolProvider(poolId: string): ProviderId {
   if (id.startsWith("cursor")) return "cursor";
   if (id.startsWith("devin")) return "devin";
   if (id.startsWith("muse")) return "muse";
+  if (id.startsWith("grok")) return "grok";
   return providerMark(id);
 }
 const VENDOR_NAMES: Record<string, string> = {
@@ -69,6 +70,7 @@ const VENDOR_NAMES: Record<string, string> = {
   abliteration: "Abliteration",
   gemini: "Gemini",
   grok: "Grok",
+  "grok-api": "Grok API",
 };
 export function vendorName(id?: string | null): string {
   if (!id) return "Other";
@@ -88,5 +90,6 @@ const POOL_LABELS: Record<string, string> = {
   muse: "Muse",
   gemini: "Gemini",
   grok: "Grok",
+  "grok-api": "Grok API",
 };
 export const poolLabel = (id: string) => POOL_LABELS[id] ?? id;

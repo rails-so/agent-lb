@@ -13,9 +13,18 @@ from app.core.config.settings import get_settings
 from app.core.errors import openai_error
 from app.core.model_aliases import model_is_visible
 from app.core.openai.model_registry import get_model_registry, is_public_model
-from app.core.providers import ANTHROPIC_PROVIDER_NAME, GEMINI_PROVIDER_NAME
+from app.core.providers import (
+    ANTHROPIC_PROVIDER_NAME,
+    GEMINI_PROVIDER_NAME,
+    GROK_PROVIDER_NAME,
+    normalize_provider_name,
+)
 from app.core.providers.anthropic_compat import ANTHROPIC_COMPAT_PROFILES
 from app.core.providers.gemini_discovery import ensure_gemini_models_loaded
+from app.core.providers.grok import GROK_MODEL_SPECS, canonical_grok_model, is_grok_model
+from app.db.models import AccountStatus
+from app.db.session import get_background_session
+from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.gemini_models import (
     GEMINI_INPUT_TOKEN_LIMIT,
@@ -23,6 +32,7 @@ from app.modules.proxy.gemini_models import (
     gemini_display_name,
     model_visible,
 )
+from app.modules.proxy.request_policy import grok_model_allowed_for_api_key
 from app.modules.proxy.schemas import ModelListItem, ModelListResponse
 
 router = APIRouter(
@@ -30,6 +40,25 @@ router = APIRouter(
     tags=["proxy"],
     dependencies=[Depends(set_openai_error_format), Security(validate_proxy_api_key)],
 )
+
+
+_CONNECTED_GROK_STATUSES = frozenset({AccountStatus.ACTIVE, AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED})
+
+
+async def _has_connected_grok_account() -> bool:
+    async with get_background_session() as session:
+        accounts = await AccountsRepository(session).list_accounts()
+        return any(
+            normalize_provider_name(account.provider) == GROK_PROVIDER_NAME
+            and account.status in _CONNECTED_GROK_STATUSES
+            for account in accounts
+        )
+
+
+def _api_key_permits_any_grok(api_key: ApiKeyData | None) -> bool:
+    if api_key is None or not api_key.allowed_models:
+        return False
+    return any(grok_model_allowed_for_api_key(api_key, model) for model in api_key.allowed_models)
 
 
 def _created_timestamp(raw: str | None, fallback: int) -> int:
@@ -101,6 +130,7 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
             ensure_anthropic_models_loaded(timeout_seconds=discovery_timeout),
             ensure_gemini_models_loaded(timeout_seconds=discovery_timeout),
         )
+        has_grok_account = await _has_connected_grok_account() if _api_key_permits_any_grok(api_key) else False
 
         items: list[ModelListItem] = []
         seen_ids: set[str] = set()
@@ -117,7 +147,34 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
 
         for profile in ANTHROPIC_COMPAT_PROFILES:
             for model in profile.listed_models:
-                if allowed_models is None or model in allowed_models:
+                if profile.provider_name == GROK_PROVIDER_NAME:
+                    if not (has_grok_account and grok_model_allowed_for_api_key(api_key, model)):
+                        continue
+                elif allowed_models is not None and model not in allowed_models:
+                    continue
+                spec = GROK_MODEL_SPECS.get(model)
+                if spec is not None:
+                    _append(
+                        ModelListItem.model_validate(
+                            {
+                                "id": model,
+                                "created": created,
+                                "owned_by": profile.provider_name,
+                                "display_name": spec.display_name,
+                                "context_length": spec.context_length,
+                                "contextLength": spec.context_length,
+                                "max_output_tokens": spec.max_output_tokens,
+                                "maxOutputTokens": spec.max_output_tokens,
+                                "supports_reasoning": spec.supports_reasoning,
+                                "supportsReasoning": spec.supports_reasoning,
+                                "supports_images": spec.supports_images,
+                                "supportsImages": spec.supports_images,
+                                "supports_vision": spec.supports_images,
+                                "supportsVision": spec.supports_images,
+                            }
+                        )
+                    )
+                else:
                     _append(ModelListItem(id=model, created=created, owned_by=profile.provider_name))
 
         for anthropic_model in anthropic_result.models.values():
@@ -190,11 +247,20 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
         items = [item for item in items if model_is_visible(item.id)]
         by_id = {item.id: item for item in items}
         for alias, target in get_settings().model_aliases.items():
-            if not model_is_visible(alias) or (allowed_models is not None and target not in allowed_models):
+            if not model_is_visible(alias):
+                continue
+            if is_grok_model(target):
+                if not (has_grok_account and grok_model_allowed_for_api_key(api_key, target)):
+                    continue
+            elif allowed_models is not None and target not in allowed_models:
                 continue
             if alias in by_id:
                 items = [item for item in items if item.id != alias]
-            entry = by_id.get(target, ModelListItem(id=target, created=created, owned_by="agent-lb"))
+            entry = (
+                by_id.get(target)
+                or (by_id.get(canonical_grok_model(target)) if is_grok_model(target) else None)
+                or ModelListItem(id=target, created=created, owned_by="agent-lb")
+            )
             items.append(entry.model_copy(update={"id": alias, "target_model": target}))
         return ModelListResponse(
             data=items,

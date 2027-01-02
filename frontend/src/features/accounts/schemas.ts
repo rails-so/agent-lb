@@ -7,7 +7,8 @@ export type AccountProvider =
   | "glm"
   | "kimi"
   | "openrouter"
-  | "abliteration";
+  | "abliteration"
+  | "grok";
 
 const AccountProviderSchema = z.enum([
   "openai",
@@ -17,6 +18,7 @@ const AccountProviderSchema = z.enum([
   "kimi",
   "openrouter",
   "abliteration",
+  "grok",
 ]);
 
 const AccountUsageSchema = z.object({

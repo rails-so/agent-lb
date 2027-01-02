@@ -6,9 +6,11 @@ from app.core.clients.proxy import (
     ProxyResponseError,
 )
 from app.core.identity import get_request_identity
+from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.requests import (
     ResponsesRequest,
 )
+from app.core.providers.grok import is_grok_model
 from app.core.types import JsonValue
 from app.db.models import (
     StickySessionKind,
@@ -121,6 +123,11 @@ class _WebSocketPrepareMixin:
                 }
             )
         validate_model_access(refreshed_api_key, responses_payload.model)
+        if is_grok_model(responses_payload.model):
+            raise ClientPayloadError(
+                "Grok models are not supported over Responses WebSocket. Use HTTP /v1/responses or /v1/chat/completions.",
+                code="invalid_request_error",
+            )
         proxy._raise_for_unsupported_input_image_references(responses_payload)
         rewritten_file_account_id = await proxy._resolve_file_account_for_responses(responses_payload, headers)
         original_full_resend_payload: ResponsesRequest | None = None

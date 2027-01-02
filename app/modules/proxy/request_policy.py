@@ -16,6 +16,7 @@ from app.core.openai.strict_schema import (
     validate_strict_json_schema,
 )
 from app.core.openai.v1_requests import V1ResponsesRequest
+from app.core.providers.grok import canonical_grok_model, is_grok_model
 from app.core.types import JsonValue
 from app.core.utils.request_id import get_request_id
 from app.modules.api_keys.service_data import ApiKeyData
@@ -77,11 +78,30 @@ _MODEL_ALIAS_TOKENS: frozenset[str] = frozenset(
 _UPSTREAM_OMIT_SERVICE_TIERS: frozenset[str] = frozenset({"auto", "default"})
 
 
+def grok_model_allowed_for_api_key(api_key: ApiKeyData | None, model: str | None) -> bool:
+    if api_key is None or not api_key.allowed_models or not is_grok_model(model):
+        return False
+    assert model is not None
+    target = canonical_grok_model(model)
+    allowed_grok = {canonical_grok_model(allowed) for allowed in api_key.allowed_models if is_grok_model(allowed)}
+    if target not in allowed_grok:
+        return False
+    if api_key.enforced_model:
+        enforced = resolve_model_alias(api_key.enforced_model) or api_key.enforced_model
+        if not is_grok_model(enforced) or canonical_grok_model(enforced) != target:
+            return False
+    return True
+
+
 def validate_model_access(api_key: ApiKeyData | None, model: str | None) -> None:
     if model is not None:
         effective_model = resolve_model_alias(model)
         if not model_is_visible(model) or (effective_model is not None and not model_is_visible(effective_model)):
             raise ProxyModelNotAllowed(f"Model '{model}' is excluded by operator policy")
+        if is_grok_model(model):
+            if not grok_model_allowed_for_api_key(api_key, model):
+                raise ProxyModelNotAllowed(f"This API key does not have access to model '{model}'")
+            return
     if api_key is None:
         return
     if not api_key.allowed_models:
@@ -156,6 +176,8 @@ def apply_api_key_enforcement(
 
 
 def resolve_model_alias(model: str | None) -> str | None:
+    if isinstance(model, str) and is_grok_model(model):
+        return canonical_grok_model(model)
     alias = _resolve_model_alias_parts(model)
     if alias is None:
         return model

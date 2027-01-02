@@ -16,6 +16,7 @@ POOL_IDS = {
     "kimi": "kimi",
     "openrouter": "openrouter",
     "abliteration": "abliteration",
+    "grok": "grok-api",
 }
 
 

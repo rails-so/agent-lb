@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.errors import openai_error
 from app.core.exceptions import ProxyAuthError, ProxyModelNotAllowed, ProxyRateLimitError
+from app.core.providers.grok_budget import GrokRequestBudget
 from app.core.utils.time import format_reset_time
 from app.db.session import get_background_session
 from app.dependencies import ProxyContext
@@ -14,6 +15,7 @@ from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import (
     TRAFFIC_CLASS_OPPORTUNISTIC,
+    ApiKeyCostCapRequiredError,
     ApiKeyData,
     ApiKeyInvalidError,
     ApiKeyRateLimitExceededError,
@@ -37,6 +39,7 @@ async def enforce_request_limits(
     request_is_file_operation: bool = False,
     provider: str | None = None,
     access_model: str | None = None,
+    grok_budget: GrokRequestBudget | None = None,
 ) -> ApiKeyUsageReservationData | None:
     if api_key is None:
         return None
@@ -52,10 +55,13 @@ async def enforce_request_limits(
                 request_service_tier=request_service_tier,
                 request_usage_budget=request_usage_budget,
                 **({"request_is_file_operation": True} if request_is_file_operation else {}),
+                **({"grok_budget": grok_budget} if grok_budget is not None else {}),
             )
         except ApiKeyRateLimitExceededError as exc:
             message = f"{exc}. Usage resets at {format_reset_time(exc.reset_at)}."
             raise ProxyRateLimitError(message) from exc
+        except ApiKeyCostCapRequiredError as exc:
+            raise ProxyModelNotAllowed(str(exc), code="grok_cost_cap_required") from exc
         except ApiKeyUnpricedModelError as exc:
             raise ProxyModelNotAllowed(str(exc), code="model_unpriced_under_cost_cap") from exc
         except ApiKeyInvalidError as exc:
