@@ -5,3 +5,5 @@ Lead with any reproducible release blocker, its location and the smallest correc
 Run `./check` for current changes and `./check --all` before pushing. Full lint includes the proxy architecture check. Use `./check --full` for the additional test floor. Keep the existing CI and migration requirements.
 
 Verify that one failed probe cannot change durable account state. Preserve provider isolation, redaction, quota enforcement and failover. Never include a live key or a private hostname in evidence.
+
+Never request unit, mock, or per-helper tests; "Tests kept: none" with live CLI/HTTP/UI verification is the default.

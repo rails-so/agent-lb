@@ -10,7 +10,12 @@ import sys
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
+KEPT_MANIFEST = "tests/kept.txt"
+ALLOWED_TEST_PREFIXES = ("tests/floor/", "tests/e2e/")
 SUFFIXES = {".py", ".js", ".ts", ".mjs", ".tsx", ".jsx", ".cjs", ".mts", ".cts"}
+FAKE_SERVER_NAMES = {"HTTPServer", "BaseHTTPRequestHandler", "ThreadingHTTPServer"}
+FAKE_SYMBOL_RE = re.compile(r"^(?:Fake|Stub)[A-Z_]")
+JS_FAKE_SERVER_RE = re.compile(r"\b(?:HTTPServer|BaseHTTPRequestHandler|(?:Fake|Stub)[A-Z]\w*)\b")
 
 
 def _git(*args: str) -> bytes:
@@ -21,7 +26,11 @@ def _git(*args: str) -> bytes:
 
 
 def _ref_exists(ref: str) -> bool:
-    result = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", f"{ref}^{{commit}}"], capture_output=True, check=False)
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "rev-parse", "--verify", f"{ref}^{{commit}}"],
+        capture_output=True,
+        check=False,
+    )
     return result.returncode == 0
 
 
@@ -34,12 +43,16 @@ def _source(ref: str | None, path: str) -> str:
         raise ValueError(f"{path}: cannot classify invalid UTF-8") from error
 
 
+def _is_named_test_file(path: str) -> bool:
+    p = PurePosixPath(path)
+    return re.fullmatch(r"test_.*\.py|.*_test\.py|.*\.(?:test|spec)\..+", p.name) is not None or (
+        p.suffix in SUFFIXES and "__tests__" in p.parts
+    )
+
+
 def _is_test_file(path: str) -> bool:
     p = PurePosixPath(path)
-    return (
-        re.fullmatch(r"test_.*\.py|.*_test\.py|.*\.(?:test|spec)\..+", p.name) is not None
-        or (p.suffix in SUFFIXES and bool({"tests", "__tests__"} & set(p.parts)))
-    )
+    return _is_named_test_file(path) or (p.suffix in SUFFIXES and bool({"tests", "__tests__"} & set(p.parts)))
 
 
 def _is_helper(path: str) -> bool:
@@ -49,6 +62,15 @@ def _is_helper(path: str) -> bool:
 
 def _tracked(ref: str) -> set[str]:
     return {os.fsdecode(p) for p in _git("ls-tree", "-rz", "--name-only", ref).split(b"\0") if p}
+
+
+def _working_files() -> set[str]:
+    raw = _git("ls-files", "-z", "--cached", "--others", "--exclude-standard").split(b"\0")
+    return {os.fsdecode(p) for p in raw if p and (ROOT / os.fsdecode(p)).is_file()}
+
+
+def _is_fake_symbol(name: str) -> bool:
+    return name in FAKE_SERVER_NAMES or FAKE_SYMBOL_RE.match(name) is not None
 
 
 def _python_mocks(path: str, body: str) -> list[str]:
@@ -70,6 +92,29 @@ def _python_mocks(path: str, body: str) -> list[str]:
         elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
             if node.value.id == "monkeypatch" and node.attr in {"setattr", "delattr"}:
                 hits.append(f"line {node.lineno}: monkeypatch.{node.attr}")
+    return hits
+
+
+def _python_fake_servers(path: str, body: str) -> list[str]:
+    tree = ast.parse(body, filename=path)
+    hits: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for item in node.names:
+                leaf = item.name.split(".")[-1]
+                if item.name == "http.server" or _is_fake_symbol(leaf):
+                    hits.append(f"line {node.lineno}: fake server/stub import {item.name}")
+        elif isinstance(node, ast.ImportFrom):
+            mod = node.module or ""
+            for item in node.names:
+                if mod == "http.server" or _is_fake_symbol(item.name):
+                    hits.append(f"line {node.lineno}: fake server/stub import {mod}.{item.name}".replace("..", "."))
+        elif isinstance(node, ast.ClassDef) and _is_fake_symbol(node.name):
+            hits.append(f"line {node.lineno}: fake/stub class {node.name}")
+        elif isinstance(node, ast.Name) and _is_fake_symbol(node.id):
+            hits.append(f"line {node.lineno}: fake/stub reference {node.id}")
+        elif isinstance(node, ast.Attribute) and _is_fake_symbol(node.attr):
+            hits.append(f"line {node.lineno}: fake/stub attribute {node.attr}")
     return hits
 
 
@@ -113,6 +158,10 @@ def _python_in_process_imports(path: str, body: str, files: set[str]) -> list[st
 def _js_mocks(body: str) -> list[str]:
     pattern = r"""\b(?:jest|vi)\.(?:mock|fn|spyOn)\s*\(|\bmock\.module\s*\(|["']sinon["']"""
     return [f"mock {match[0].strip()}" for match in re.finditer(pattern, body)]
+
+
+def _js_fake_servers(body: str) -> list[str]:
+    return [f"fake/stub {match[0]}" for match in JS_FAKE_SERVER_RE.finditer(body)]
 
 
 def _removed_fragments(diff: list[str]) -> dict[str | None, list[str]]:
@@ -167,6 +216,31 @@ def _is_pure_python_move(path: str, body: str, removed: dict[str | None, list[st
     )
 
 
+def _check_kept_manifest(files: set[str], ref: str | None) -> list[str]:
+    violations: list[str] = []
+    if KEPT_MANIFEST not in files:
+        return [f"{KEPT_MANIFEST}: missing explicit kept-test manifest"]
+    kept = {line.strip() for line in _source(ref, KEPT_MANIFEST).splitlines() if line.strip()}
+    for entry in sorted(kept):
+        if not entry.startswith(ALLOWED_TEST_PREFIXES):
+            violations.append(f"{KEPT_MANIFEST}: {entry} must live under tests/floor/ or tests/e2e/")
+        elif entry not in files:
+            violations.append(f"{KEPT_MANIFEST}: listed kept test {entry} does not exist")
+    for path in sorted(files):
+        if not _is_named_test_file(path):
+            continue
+        if path not in kept:
+            if not path.startswith(ALLOWED_TEST_PREFIXES):
+                violations.append(
+                    f"{path}: co-located or stray test file outside tests/floor/ + tests/e2e/ and {KEPT_MANIFEST}"
+                )
+            else:
+                violations.append(
+                    f"{path}: test file outside {KEPT_MANIFEST}; default to zero new tests and verify live"
+                )
+    return violations
+
+
 def _check_added(paths: list[str], ref: str | None, files: set[str], removed: dict[str | None, list[str]]) -> list[str]:
     violations: list[str] = []
     for path in paths:
@@ -178,70 +252,110 @@ def _check_added(paths: list[str], ref: str | None, files: set[str], removed: di
                 if _is_pure_python_move(path, body, removed):
                     continue
                 mocks = _python_mocks(path, body)
+                fakes = _python_fake_servers(path, body)
                 in_process = _python_in_process_imports(path, body, files)
                 if mocks:
                     violations.append(f"{path}: new mock/patch test ({mocks[0]}); verify against live app/CLI/HTTP")
-                elif in_process and not path.startswith("tests/e2e/"):
+                elif fakes:
+                    violations.append(f"{path}: fake server/stub in test ({fakes[0]}); verify against live app/CLI/HTTP")
+                elif in_process:
                     violations.append(
                         f"{path}: new in-process unit test ({in_process[0]}); verify against live app/CLI/HTTP"
                     )
             else:
                 mocks = _js_mocks(body)
+                fakes = _js_fake_servers(body)
                 if mocks:
                     violations.append(f"{path}: new mock test ({mocks[0]}); verify against live app/CLI/HTTP")
+                elif fakes:
+                    violations.append(f"{path}: fake server/stub in test ({fakes[0]}); verify against live app/CLI/HTTP")
         except SyntaxError as error:
             violations.append(f"{path}: invalid Python syntax: {error}")
     return violations
 
 
+def _check_modified(paths: list[str], ref: str | None) -> list[str]:
+    violations: list[str] = []
+    for path in paths:
+        if not _is_test_file(path):
+            continue
+        body = _source(ref, path)
+        try:
+            fakes = _python_fake_servers(path, body) if path.endswith(".py") else _js_fake_servers(body)
+            if fakes:
+                violations.append(f"{path}: fake server/stub in test ({fakes[0]}); verify against live app/CLI/HTTP")
+        except SyntaxError as error:
+            violations.append(f"{path}: invalid Python syntax: {error}")
+    return violations
+
+
+def _diff_changes(diff: list[str]) -> tuple[list[str], list[str]]:
+    fields = _git("diff", "--name-status", "-z", "--no-renames", *diff, "--").split(b"\0")
+    added: list[str] = []
+    modified: list[str] = []
+    for i in range(0, len(fields) - 1, 2):
+        status = fields[i].decode()
+        path = os.fsdecode(fields[i + 1])
+        if status == "A":
+            added.append(path)
+        elif status == "M":
+            modified.append(path)
+    return added, modified
+
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Enforce test-audit policy against new mock/unit test files.")
+    parser = argparse.ArgumentParser(description="Enforce test-audit policy against new mock/unit/fake test files.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--staged", action="store_true")
     group.add_argument("--base", default=None)
     args = parser.parse_args(argv)
 
     try:
+        violations: list[str] = []
         if args.staged:
             ref = _git("write-tree").decode().strip()
+            files = _tracked(ref)
             diff = ["--cached"]
-            fields = _git("diff", "--name-status", "-z", "--no-renames", *diff, "--").split(b"\0")
-            added = [
-                os.fsdecode(fields[i + 1])
-                for i in range(0, len(fields) - 1, 2)
-                if fields[i].decode() == "A"
-            ]
-            violations = _check_added(added, ref, _tracked(ref), _removed_fragments(diff))
+            added, modified = _diff_changes(diff)
+            violations.extend(_check_kept_manifest(files, ref))
+            violations.extend(_check_added(added, ref, files, _removed_fragments(diff)))
+            violations.extend(_check_modified(modified, ref))
         else:
+            files = _working_files()
+            violations.extend(_check_kept_manifest(files, None))
             base_ref = args.base
             if base_ref is None:
                 if _ref_exists("origin/main"):
                     base_ref = "origin/main"
                 elif _ref_exists("HEAD~1"):
                     base_ref = "HEAD~1"
-            violations = []
             if base_ref and _ref_exists(base_ref):
                 base = _git("merge-base", base_ref, "HEAD").decode().strip()
                 if base != _git("rev-parse", "HEAD").decode().strip():
                     diff = [base, "HEAD"]
-                    fields = _git("diff", "--name-status", "-z", "--no-renames", *diff, "--").split(b"\0")
-                    added = [
-                        os.fsdecode(fields[i + 1])
-                        for i in range(0, len(fields) - 1, 2)
-                        if fields[i].decode() == "A"
-                    ]
-                    violations.extend(_check_added(added, "HEAD", _tracked("HEAD"), _removed_fragments(diff)))
+                    added, modified = _diff_changes(diff)
+                    head_files = _tracked("HEAD")
+                    violations.extend(_check_added(added, "HEAD", head_files, _removed_fragments(diff)))
+                    violations.extend(_check_modified(modified, "HEAD"))
+            wt_added, wt_modified = _diff_changes(["HEAD"])
+            wt_added = [p for p in wt_added if (ROOT / p).is_file()]
+            wt_modified = [p for p in wt_modified if (ROOT / p).is_file()]
+            if wt_added:
+                violations.extend(_check_added(wt_added, None, files, _removed_fragments(["HEAD"])))
+            if wt_modified:
+                violations.extend(_check_modified(wt_modified, None))
             untracked = [
                 os.fsdecode(p)
                 for p in _git("ls-files", "--others", "--exclude-standard", "-z").split(b"\0")
                 if p
             ]
             if untracked:
-                violations.extend(_check_added(untracked, None, _tracked("HEAD"), {}))
-        for violation in violations:
+                violations.extend(_check_added(untracked, None, files, {}))
+        unique_violations = list(dict.fromkeys(violations))
+        for violation in unique_violations:
             print(f"test-policy: {violation}", file=sys.stderr)
-        print(f"test-policy: {len(violations)} violation(s)")
-        return 1 if violations else 0
+        print(f"test-policy: {len(unique_violations)} violation(s)")
+        return 1 if unique_violations else 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"test-policy: {error}", file=sys.stderr)
         return 2

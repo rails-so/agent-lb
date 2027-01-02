@@ -62,6 +62,6 @@ or relevant log excerpt.
 - [ ] Title is in Conventional Commits format (`<type>(<scope>)?: <subject>`).
 - [ ] Linked the related issue / discussion above.
 - [ ] Added a [news fragment](https://github.com/rails-so/agent-lb/blob/main/CONTRIBUTING.md#news-fragments) for each non-trivial user-facing change, if applicable.
-- [ ] Added or updated tests covering the change.
+- [ ] "Tests kept: none" is normal. Verify live (CLI/HTTP/UI) and paste what you saw.
 - [ ] Ran `./check --all` and `make test-floor` locally.
 - [ ] Dashboard/UI-visible changes include screenshots or a clear not-applicable reason.

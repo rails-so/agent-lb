@@ -57,6 +57,8 @@ join_steps() {
   return "$failed"
 }
 
+check_start=$(python3 -c 'import time; print(time.monotonic_ns())')
+
 if [ "$mode" = changed ] && ! git merge-base origin/main HEAD >/dev/null 2>&1; then
   mode=all
 fi
@@ -82,6 +84,16 @@ join_steps
 launch "lint ($scope)" "$PYTHON_BIN" scripts/lint.py "--$scope"
 launch 'quota policy' "$PYTHON_BIN" scripts/check_quota_policy.py
 join_steps
+kept_count=0
+if [ -f tests/kept.txt ]; then
+  kept_count=$(grep -c '[^[:space:]]' tests/kept.txt || true)
+fi
 if [ "$mode" = full ]; then
+  floor_start=$(python3 -c 'import time; print(time.monotonic_ns())')
   run_step 'test floor' make test-floor
+  floor_end=$(python3 -c 'import time; print(time.monotonic_ns())')
+  python3 -c 'import sys; n=int(sys.argv[1]); s=(int(sys.argv[3])-int(sys.argv[2]))/1e9; st="ok" if s<=15 else "over"; print(f"kept-tests: {n} files (tests/kept.txt); floor {s:.2f}s (budget <=15s, {st})")' "$kept_count" "$floor_start" "$floor_end"
+else
+  check_end=$(python3 -c 'import time; print(time.monotonic_ns())')
+  python3 -c 'import sys; n=int(sys.argv[1]); s=(int(sys.argv[3])-int(sys.argv[2]))/1e9; st="ok" if s<=15 else "over"; print(f"kept-tests: {n} files (tests/kept.txt); wall {s:.2f}s (budget <=15s, {st})")' "$kept_count" "$check_start" "$check_end"
 fi

@@ -37,5 +37,5 @@ Multi-provider AI account load balancer and proxy (Claude, Codex/ChatGPT, Gemini
 - Follow `CODING_STANDARDS.md` (including S-11: one failed probe never flips durable account state).
 - Keep Python/TS/TSX source files under 20,000 bytes (`scripts/check_file_size.py`); never add explanatory inline code comments (`scripts/check_no_comments.py`).
 - Never hardcode private hostnames, personal usernames, or local volume paths (`scripts/check_oss_hygiene.py`).
-- Prefer live HTTP/CLI/e2e verification over mock-heavy unit tests (`scripts/check_test_policy.py`).
+- Default to zero new tests; verify changes live (CLI/HTTP/UI). Kept test files are listed explicitly in `tests/kept.txt` (`tests/floor/` + `tests/e2e/` only); `scripts/check_test_policy.py` blocks stray/co-located tests, mocks, in-process imports, and fake servers (`HTTPServer`/`BaseHTTPRequestHandler`/`Fake*`/`Stub*`).
 - Full contributor guide: `CONTRIBUTING.md`.
