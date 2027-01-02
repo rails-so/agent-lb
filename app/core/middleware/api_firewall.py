@@ -81,6 +81,8 @@ def _is_protected_api_path(path: str) -> bool:
         return True
     if path == "/api/frame" or path.startswith("/api/frame/"):
         return True
+    if path == "/grok-cli" or path.startswith("/grok-cli/"):
+        return True
     return path in ("/v1", "/v1beta") or path.startswith(("/v1/", "/v1beta/"))
 
 

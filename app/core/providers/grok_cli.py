@@ -1,13 +1,13 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
 import aiohttp
 
 from app.core.anthropic import model_registry, models, parsing
-from app.core.auth.refresh import TokenRefreshResult
-from app.core.providers.api_key_refresh import echo_api_key_refresh
+from app.core.auth.refresh import RefreshError, TokenRefreshResult
 from app.core.providers.grok import canonical_grok_model, is_grok_model
 from app.core.providers.types import AccountMetadata, ProviderOAuthConfig
 from app.core.usage import pricing as usage_pricing
@@ -26,6 +26,7 @@ GROK_CLI_BASELINE_MODELS: tuple[str, ...] = (
 
 _TRUSTED_XAI_DOMAINS = ("x.ai", "grok.com")
 _TRUSTED_CURSOR_DOMAINS = ("cursor.sh", "cursor.com")
+_VALID_HOST_RE = re.compile(r"^[a-z0-9.-]+$")
 
 
 def normalize_grok_cli_model(model: str) -> str:
@@ -37,14 +38,19 @@ def is_grok_cli_model(model: str | None) -> bool:
 
 
 def is_trusted_grok_cli_origin(url: str, seat_kind: str) -> bool:
+    cleaned = url.strip()
+    if not cleaned or "\\" in cleaned or "%" in cleaned:
+        return False
     try:
-        parsed = urlparse(url.strip())
+        parsed = urlparse(cleaned)
     except ValueError:
         return False
-    host = (parsed.hostname or "").lower()
-    if not host or parsed.username or parsed.password:
-        return False
     if parsed.scheme != "https":
+        return False
+    if parsed.username or parsed.password or parsed.port is not None:
+        return False
+    host = (parsed.hostname or "").lower()
+    if not host or not _VALID_HOST_RE.fullmatch(host) or ".." in host:
         return False
     domains = _TRUSTED_CURSOR_DOMAINS if seat_kind == GROK_CLI_SEAT_CURSOR else _TRUSTED_XAI_DOMAINS
     return any(host == domain or host.endswith(f".{domain}") for domain in domains)
@@ -69,8 +75,8 @@ class GrokCliProvider:
         *,
         session: aiohttp.ClientSession | None = None,
     ) -> TokenRefreshResult:
-        del session
-        return echo_api_key_refresh(refresh_token, plan_type=GROK_CLI_DEFAULT_PLAN)
+        del refresh_token, session
+        raise RefreshError("refresh_unsupported", "Grok CLI seat tokens are renewed via CLI import.", False)
 
     def account_metadata_from_id_token(self, id_token: str | None) -> AccountMetadata:
         del id_token

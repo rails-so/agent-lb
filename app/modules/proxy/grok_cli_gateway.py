@@ -9,7 +9,6 @@ from typing import Any
 import aiohttp
 from anyio import CancelScope
 
-from app.core.auth.refresh import RefreshError
 from app.core.balancer.types import UpstreamError
 from app.core.clients.http import HttpClientLease, acquire_http_client
 from app.core.config.settings import get_settings
@@ -25,19 +24,19 @@ from app.core.resilience.circuit_breaker import (
     get_circuit_breaker_for_account,
 )
 from app.db.models import Account, AccountStatus, StickySessionKind
-from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager
-from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy.grok_cli_support import (
     _MODELS_CACHE,
     build_grok_cli_upstream_headers,
     discover_grok_cli_models,
     extract_grok_cli_sticky_key,
     filter_grok_cli_response_headers,
-    grok_cli_accounts_scope,
     grok_cli_repo_factory,
     log_grok_cli_request,
     parse_retry_after_seconds,
+    safe_read_error_text,
     scoped_grok_cli_account_ids,
+    settle_grok_cli_reservation,
     upstream_url_for_grok_cli_account,
 )
 from app.modules.proxy.load_balancer import LoadBalancer
@@ -47,6 +46,7 @@ logger = logging.getLogger(__name__)
 
 MAX_ACCOUNT_ATTEMPTS = 4
 _UNSERVABLE_STATUSES = frozenset({AccountStatus.DEACTIVATED, AccountStatus.REAUTH_REQUIRED, AccountStatus.PAUSED})
+_FAILOVER_AUTH_STATUSES = frozenset({401, 402, 403})
 _TAIL_BYTES = 128 * 1024
 __all__ = ["GrokCliGateway", "GrokCliGatewayError", "GrokCliOpenedAttempt", "_MODELS_CACHE"]
 
@@ -76,6 +76,7 @@ class GrokCliOpenedAttempt:
     circuit_breaker: CircuitBreaker | None
     circuit_probe: bool
     api_key: ApiKeyData | None
+    reservation: ApiKeyUsageReservationData | None = None
     finished: bool = False
 
 
@@ -106,7 +107,7 @@ class GrokCliGateway:
         return False
 
     async def discover_models(self, api_key: ApiKeyData | None) -> list[str]:
-        return await discover_grok_cli_models(api_key, lambda account_id: self._access_token_by_id(account_id, force=False))
+        return await discover_grok_cli_models(api_key, self._access_token_by_id)
 
     async def open_request(
         self,
@@ -120,15 +121,13 @@ class GrokCliGateway:
         parsed_body: Mapping[str, Any] | None = None,
         cursor_passthrough: bool = False,
         transport: str = "grok-cli",
+        reservation: ApiKeyUsageReservationData | None = None,
     ) -> GrokCliOpenedAttempt:
         sticky_key, session_id = extract_grok_cli_sticky_key(inbound_headers, parsed_body)
         required_seat_kind = GROK_CLI_SEAT_CURSOR if cursor_passthrough else GROK_CLI_SEAT_XAI
+        api_key_id = api_key.id if api_key is not None else None
         excluded: set[str] = set()
-        refreshed: set[str] = set()
         last_error: GrokCliGatewayError | None = None
-        retry_account: Account | None = None
-        retry_lease: AccountLease | None = None
-        selections = 0
         scoped = await self._scoped_ids_for_seat_kind(api_key, required_seat_kind)
         if not scoped:
             raise GrokCliGatewayError(
@@ -136,37 +135,28 @@ class GrokCliGateway:
                 "No Grok CLI seat is available for this request.",
                 code="no_available_grok_cli_accounts",
             )
-        while retry_account is not None or selections < MAX_ACCOUNT_ATTEMPTS:
-            account_lease: AccountLease | None = None
-            if retry_account is not None:
-                account = retry_account
-                account_lease = retry_lease
-                retry_account = None
-                retry_lease = None
-            else:
-                selections += 1
-                selection = await self._load_balancer.select_account(
-                    sticky_key=sticky_key,
-                    sticky_kind=StickySessionKind.STICKY_THREAD if sticky_key else None,
-                    model=model,
-                    provider=GROK_CLI_PROVIDER_NAME,
-                    account_ids=scoped,
-                    exclude_account_ids=excluded,
-                    routing_strategy=get_settings().grok_cli_routing_strategy,
-                    hold_sticky_until_exhausted=True,
-                    lease_kind="stream",
+        for _ in range(MAX_ACCOUNT_ATTEMPTS):
+            selection = await self._load_balancer.select_account(
+                sticky_key=sticky_key,
+                sticky_kind=StickySessionKind.STICKY_THREAD if sticky_key else None,
+                model=model,
+                provider=GROK_CLI_PROVIDER_NAME,
+                account_ids=scoped,
+                exclude_account_ids=excluded,
+                routing_strategy=get_settings().grok_cli_routing_strategy,
+                hold_sticky_until_exhausted=True,
+                lease_kind="stream",
+            )
+            if selection.account is None:
+                if last_error is not None:
+                    raise last_error
+                raise GrokCliGatewayError(
+                    503,
+                    selection.error_message or "No Grok CLI seat is available.",
+                    code=selection.error_code or "no_available_grok_cli_accounts",
                 )
-                if selection.account is None:
-                    if last_error is not None:
-                        raise last_error
-                    raise GrokCliGatewayError(
-                        503,
-                        selection.error_message or "No Grok CLI seat is available.",
-                        code=selection.error_code or "no_available_grok_cli_accounts",
-                    )
-                account = selection.account
-                account_lease = selection.lease
-
+            account = selection.account
+            account_lease = selection.lease
             circuit_breaker: CircuitBreaker | None = None
             circuit_probe = False
             http_lease: HttpClientLease | None = None
@@ -174,7 +164,7 @@ class GrokCliGateway:
             started_at = time.monotonic()
             try:
                 try:
-                    token = await self._access_token_by_id(account.id, force=account.id in refreshed)
+                    token = await self._access_token_by_id(account.id)
                 except GrokCliGatewayError as exc:
                     last_error = exc
                     excluded.add(account.id)
@@ -199,7 +189,14 @@ class GrokCliGateway:
                     connect=settings.upstream_connect_timeout_seconds,
                 )
                 http_lease = await acquire_http_client()
-                cm = http_lease.client.session.request(method, url, data=raw_body, headers=headers, timeout=timeout)
+                cm = http_lease.client.session.request(
+                    method,
+                    url,
+                    data=raw_body,
+                    headers=headers,
+                    timeout=timeout,
+                    allow_redirects=False,
+                )
                 try:
                     response = await cm.__aenter__()
                 except (aiohttp.ClientError, TimeoutError, OSError) as exc:
@@ -216,15 +213,18 @@ class GrokCliGateway:
                         transport=transport,
                         error_code="upstream_connection_error",
                         tail=b"",
+                        api_key_id=api_key_id,
                     )
                     last_error = GrokCliGatewayError(
-                        502, f"Grok CLI upstream connection error: {type(exc).__name__}", code="upstream_connection_error"
+                        502,
+                        f"Grok CLI upstream connection error: {type(exc).__name__}",
+                        code="upstream_connection_error",
                     )
                     excluded.add(account.id)
                     continue
 
                 if response.status == 429:
-                    body_preview = await response.text()
+                    body_preview = await safe_read_error_text(response)
                     retry_after = parse_retry_after_seconds(response.headers)
                     await cm.__aexit__(None, None, None)
                     err: UpstreamError = {"message": body_preview[:300] or "rate limited"}
@@ -241,40 +241,39 @@ class GrokCliGateway:
                         transport=transport,
                         error_code="rate_limit_exceeded",
                         tail=body_preview.encode("utf-8", "replace"),
+                        api_key_id=api_key_id,
                     )
                     last_error = GrokCliGatewayError(429, "Grok CLI seat rate limited.", code="rate_limit_exceeded")
                     excluded.add(account.id)
                     continue
 
-                if response.status == 401:
-                    body_preview = await response.text()
+                if response.status in _FAILOVER_AUTH_STATUSES:
+                    body_preview = await safe_read_error_text(response)
                     await cm.__aexit__(None, None, None)
                     await self._load_balancer.record_error(account)
+                    err_code = "upstream_auth_error" if response.status == 401 else f"upstream_{response.status}"
                     await log_grok_cli_request(
                         account=account,
                         model=model,
                         status="error",
-                        upstream_status=401,
+                        upstream_status=response.status,
                         latency_ms=int((time.monotonic() - started_at) * 1000),
                         session_id=session_id,
                         transport=transport,
-                        error_code="upstream_auth_error",
+                        error_code=err_code,
                         tail=body_preview.encode("utf-8", "replace"),
+                        api_key_id=api_key_id,
                     )
                     last_error = GrokCliGatewayError(
-                        401, "Grok CLI seat rejected authentication.", code="upstream_auth_error"
+                        response.status,
+                        "Grok CLI seat rejected request." if response.status != 401 else "Grok CLI seat rejected authentication.",
+                        code=err_code,
                     )
-                    if account.id not in refreshed:
-                        refreshed.add(account.id)
-                        retry_account = account
-                        retry_lease = account_lease
-                        account_lease = None
-                        continue
                     excluded.add(account.id)
                     continue
 
                 if response.status >= 500:
-                    body_preview = await response.text()
+                    body_preview = await safe_read_error_text(response)
                     await cm.__aexit__(None, None, None)
                     await self._load_balancer.record_error(account)
                     err_5xx = GrokCliGatewayError(
@@ -294,6 +293,7 @@ class GrokCliGateway:
                         transport=transport,
                         error_code=f"upstream_{response.status}",
                         tail=body_preview.encode("utf-8", "replace"),
+                        api_key_id=api_key_id,
                     )
                     last_error = err_5xx
                     excluded.add(account.id)
@@ -317,6 +317,7 @@ class GrokCliGateway:
                     circuit_breaker=circuit_breaker,
                     circuit_probe=circuit_probe,
                     api_key=api_key,
+                    reservation=reservation,
                 )
             finally:
                 if not handed_off:
@@ -334,36 +335,53 @@ class GrokCliGateway:
         *,
         tail: bytes,
         failed: bool = False,
+        cancelled: bool = False,
     ) -> None:
         if attempt.finished:
             return
         attempt.finished = True
+        trimmed_tail = tail[-_TAIL_BYTES:]
+        reservation = attempt.reservation
+        attempt.reservation = None
         try:
             with CancelScope(shield=True):
                 await attempt.response_cm.__aexit__(None, None, None)
                 if attempt.http_lease is not None:
                     await attempt.http_lease.close()
                     attempt.http_lease = None
-            if not failed and attempt.status_code < 400:
+            if not failed and not cancelled and attempt.status_code < 400:
                 await self._load_balancer.record_success(attempt.account)
                 if attempt.circuit_breaker is not None:
                     await attempt.circuit_breaker.record_success()
-            elif failed:
+            elif failed and not cancelled:
                 await self._load_balancer.record_error(attempt.account)
                 if attempt.circuit_breaker is not None:
                     await attempt.circuit_breaker.record_failure(
                         GrokCliGatewayError(attempt.status_code, "Grok CLI stream failed.", code="stream_failed")
                     )
+            await settle_grok_cli_reservation(
+                reservation,
+                model=attempt.model,
+                tail=trimmed_tail,
+                succeeded=not failed and not cancelled and attempt.status_code < 400,
+            )
+            log_status = "cancelled" if cancelled else ("error" if (failed or attempt.status_code >= 400) else "success")
+            error_code = (
+                "client_cancelled"
+                if cancelled
+                else (f"upstream_{attempt.status_code}" if (failed or attempt.status_code >= 400) else None)
+            )
             await log_grok_cli_request(
                 account=attempt.account,
                 model=attempt.model,
-                status="error" if (failed or attempt.status_code >= 400) else "success",
+                status=log_status,
                 upstream_status=attempt.status_code,
                 latency_ms=int((time.monotonic() - attempt.started_at) * 1000),
                 session_id=attempt.session_id,
                 transport=attempt.transport,
-                error_code=f"upstream_{attempt.status_code}" if (failed or attempt.status_code >= 400) else None,
-                tail=tail[-_TAIL_BYTES:],
+                error_code=error_code,
+                tail=trimmed_tail,
+                api_key_id=attempt.api_key.id if attempt.api_key is not None else None,
             )
         finally:
             with CancelScope(shield=True):
@@ -386,21 +404,19 @@ class GrokCliGateway:
                 and (account.seat_type or GROK_CLI_SEAT_XAI).lower() == seat_kind
             }
 
-    async def _access_token_by_id(self, account_id: str, *, force: bool) -> str:
-        try:
-            async with grok_cli_repo_factory() as repos:
-                latest = await repos.accounts.get_by_id(account_id)
-                if latest is None:
-                    raise GrokCliGatewayError(503, "Selected Grok CLI seat no longer exists.", code="account_gone")
-                manager = AuthManager(repos.accounts, refresh_repo_factory=grok_cli_accounts_scope)
-                fresh = await manager.ensure_fresh(latest, force=force)
-                return self._encryptor.decrypt(fresh.access_token_encrypted)
-        except AccountNotOwnedError as exc:
-            raise GrokCliGatewayError(
-                503, "Grok CLI seat is owned by another agent-lb instance.", code="account_not_owned"
-            ) from exc
-        except RefreshError as exc:
-            raise GrokCliGatewayError(503, "Grok CLI seat token refresh failed.", code=exc.code) from exc
+    async def _access_token_by_id(self, account_id: str) -> str:
+        async with grok_cli_repo_factory() as repos:
+            latest = await repos.accounts.get_by_id(account_id)
+            if latest is None:
+                raise GrokCliGatewayError(503, "Selected Grok CLI seat no longer exists.", code="account_gone")
+            if latest.status in _UNSERVABLE_STATUSES:
+                raise GrokCliGatewayError(503, "Selected Grok CLI seat is unavailable.", code="account_unavailable")
+            try:
+                return self._encryptor.decrypt(latest.access_token_encrypted)
+            except Exception as exc:
+                raise GrokCliGatewayError(
+                    503, "Grok CLI seat credentials could not be decrypted.", code="credential_decrypt_error"
+                ) from exc
 
     async def _release(
         self,

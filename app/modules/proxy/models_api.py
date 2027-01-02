@@ -56,12 +56,16 @@ async def _has_connected_grok_account() -> bool:
         )
 
 
-async def _has_connected_grok_cli_account() -> bool:
+async def _has_connected_grok_cli_account(api_key: ApiKeyData | None = None) -> bool:
+    from app.modules.proxy.grok_cli_support import scoped_grok_cli_account_ids
+
+    scoped = scoped_grok_cli_account_ids(api_key)
     async with get_background_session() as session:
         accounts = await AccountsRepository(session).list_accounts()
         return any(
             normalize_provider_name(account.provider) == GROK_CLI_PROVIDER_NAME
             and account.status in _CONNECTED_GROK_STATUSES
+            and (scoped is None or account.id in scoped)
             for account in accounts
         )
 
@@ -142,7 +146,7 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
             ensure_gemini_models_loaded(timeout_seconds=discovery_timeout),
         )
         has_grok_account = await _has_connected_grok_account() if _api_key_permits_any_grok(api_key) else False
-        has_grok_cli_account = await _has_connected_grok_cli_account()
+        has_grok_cli_account = await _has_connected_grok_cli_account(api_key)
 
         items: list[ModelListItem] = []
         seen_ids: set[str] = set()

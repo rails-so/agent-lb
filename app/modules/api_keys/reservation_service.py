@@ -47,6 +47,7 @@ class ApiKeyReservationService:
         request_usage_budget: ApiKeyRequestUsageBudget | None = None,
         request_is_file_operation: bool = False,
         grok_budget: GrokRequestBudget | None = None,
+        require_grok_cost_cap: bool = True,
     ) -> ApiKeyUsageReservationData:
         for attempt in range(_SQLITE_BUSY_RETRY_ATTEMPTS):
             try:
@@ -57,6 +58,7 @@ class ApiKeyReservationService:
                     request_usage_budget=request_usage_budget,
                     request_is_file_operation=request_is_file_operation,
                     grok_budget=grok_budget,
+                    require_grok_cost_cap=require_grok_cost_cap,
                 )
             except OperationalError as exc:
                 await self._repository.rollback()
@@ -75,6 +77,7 @@ class ApiKeyReservationService:
         request_usage_budget: ApiKeyRequestUsageBudget | None,
         request_is_file_operation: bool = False,
         grok_budget: GrokRequestBudget | None = None,
+        require_grok_cost_cap: bool = True,
     ) -> ApiKeyUsageReservationData:
         now = self._now()
         async with sqlite_writer_section(self._repository.session):
@@ -91,7 +94,7 @@ class ApiKeyReservationService:
             grok_cost_reserve: int | None = None
             effective_output_tokens: int | None = None
             try:
-                if is_grok_model(request_model):
+                if is_grok_model(request_model) and require_grok_cost_cap:
                     effective_output_tokens, grok_cost_reserve = _plan_grok_cost_reservation(
                         refreshed.limits,
                         request_model=request_model,

@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import hmac
+import math
 from datetime import datetime, timezone
 from hashlib import sha256
 from typing import Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, ValidationError
 
 from app.core.audit.service import AuditService
 from app.core.auth import generate_unique_account_id
@@ -38,6 +39,10 @@ router = APIRouter(
 )
 
 
+class _SafeImportError(ValueError):
+    pass
+
+
 class GrokCliSeatImportRequest(BaseModel):
     access_token: SecretStr | None = Field(default=None, alias="accessToken")
     refresh_token: SecretStr | None = Field(default=None, alias="refreshToken")
@@ -46,7 +51,7 @@ class GrokCliSeatImportRequest(BaseModel):
     email: str | None = None
     alias: str | None = None
     account_id: str | None = Field(default=None, alias="accountId")
-    expires_at: str | None = Field(default=None, alias="expiresAt")
+    expires_at: str | int | float | None = Field(default=None, alias="expiresAt")
     auth_json: dict[str, Any] | None = Field(default=None, alias="authJson")
 
     model_config = {"populate_by_name": True}
@@ -58,17 +63,30 @@ class GrokCliSeatImportBatchResponse(BaseModel):
 
 def _default_identity(token: str, seat_kind: str) -> tuple[str, str]:
     tag = sha256(token.encode("utf-8")).hexdigest()[:8]
-    return f"grok-cli+{seat_kind}-{tag}@grok.local", f"grok_cli_{seat_kind}_{tag}"
+    return f"grok-cli+{seat_kind}-{tag}@grok.local", f"grok_cli:{seat_kind}:{tag}"
 
 
 def _parse_expires_at(raw: Any) -> datetime | None:
+    if raw is None:
+        return None
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        ts = float(raw) / 1000.0 if float(raw) > 1e12 else float(raw)
-        return to_utc_naive(datetime.fromtimestamp(ts, tz=timezone.utc))
-    if isinstance(raw, str) and raw.strip():
-        parsed = parse_seat_timestamp(raw.strip())
-        return to_utc_naive(parsed) if parsed is not None else None
-    return None
+        numeric = float(raw)
+        if not math.isfinite(numeric):
+            raise _SafeImportError("Invalid expiresAt timestamp")
+        ts = numeric / 1000.0 if numeric > 1e12 else numeric
+        try:
+            return to_utc_naive(datetime.fromtimestamp(ts, tz=timezone.utc))
+        except (OverflowError, OSError, ValueError) as exc:
+            raise _SafeImportError("Invalid expiresAt timestamp") from exc
+    if isinstance(raw, str):
+        cleaned = raw.strip()
+        if not cleaned:
+            return None
+        parsed = parse_seat_timestamp(cleaned)
+        if parsed is None:
+            raise _SafeImportError("Invalid expiresAt timestamp")
+        return to_utc_naive(parsed)
+    raise _SafeImportError("Invalid expiresAt timestamp")
 
 
 def _extract_entries_from_auth_json(document: dict[str, Any]) -> list[dict[str, Any]]:
@@ -118,23 +136,20 @@ def _extract_entries_from_auth_json(document: dict[str, Any]) -> list[dict[str, 
     return entries
 
 
-async def import_grok_cli_seats(
-    repo: AccountsRepository,
-    payload: GrokCliSeatImportRequest,
-) -> GrokCliSeatImportBatchResponse:
-    entries: list[dict[str, Any]] = []
+def _validate_entries(payload: GrokCliSeatImportRequest) -> list[dict[str, Any]]:
+    raw_entries: list[dict[str, Any]] = []
     if payload.auth_json is not None:
-        entries = _extract_entries_from_auth_json(payload.auth_json)
-        if not entries:
-            raise ValueError("No supported Grok CLI seat credentials found in authJson")
+        raw_entries = _extract_entries_from_auth_json(payload.auth_json)
+        if not raw_entries:
+            raise _SafeImportError("No supported Grok CLI seat credentials found in authJson")
     else:
         token = payload.access_token.get_secret_value().strip() if payload.access_token is not None else ""
         if not token:
-            raise ValueError("accessToken or authJson is required")
+            raise _SafeImportError("accessToken or authJson is required")
         seat_kind = payload.seat_kind.strip().lower()
         if seat_kind not in GROK_CLI_VALID_SEAT_KINDS:
-            raise ValueError(f"Unsupported Grok CLI seatKind: {payload.seat_kind}")
-        entries = [
+            raise _SafeImportError("Unsupported Grok CLI seatKind")
+        raw_entries = [
             {
                 "access_token": token,
                 "refresh_token": payload.refresh_token.get_secret_value().strip() if payload.refresh_token else None,
@@ -147,28 +162,86 @@ async def import_grok_cli_seats(
             }
         ]
 
+    validated: list[dict[str, Any]] = []
+    for entry in raw_entries:
+        seat_kind = str(entry["seat_kind"]).strip().lower()
+        if seat_kind not in GROK_CLI_VALID_SEAT_KINDS:
+            raise _SafeImportError("Unsupported Grok CLI seatKind")
+        api_origin = entry.get("api_origin")
+        if api_origin is not None and not is_trusted_grok_cli_origin(api_origin, seat_kind):
+            raise _SafeImportError("apiOrigin must be a trusted HTTPS domain for the selected Grok CLI seat kind")
+        validated.append(
+            {
+                **entry,
+                "seat_kind": seat_kind,
+                "api_origin": api_origin,
+                "parsed_expires_at": _parse_expires_at(entry.get("expires_at")),
+            }
+        )
+    return validated
+
+
+def _find_matching_grok_cli_account(
+    existing_accounts: list[Account],
+    encryptor: TokenEncryptor,
+    *,
+    token: str,
+    namespaced_account_id: str,
+    explicit_account_id: bool,
+) -> Account | None:
+    for existing in existing_accounts:
+        try:
+            existing_token = encryptor.decrypt(existing.access_token_encrypted)
+        except Exception:
+            continue
+        if hmac.compare_digest(existing_token, token):
+            return existing
+    if explicit_account_id:
+        for existing in existing_accounts:
+            if existing.chatgpt_account_id == namespaced_account_id:
+                return existing
+    return None
+
+
+async def import_grok_cli_seats(
+    repo: AccountsRepository,
+    payload: GrokCliSeatImportRequest,
+) -> GrokCliSeatImportBatchResponse:
+    validated_entries = _validate_entries(payload)
     encryptor = TokenEncryptor()
     existing_accounts = [
         acc for acc in await repo.list_accounts() if acc.provider == GROK_CLI_PROVIDER_NAME
     ]
     results: list[AccountImportResponse] = []
-    for entry in entries:
+    for entry in validated_entries:
         token = entry["access_token"]
         refresh = entry["refresh_token"] or token
         seat_kind = entry["seat_kind"]
-        api_origin = entry.get("api_origin")
-        if api_origin is not None and not is_trusted_grok_cli_origin(api_origin, seat_kind):
-            raise ValueError("apiOrigin must be a trusted HTTPS domain for the selected Grok CLI seat kind")
+        api_origin = entry["api_origin"]
         default_email, default_account_id = _default_identity(token, seat_kind)
         email = (entry.get("email") or default_email).strip().lower()
-        raw_account_id = (entry.get("account_id") or default_account_id).strip()
-        account_id = generate_unique_account_id(raw_account_id, email)
-        for existing in existing_accounts:
-            if hmac.compare_digest(encryptor.decrypt(existing.access_token_encrypted), token):
-                account_id = existing.id
-                raw_account_id = existing.chatgpt_account_id
-                email = existing.email
-                break
+        explicit_id = (entry.get("account_id") or "").strip()
+        if explicit_id:
+            raw_account_id = (
+                explicit_id
+                if explicit_id.startswith(f"grok_cli:{seat_kind}:")
+                else f"grok_cli:{seat_kind}:{explicit_id}"
+            )
+        else:
+            raw_account_id = default_account_id
+        matched = _find_matching_grok_cli_account(
+            existing_accounts,
+            encryptor,
+            token=token,
+            namespaced_account_id=raw_account_id,
+            explicit_account_id=bool(explicit_id),
+        )
+        if matched is not None:
+            account_id = matched.id
+            raw_account_id = matched.chatgpt_account_id
+            email = matched.email
+        else:
+            account_id = f"grok_cli:{seat_kind}:{generate_unique_account_id(raw_account_id, email)}"
         account = Account(
             id=account_id,
             provider=GROK_CLI_PROVIDER_NAME,
@@ -182,11 +255,15 @@ async def import_grok_cli_seats(
             refresh_token_encrypted=encryptor.encrypt(refresh),
             id_token_encrypted=None,
             last_refresh=utcnow(),
-            access_expires_at=_parse_expires_at(entry.get("expires_at")),
+            access_expires_at=entry["parsed_expires_at"],
             status=AccountStatus.ACTIVE,
             deactivation_reason=None,
         )
-        saved = await repo.upsert_account_slot(account, preserve_unknown_workspace_duplicates=False)
+        if matched is not None:
+            saved = await repo.upsert_account(account, merge_by_email=False)
+        else:
+            saved = await repo.upsert_account_slot(account, preserve_unknown_workspace_duplicates=True)
+            existing_accounts.append(saved)
         alias = entry.get("alias") or f"Grok CLI ({seat_kind})"
         if isinstance(alias, str) and alias.strip():
             await repo.update_alias(saved.id, alias.strip())
@@ -215,10 +292,18 @@ async def import_grok_cli_account(
         raw_payload = await request.json()
         parsed = GrokCliSeatImportRequest.model_validate(raw_payload)
         response = await import_grok_cli_seats(context.repository, parsed)
-    except ValueError as exc:
+    except _SafeImportError as exc:
         raise DashboardBadRequestError(str(exc), code="invalid_grok_cli_seat") from exc
+    except (ValidationError, ValueError, TypeError) as exc:
+        raise DashboardBadRequestError(
+            "Invalid Grok CLI seat import payload",
+            code="invalid_grok_cli_seat",
+        ) from exc
     except AccountIdentityConflictError as exc:
-        raise DashboardConflictError(str(exc), code="duplicate_identity_conflict") from exc
+        raise DashboardConflictError(
+            "Grok CLI seat identity conflicts with an existing account",
+            code="duplicate_identity_conflict",
+        ) from exc
     for imported in response.imported:
         AuditService.log_async(
             "account_created",

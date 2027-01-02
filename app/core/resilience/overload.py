@@ -45,8 +45,8 @@ def merge_retry_after_headers(
 
 
 def is_proxy_path(path: str) -> bool:
-    return path == "/api/frame" or path.startswith(
-        ("/v1/", "/v1beta/", "/backend-api/", "/muse/v1/", "/muse-api/", "/api/frame/")
+    return path in ("/api/frame", "/grok-cli") or path.startswith(
+        ("/v1/", "/v1beta/", "/backend-api/", "/muse/v1/", "/muse-api/", "/api/frame/", "/grok-cli/")
     )
 
 

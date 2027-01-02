@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -64,7 +65,13 @@ async def fetch_grok_cli_account_reading(
             "x-cursor-client-type": "sand",
             "x-sand-box-namespace": "prod",
         }
-        async with session.post(endpoint, data=b"{}", headers=headers, timeout=timeout) as response:
+        async with session.post(
+            endpoint,
+            data=b"{}",
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=False,
+        ) as response:
             response.raise_for_status()
             body = await response.json(content_type=None)
     else:
@@ -72,12 +79,26 @@ async def fetch_grok_cli_account_reading(
             "accept": "application/json",
             "authorization": f"Bearer {access_token}",
         }
-        async with session.get(endpoint, headers=headers, timeout=timeout) as response:
+        async with session.get(
+            endpoint,
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=False,
+        ) as response:
             response.raise_for_status()
             body = await response.json(content_type=None)
     if not isinstance(body, dict):
         raise ValueError("invalid_grok_cli_quota_payload")
     return usage_reading(body, now or datetime.now(timezone.utc), source)
+
+
+def _finite_percent(value: Any) -> float | None:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        return None
+    return max(0.0, min(100.0, numeric))
 
 
 async def sync_grok_cli_accounts_quota(*, now: datetime | None = None) -> int:
@@ -99,40 +120,43 @@ async def sync_grok_cli_accounts_quota(*, now: datetime | None = None) -> int:
                 try:
                     token = encryptor.decrypt(account.access_token_encrypted)
                     reading = await fetch_grok_cli_account_reading(account, token, session=http_session, now=current)
-                except (aiohttp.ClientError, TimeoutError, OSError, ValueError) as exc:
+                except Exception as exc:
                     logger.warning(
                         "grok_cli_quota_probe_failed account_id=%s error=%s",
                         account.id,
                         type(exc).__name__,
                     )
                     continue
-                used_percent = reading.get("usedPercent")
+                used_percent = _finite_percent(reading.get("usedPercent"))
                 resets_dt = parse_seat_timestamp(reading.get("resetsAt"))
                 reset_at = int(resets_dt.timestamp()) if resets_dt is not None else None
                 exhausted = reading.get("hasAvailableUsage") is False or (
-                    isinstance(used_percent, (int, float))
-                    and float(used_percent) >= 100.0
+                    used_percent is not None
+                    and used_percent >= 100.0
                     and (resets_dt is None or resets_dt > current)
                 )
-                if isinstance(used_percent, (int, float)):
+                if used_percent is not None:
                     await usage_repo.add_entry(
                         account.id,
-                        max(0.0, min(100.0, float(used_percent))),
+                        used_percent,
                         provider=GROK_CLI_PROVIDER_NAME,
                         window=GROK_CLI_WEEKLY_WINDOW,
                         reset_at=reset_at,
                         window_minutes=GROK_CLI_WEEKLY_WINDOW_MINUTES,
                     )
-                if exhausted and account.status != AccountStatus.QUOTA_EXCEEDED:
+                latest = await accounts_repo.get_by_id(account.id)
+                if latest is None or latest.status in _UNPROBEABLE_STATUSES:
+                    continue
+                if exhausted and latest.status != AccountStatus.QUOTA_EXCEEDED:
                     await accounts_repo.update_status(
-                        account.id,
+                        latest.id,
                         AccountStatus.QUOTA_EXCEEDED,
                         deactivation_reason="grok_cli_weekly_quota_exhausted",
                         reset_at=reset_at,
                     )
-                elif not exhausted and account.status == AccountStatus.QUOTA_EXCEEDED:
+                elif not exhausted and latest.status == AccountStatus.QUOTA_EXCEEDED:
                     await accounts_repo.update_status(
-                        account.id,
+                        latest.id,
                         AccountStatus.ACTIVE,
                         deactivation_reason=None,
                         reset_at=None,

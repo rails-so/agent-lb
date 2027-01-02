@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 
 from app.core.clients.http import lease_http_session
+from app.core.clients.proxy_transport_helpers import filter_inbound_headers
 from app.core.config.settings import get_settings
 from app.core.providers.grok_cli import (
     GROK_CLI_BASELINE_MODELS,
@@ -24,8 +25,10 @@ from app.db.models import Account, AccountStatus
 from app.db.session import get_background_session
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.repository import ApiKeysRepository
-from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.api_keys.service import ApiKeysService
+from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy.repo_bundle import ProxyRepositories
+from app.modules.proxy.reservations import release_reservation
 from app.modules.proxy.sticky_repository import StickySessionsRepository
 from app.modules.quota_planner.repository import QuotaPlannerRepository
 from app.modules.request_logs.repository import RequestLogsRepository
@@ -38,7 +41,9 @@ _DROP_REQUEST_HEADERS = frozenset(
         "authorization",
         "x-api-key",
         "api-key",
+        "x-goog-api-key",
         "cookie",
+        "x-real-ip",
         "host",
         "content-length",
         "connection",
@@ -63,6 +68,7 @@ _DROP_RESPONSE_HEADERS = frozenset(
         "transfer-encoding",
         "upgrade",
         "content-encoding",
+        "set-cookie",
     }
 )
 _STICKY_HEADERS = (
@@ -124,7 +130,7 @@ def extract_grok_cli_sticky_key(
 
 def build_grok_cli_upstream_headers(inbound: Mapping[str, str], access_token: str) -> dict[str, str]:
     headers: dict[str, str] = {}
-    for key, value in inbound.items():
+    for key, value in filter_inbound_headers(inbound).items():
         lk = key.lower()
         if lk in _DROP_REQUEST_HEADERS or lk.startswith("x-agent-lb-"):
             continue
@@ -201,6 +207,44 @@ def upstream_url_for_grok_cli_account(account: Account, path: str, *, cursor_pas
     return f"{base}/{path.lstrip('/')}"
 
 
+async def safe_read_error_text(response: aiohttp.ClientResponse) -> str:
+    try:
+        return await response.text()
+    except (aiohttp.ClientError, TimeoutError, OSError):
+        return ""
+
+
+async def settle_grok_cli_reservation(
+    reservation: ApiKeyUsageReservationData | None,
+    *,
+    model: str,
+    tail: bytes,
+    succeeded: bool,
+) -> None:
+    if reservation is None:
+        return
+    try:
+        if not succeeded:
+            await release_reservation(reservation)
+            return
+        input_tokens, output_tokens = parse_grok_cli_usage_from_tail(tail)
+        if not input_tokens and not output_tokens:
+            await release_reservation(reservation)
+            return
+        async with get_background_session() as session:
+            service = ApiKeysService(ApiKeysRepository(session))
+            await service.finalize_usage_reservation(
+                reservation.reservation_id,
+                model=model,
+                input_tokens=int(input_tokens or 0),
+                output_tokens=int(output_tokens or 0),
+                cached_input_tokens=0,
+                service_tier=None,
+            )
+    except Exception:
+        logger.warning("grok_cli_reservation_settle_failed", exc_info=True)
+
+
 async def log_grok_cli_request(
     *,
     account: Account,
@@ -212,6 +256,7 @@ async def log_grok_cli_request(
     transport: str,
     error_code: str | None,
     tail: bytes,
+    api_key_id: str | None = None,
 ) -> None:
     try:
         input_tokens, output_tokens = parse_grok_cli_usage_from_tail(tail)
@@ -225,6 +270,7 @@ async def log_grok_cli_request(
                 latency_ms=latency_ms,
                 status=status,
                 error_code=error_code,
+                api_key_id=api_key_id,
                 session_id=session_id,
                 transport=transport,
                 provider=GROK_CLI_PROVIDER_NAME,
@@ -235,7 +281,7 @@ async def log_grok_cli_request(
 
 
 _UNSERVABLE_STATUSES = frozenset({AccountStatus.DEACTIVATED, AccountStatus.REAUTH_REQUIRED, AccountStatus.PAUSED})
-_MODELS_CACHE: dict[str, tuple[float, list[str]]] = {}
+_MODELS_CACHE: dict[tuple[str, frozenset[str] | None], tuple[float, list[str]]] = {}
 _MODELS_LOCK = asyncio.Lock()
 
 
@@ -245,7 +291,8 @@ async def discover_grok_cli_models(
 ) -> list[str]:
     settings = get_settings()
     ttl = settings.grok_cli_model_discovery_ttl_seconds
-    cache_key = settings.grok_cli_upstream_base_url.rstrip("/")
+    scoped = scoped_grok_cli_account_ids(api_key)
+    cache_key = (settings.grok_cli_upstream_base_url.rstrip("/"), frozenset(scoped) if scoped is not None else None)
     now = time.monotonic()
     cached = _MODELS_CACHE.get(cache_key)
     if cached is not None and now - cached[0] < ttl:
@@ -257,7 +304,6 @@ async def discover_grok_cli_models(
             return list(cached[1])
         discovered: list[str] = list(GROK_CLI_BASELINE_MODELS)
         seen = set(discovered)
-        scoped = scoped_grok_cli_account_ids(api_key)
         async with grok_cli_repo_factory() as repos:
             candidates = [
                 account
@@ -282,6 +328,7 @@ async def discover_grok_cli_models(
                         selected_url,
                         headers={"Authorization": f"Bearer {token}", "Accept": "application/json"},
                         timeout=timeout,
+                        allow_redirects=False,
                     ) as resp:
                         if resp.status == 200:
                             payload = await resp.json(content_type=None)

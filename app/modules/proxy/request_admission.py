@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.core.errors import openai_error
 from app.core.exceptions import ProxyAuthError, ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.providers.grok_budget import GrokRequestBudget
+from app.core.providers.grok_cli import GROK_CLI_PROVIDER_NAME
 from app.core.utils.time import format_reset_time
 from app.db.session import get_background_session
 from app.dependencies import ProxyContext
@@ -56,6 +57,7 @@ async def enforce_request_limits(
                 request_usage_budget=request_usage_budget,
                 **({"request_is_file_operation": True} if request_is_file_operation else {}),
                 **({"grok_budget": grok_budget} if grok_budget is not None else {}),
+                **({"require_grok_cost_cap": False} if provider == GROK_CLI_PROVIDER_NAME else {}),
             )
         except ApiKeyRateLimitExceededError as exc:
             message = f"{exc}. Usage resets at {format_reset_time(exc.reset_at)}."
