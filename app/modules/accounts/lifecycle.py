@@ -9,10 +9,12 @@ from app.core.providers import (
     ANTHROPIC_COMPAT_PROFILES,
     ANTHROPIC_PROVIDER_NAME,
     GEMINI_PROVIDER_NAME,
+    GROK_CLI_PROVIDER_NAME,
     GROK_PROVIDER_NAME,
     OPENAI_PROVIDER_NAME,
     normalize_provider_name,
 )
+from app.core.providers.grok_cli import GROK_CLI_SEAT_CURSOR
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import AccountStatus
 from app.modules.accounts import probes
@@ -259,6 +261,20 @@ class AccountsLifecycle(AccountsTransfer):
             await self._repo.release()
         if provider == GEMINI_PROVIDER_NAME:
             probe_status = await probe_gemini_account(probe_account, access_token)
+        elif provider == GROK_CLI_PROVIDER_NAME:
+            from app.modules.proxy.grok_cli_support import upstream_url_for_grok_cli_account
+
+            seat_kind = (probe_account.seat_type or "xai").strip().lower()
+            if seat_kind == GROK_CLI_SEAT_CURSOR:
+                from app.modules.proxy.grok_cli_quota import probe_grok_cli_cursor_status
+
+                probe_status = await probe_grok_cli_cursor_status(probe_account, access_token)
+            else:
+                base_url = upstream_url_for_grok_cli_account(probe_account, "", cursor_passthrough=False).rstrip("/")
+                probe_status, _ = await probes.send_models_probe(
+                    access_token=access_token,
+                    base_url=base_url,
+                )
         elif compat_profile is not None:
             base_url = compat_profile.upstream_base_url
             if base_url is None:

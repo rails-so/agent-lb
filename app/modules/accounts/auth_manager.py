@@ -20,11 +20,13 @@ from app.core.config.settings import Settings, get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.providers import (
     ANTHROPIC_PROVIDER_NAME,
+    GROK_CLI_PROVIDER_NAME,
     KIMI_PROVIDER_NAME,
     OPENAI_PROVIDER_NAME,
     Provider,
     ProviderLookupError,
     get_provider,
+    normalize_provider_name,
 )
 from app.core.upstream_proxy import UpstreamProxyRouteError, resolve_upstream_route
 from app.core.utils.time import naive_utc_to_epoch, to_utc_naive, utcnow
@@ -257,6 +259,8 @@ class AuthManager:
             account = latest
 
         account = snapshot(self._repo, account)
+        if normalize_provider_name(account.provider) == GROK_CLI_PROVIDER_NAME:
+            return account
         if not is_locally_owned(account, settings):
             if force or access_token_hard_expired(self._encryptor, account):
                 raise AccountNotOwnedError(account.id, account.owner_instance, settings.local_instance_id)

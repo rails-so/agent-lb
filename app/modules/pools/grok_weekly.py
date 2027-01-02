@@ -4,6 +4,7 @@ import base64
 import hashlib
 import http.client
 import json
+import math
 import os
 import plistlib
 import subprocess
@@ -142,7 +143,12 @@ def _is_trusted_https_url(url: str, domains: tuple[str, ...]) -> bool:
 
 
 def _is_numeric_percent(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
 
 
 def _normalize_plan_label(raw: Any) -> str:

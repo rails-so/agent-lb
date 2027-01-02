@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import aiohttp
+from sqlalchemy import update
 
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
@@ -46,6 +47,27 @@ def _billing_endpoint_for_account(account: Account) -> tuple[str, str]:
         else settings.grok_cli_upstream_base_url.rstrip("/")
     )
     return f"{base}/v1/billing?format=credits", "grok_cli:xai"
+
+
+async def probe_grok_cli_cursor_status(account: Account, access_token: str) -> int:
+    endpoint, _ = _billing_endpoint_for_account(account)
+    timeout = aiohttp.ClientTimeout(total=15.0)
+    headers = {
+        "content-type": "application/json",
+        "connect-protocol-version": "1",
+        "authorization": f"Bearer {access_token}",
+        "x-cursor-client-type": "sand",
+        "x-sand-box-namespace": "prod",
+    }
+    async with aiohttp.ClientSession() as session:
+        async with session.post(
+            endpoint,
+            data=b"{}",
+            headers=headers,
+            timeout=timeout,
+            allow_redirects=False,
+        ) as response:
+            return response.status
 
 
 async def fetch_grok_cli_account_reading(
@@ -144,23 +166,31 @@ async def sync_grok_cli_accounts_quota(*, now: datetime | None = None) -> int:
                         reset_at=reset_at,
                         window_minutes=GROK_CLI_WEEKLY_WINDOW_MINUTES,
                     )
-                latest = await accounts_repo.get_by_id(account.id)
+                latest = await accounts_repo.reload_by_id(account.id)
                 if latest is None or latest.status in _UNPROBEABLE_STATUSES:
                     continue
                 if exhausted and latest.status != AccountStatus.QUOTA_EXCEEDED:
-                    await accounts_repo.update_status(
-                        latest.id,
-                        AccountStatus.QUOTA_EXCEEDED,
-                        deactivation_reason="grok_cli_weekly_quota_exhausted",
-                        reset_at=reset_at,
+                    await db_session.execute(
+                        update(Account)
+                        .where(Account.id == latest.id, Account.status.not_in(_UNPROBEABLE_STATUSES))
+                        .values(
+                            status=AccountStatus.QUOTA_EXCEEDED,
+                            deactivation_reason="grok_cli_weekly_quota_exhausted",
+                            reset_at=reset_at,
+                        )
                     )
+                    await db_session.commit()
                 elif not exhausted and latest.status == AccountStatus.QUOTA_EXCEEDED:
-                    await accounts_repo.update_status(
-                        latest.id,
-                        AccountStatus.ACTIVE,
-                        deactivation_reason=None,
-                        reset_at=None,
+                    await db_session.execute(
+                        update(Account)
+                        .where(Account.id == latest.id, Account.status == AccountStatus.QUOTA_EXCEEDED)
+                        .values(
+                            status=AccountStatus.ACTIVE,
+                            deactivation_reason=None,
+                            reset_at=None,
+                        )
                     )
+                    await db_session.commit()
                 updated += 1
     if updated > 0:
         get_account_selection_cache().invalidate()

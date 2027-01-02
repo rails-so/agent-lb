@@ -23,6 +23,7 @@ from app.db.session import get_background_session
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.grok_cli_gateway import GrokCliGateway, GrokCliGatewayError, GrokCliOpenedAttempt
+from app.modules.proxy.grok_cli_support import GrokCliUsageTracker
 from app.modules.proxy.request_admission import enforce_request_limits
 from app.modules.proxy.reservations import effective_model_for_api_key, release_reservation
 from app.modules.proxy.response_errors import logged_error_json_response
@@ -64,7 +65,9 @@ def grok_cli_model_allowed_for_api_key(api_key: ApiKeyData | None, model: str) -
     target = canonical_grok_model(model)
     for allowed in api_key.allowed_models:
         cleaned = allowed.strip().lower()
-        if cleaned in {"grok-*", "*"}:
+        if cleaned == "*":
+            return True
+        if cleaned == "grok-*" and is_grok_model(target):
             return True
         if is_grok_model(cleaned) and canonical_grok_model(cleaned) == target:
             return True
@@ -121,12 +124,14 @@ async def should_route_grok_cli(
 def _stream_attempt_body(gateway: GrokCliGateway, attempt: GrokCliOpenedAttempt) -> AsyncIterator[bytes]:
     async def iterator() -> AsyncIterator[bytes]:
         tail = bytearray()
+        tracker = GrokCliUsageTracker()
         failed = False
         cancelled = False
         try:
             async for chunk in attempt.response.content.iter_any():
                 if not chunk:
                     continue
+                tracker.feed(chunk)
                 tail.extend(chunk)
                 if len(tail) > _TAIL_BYTES:
                     del tail[:-_TAIL_BYTES]
@@ -139,7 +144,13 @@ def _stream_attempt_body(gateway: GrokCliGateway, attempt: GrokCliOpenedAttempt)
             raise
         finally:
             with CancelScope(shield=True):
-                await gateway.finish(attempt, tail=bytes(tail), failed=failed, cancelled=cancelled)
+                await gateway.finish(
+                    attempt,
+                    tail=bytes(tail),
+                    failed=failed,
+                    cancelled=cancelled,
+                    observed_usage=tracker.finalize(),
+                )
 
     return iterator()
 
@@ -371,6 +382,21 @@ async def grok_cli_messages(
     )
 
 
+def _extract_cursor_model(parsed: dict[str, Any] | None) -> str | None:
+    if not isinstance(parsed, dict):
+        return None
+    direct = parsed.get("model")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    for container_key, field_key in (("modelDetails", "modelName"), ("model_details", "model_name")):
+        nested = parsed.get(container_key)
+        if isinstance(nested, dict):
+            val = nested.get(field_key)
+            if isinstance(val, str) and val.strip():
+                return val.strip()
+    return None
+
+
 @router.api_route("/cursor/{path:path}", methods=["POST"])
 async def grok_cli_cursor_passthrough(
     request: Request,
@@ -389,8 +415,6 @@ async def grok_cli_cursor_passthrough(
             ),
         )
     raw = await request.body()
-    query = request.scope.get("query_string", b"").decode("ascii", "ignore")
-    full_path = f"{normalized_path}?{query}" if query else normalized_path
     parsed: dict[str, Any] | None = None
     try:
         candidate = json.loads(raw) if raw else None
@@ -398,9 +422,18 @@ async def grok_cli_cursor_passthrough(
             parsed = candidate
     except ValueError:
         parsed = None
-    raw_model = parsed.get("model") if isinstance(parsed, dict) and isinstance(parsed.get("model"), str) else None
-    effective_model = effective_model_for_api_key(api_key, (raw_model or "grok-4.7").strip() or "grok-4.7")
-    _validate_grok_cli_model_access(api_key, effective_model)
+    extracted_model = _extract_cursor_model(parsed)
+    has_model_restriction = api_key is not None and (bool(api_key.allowed_models) or bool(api_key.enforced_model))
+    if has_model_restriction:
+        if extracted_model is None:
+            raise ProxyModelNotAllowed(
+                "Restricted API keys must send a JSON body with an explicit allowed model for Cursor passthrough"
+            )
+        _validate_grok_cli_model_access(api_key, extracted_model)
+        effective_model = extracted_model
+    else:
+        effective_model = extracted_model or "grok-4.7"
+        _validate_grok_cli_model_access(api_key, effective_model)
     reservation = await enforce_request_limits(
         api_key,
         request_model=effective_model,
@@ -411,7 +444,7 @@ async def grok_cli_cursor_passthrough(
     try:
         attempt = await gateway.open_request(
             method=request.method,
-            path=full_path,
+            path=normalized_path,
             raw_body=raw,
             inbound_headers=request.headers,
             model=effective_model,

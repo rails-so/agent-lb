@@ -158,35 +158,86 @@ def parse_retry_after_seconds(headers: Mapping[str, str]) -> float | None:
     return value if value > 0 else None
 
 
+def _extract_usage_from_json_text(text: str) -> tuple[int | None, int | None]:
+    try:
+        payload = json.loads(text)
+    except ValueError:
+        return None, None
+    if not isinstance(payload, dict):
+        return None, None
+    response = payload.get("response") if isinstance(payload.get("response"), dict) else None
+    usage = (response.get("usage") if response else None) or payload.get("usage")
+    if not isinstance(usage, dict):
+        return None, None
+    inp = usage.get("input_tokens") if isinstance(usage.get("input_tokens"), int) else usage.get("prompt_tokens")
+    out = (
+        usage.get("output_tokens")
+        if isinstance(usage.get("output_tokens"), int)
+        else usage.get("completion_tokens")
+    )
+    return (inp if isinstance(inp, int) else None), (out if isinstance(out, int) else None)
+
+
 def parse_grok_cli_usage_from_tail(tail: bytes) -> tuple[int | None, int | None]:
     text = tail.decode("utf-8", "replace").strip()
     if not text:
         return None, None
-    candidates = [text] if text.startswith("{") else [line[5:] for line in text.splitlines() if line.startswith("data:")]
+    if text.startswith("{"):
+        return _extract_usage_from_json_text(text)
     input_tokens: int | None = None
     output_tokens: int | None = None
-    for item in candidates:
-        try:
-            payload = json.loads(item)
-        except ValueError:
+    for line in text.splitlines():
+        if not line.startswith("data:"):
             continue
-        if not isinstance(payload, dict):
-            continue
-        response = payload.get("response") if isinstance(payload.get("response"), dict) else None
-        usage = (response.get("usage") if response else None) or payload.get("usage")
-        if not isinstance(usage, dict):
-            continue
-        inp = usage.get("input_tokens") if isinstance(usage.get("input_tokens"), int) else usage.get("prompt_tokens")
-        out = (
-            usage.get("output_tokens")
-            if isinstance(usage.get("output_tokens"), int)
-            else usage.get("completion_tokens")
-        )
-        if isinstance(inp, int):
+        inp, out = _extract_usage_from_json_text(line[5:].strip())
+        if inp is not None:
             input_tokens = inp
-        if isinstance(out, int):
+        if out is not None:
             output_tokens = out
     return input_tokens, output_tokens
+
+
+class GrokCliUsageTracker:
+    _MAX_LINE_BYTES = 4 * 1024 * 1024
+
+    def __init__(self) -> None:
+        self._buf = bytearray()
+        self.input_tokens: int | None = None
+        self.output_tokens: int | None = None
+
+    def feed(self, chunk: bytes) -> None:
+        if not chunk:
+            return
+        self._buf.extend(chunk)
+        while True:
+            nl = self._buf.find(b"\n")
+            if nl < 0:
+                if len(self._buf) > self._MAX_LINE_BYTES:
+                    del self._buf[: len(self._buf) - self._MAX_LINE_BYTES]
+                break
+            line = bytes(self._buf[:nl])
+            del self._buf[: nl + 1]
+            self._consume_line(line)
+
+    def finalize(self) -> tuple[int | None, int | None]:
+        if self._buf:
+            self._consume_line(bytes(self._buf))
+            self._buf.clear()
+        return self.input_tokens, self.output_tokens
+
+    def _consume_line(self, raw_line: bytes) -> None:
+        if b"usage" not in raw_line:
+            return
+        text = raw_line.decode("utf-8", "replace").strip()
+        if text.startswith("data:"):
+            text = text[5:].strip()
+        if not text.startswith("{"):
+            return
+        inp, out = _extract_usage_from_json_text(text)
+        if inp is not None:
+            self.input_tokens = inp
+        if out is not None:
+            self.output_tokens = out
 
 
 def upstream_url_for_grok_cli_account(account: Account, path: str, *, cursor_passthrough: bool) -> str:
@@ -209,7 +260,8 @@ def upstream_url_for_grok_cli_account(account: Account, path: str, *, cursor_pas
 
 async def safe_read_error_text(response: aiohttp.ClientResponse) -> str:
     try:
-        return await response.text()
+        raw = await response.read()
+        return raw.decode("utf-8", "replace")
     except (aiohttp.ClientError, TimeoutError, OSError):
         return ""
 
@@ -218,19 +270,22 @@ async def settle_grok_cli_reservation(
     reservation: ApiKeyUsageReservationData | None,
     *,
     model: str,
-    tail: bytes,
+    input_tokens: int | None,
+    output_tokens: int | None,
     succeeded: bool,
+    fallback_input_tokens: int = 0,
 ) -> None:
     if reservation is None:
         return
     try:
-        if not succeeded:
-            await release_reservation(reservation)
-            return
-        input_tokens, output_tokens = parse_grok_cli_usage_from_tail(tail)
-        if not input_tokens and not output_tokens:
-            await release_reservation(reservation)
-            return
+        has_observed = bool(input_tokens or output_tokens)
+        if not has_observed:
+            if succeeded and fallback_input_tokens > 0 and reservation.items:
+                input_tokens = fallback_input_tokens
+                output_tokens = 0
+            else:
+                await release_reservation(reservation)
+                return
         async with get_background_session() as session:
             service = ApiKeysService(ApiKeysRepository(session))
             await service.finalize_usage_reservation(
@@ -257,9 +312,12 @@ async def log_grok_cli_request(
     error_code: str | None,
     tail: bytes,
     api_key_id: str | None = None,
+    input_tokens: int | None = None,
+    output_tokens: int | None = None,
 ) -> None:
     try:
-        input_tokens, output_tokens = parse_grok_cli_usage_from_tail(tail)
+        if input_tokens is None and output_tokens is None:
+            input_tokens, output_tokens = parse_grok_cli_usage_from_tail(tail)
         async with get_background_session() as session:
             await RequestLogsRepository(session).add_log(
                 account_id=account.id,

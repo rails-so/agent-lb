@@ -70,7 +70,10 @@ def _parse_expires_at(raw: Any) -> datetime | None:
     if raw is None:
         return None
     if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-        numeric = float(raw)
+        try:
+            numeric = float(raw)
+        except (OverflowError, ValueError) as exc:
+            raise _SafeImportError("Invalid expiresAt timestamp") from exc
         if not math.isfinite(numeric):
             raise _SafeImportError("Invalid expiresAt timestamp")
         ts = numeric / 1000.0 if numeric > 1e12 else numeric
@@ -164,6 +167,12 @@ def _validate_entries(payload: GrokCliSeatImportRequest) -> list[dict[str, Any]]
 
     validated: list[dict[str, Any]] = []
     for entry in raw_entries:
+        token = str(entry.get("access_token") or "")
+        if not token or not token.isascii():
+            raise _SafeImportError("Grok CLI access token must be non-empty ASCII")
+        refresh_token = entry.get("refresh_token")
+        if refresh_token is not None and not str(refresh_token).isascii():
+            raise _SafeImportError("Grok CLI refresh token must be ASCII")
         seat_kind = str(entry["seat_kind"]).strip().lower()
         if seat_kind not in GROK_CLI_VALID_SEAT_KINDS:
             raise _SafeImportError("Unsupported Grok CLI seatKind")
@@ -189,12 +198,13 @@ def _find_matching_grok_cli_account(
     namespaced_account_id: str,
     explicit_account_id: bool,
 ) -> Account | None:
+    token_bytes = token.encode("utf-8")
     for existing in existing_accounts:
         try:
             existing_token = encryptor.decrypt(existing.access_token_encrypted)
         except Exception:
             continue
-        if hmac.compare_digest(existing_token, token):
+        if hmac.compare_digest(existing_token.encode("utf-8"), token_bytes):
             return existing
     if explicit_account_id:
         for existing in existing_accounts:
@@ -242,26 +252,48 @@ async def import_grok_cli_seats(
             email = matched.email
         else:
             account_id = f"grok_cli:{seat_kind}:{generate_unique_account_id(raw_account_id, email)}"
-        account = Account(
-            id=account_id,
-            provider=GROK_CLI_PROVIDER_NAME,
-            chatgpt_account_id=raw_account_id,
-            email=email,
-            workspace_id=None,
-            workspace_label=api_origin,
-            seat_type=seat_kind,
-            plan_type=GROK_CLI_DEFAULT_PLAN,
-            access_token_encrypted=encryptor.encrypt(token),
-            refresh_token_encrypted=encryptor.encrypt(refresh),
-            id_token_encrypted=None,
-            last_refresh=utcnow(),
-            access_expires_at=entry["parsed_expires_at"],
-            status=AccountStatus.ACTIVE,
-            deactivation_reason=None,
-        )
         if matched is not None:
-            saved = await repo.upsert_account(account, merge_by_email=False)
+            await repo.update_tokens(
+                matched.id,
+                access_token_encrypted=encryptor.encrypt(token),
+                refresh_token_encrypted=encryptor.encrypt(refresh),
+                id_token_encrypted=None,
+                last_refresh=utcnow(),
+                plan_type=GROK_CLI_DEFAULT_PLAN,
+                email=matched.email,
+                chatgpt_account_id=matched.chatgpt_account_id,
+                workspace_label=api_origin if api_origin is not None else matched.workspace_label,
+                seat_type=seat_kind,
+                access_expires_at=entry["parsed_expires_at"],
+            )
+            if matched.status != AccountStatus.PAUSED:
+                await repo.update_status(
+                    matched.id,
+                    AccountStatus.ACTIVE,
+                    deactivation_reason=None,
+                    reset_at=None,
+                )
+            reloaded = await repo.reload_by_id(matched.id)
+            assert reloaded is not None
+            saved = reloaded
         else:
+            account = Account(
+                id=account_id,
+                provider=GROK_CLI_PROVIDER_NAME,
+                chatgpt_account_id=raw_account_id,
+                email=email,
+                workspace_id=None,
+                workspace_label=api_origin,
+                seat_type=seat_kind,
+                plan_type=GROK_CLI_DEFAULT_PLAN,
+                access_token_encrypted=encryptor.encrypt(token),
+                refresh_token_encrypted=encryptor.encrypt(refresh),
+                id_token_encrypted=None,
+                last_refresh=utcnow(),
+                access_expires_at=entry["parsed_expires_at"],
+                status=AccountStatus.ACTIVE,
+                deactivation_reason=None,
+            )
             saved = await repo.upsert_account_slot(account, preserve_unknown_workspace_duplicates=True)
             existing_accounts.append(saved)
         alias = entry.get("alias") or f"Grok CLI ({seat_kind})"

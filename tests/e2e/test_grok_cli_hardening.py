@@ -30,6 +30,8 @@ class _HardeningState:
     def reset(self) -> None:
         self.requests: list[tuple[str, str, dict[str, str]]] = []
         self.token_status: dict[str, int] = {}
+        self.token_raw_error: dict[str, tuple[int, bytes]] = {}
+        self.large_json_tokens: set[str] = set()
         self.redirect_tokens: set[str] = set()
 
 
@@ -39,6 +41,16 @@ _STATE = _HardeningState()
 class _HardeningHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         return
+
+    def do_GET(self) -> None:
+        headers = {k.lower(): v for k, v in self.headers.items()}
+        _STATE.requests.append(("GET", self.path, headers))
+        raw = json.dumps({"object": "list", "data": [{"id": "grok-4.7"}]}).encode("utf-8")
+        self.send_response(200)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
 
     def do_POST(self) -> None:
         length = int(self.headers.get("content-length", "0"))
@@ -55,6 +67,15 @@ class _HardeningHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        if token in _STATE.token_raw_error:
+            status_code, raw_bytes = _STATE.token_raw_error[token]
+            self.send_response(status_code)
+            self.send_header("content-type", "application/octet-stream")
+            self.send_header("content-length", str(len(raw_bytes)))
+            self.end_headers()
+            self.wfile.write(raw_bytes)
+            return
+
         forced = _STATE.token_status.get(token)
         if forced is not None:
             raw = json.dumps({"error": {"message": f"forced_{forced}"}}).encode("utf-8")
@@ -65,14 +86,15 @@ class _HardeningHandler(BaseHTTPRequestHandler):
             self.wfile.write(raw)
             return
 
-        raw = json.dumps(
-            {
-                "id": f"resp-{token}",
-                "model": "grok-4.7",
-                "served_by_token": token,
-                "usage": {"input_tokens": 10, "output_tokens": 5},
-            }
-        ).encode("utf-8")
+        payload: dict[str, object] = {
+            "id": f"resp-{token}",
+            "model": "grok-4.7",
+            "served_by_token": token,
+            "usage": {"input_tokens": 10, "output_tokens": 5},
+        }
+        if token in _STATE.large_json_tokens:
+            payload["padding"] = "x" * 210_000
+        raw = json.dumps(payload).encode("utf-8")
         self.send_response(200)
         self.send_header("content-type", "application/json")
         self.send_header("set-cookie", "session=upstream-secret-cookie; HttpOnly")
@@ -318,3 +340,116 @@ async def test_grok_cli_import_no_secret_echo_and_no_cross_provider_overwrite(as
         assert ANTHROPIC_PROVIDER_NAME in by_provider
         assert GROK_CLI_PROVIDER_NAME in by_provider
         assert encryptor.decrypt(by_provider[ANTHROPIC_PROVIDER_NAME].access_token_encrypted) == "CLAUDE-ORIG-TOKEN"
+
+
+async def test_grok_cli_rotation_probe_cursor_bypass_and_edge_cases(async_client, hardening_upstream):
+    first = await async_client.post(
+        "/api/accounts/import/grok-cli",
+        json={"accessToken": "ROTATE-A", "accountId": "u1", "seatKind": "xai"},
+    )
+    assert first.status_code == 200, first.text
+    first_id = first.json()["imported"][0]["accountId"]
+
+    second = await async_client.post(
+        "/api/accounts/import/grok-cli",
+        json={"accessToken": "ROTATE-B", "accountId": "u1", "seatKind": "xai"},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["imported"][0]["accountId"] == first_id
+    encryptor = TokenEncryptor()
+    async with get_background_session() as session:
+        rows = (await session.execute(select(Account).where(Account.provider == GROK_CLI_PROVIDER_NAME))).scalars().all()
+        assert len(rows) == 1
+        assert encryptor.decrypt(rows[0].access_token_encrypted) == "ROTATE-B"
+
+    probe = await async_client.post(f"/api/accounts/{first_id}/probe")
+    assert probe.status_code == 200, probe.text
+    assert any(method == "GET" and path == "/v1/models" for method, path, _ in _STATE.requests)
+
+    bad_exp = await async_client.post(
+        "/api/accounts/import/grok-cli",
+        json={"accessToken": "TOK-BIG-EXP", "expiresAt": int("9" * 400)},
+    )
+    assert bad_exp.status_code == 400
+
+    bad_non_ascii = await async_client.post(
+        "/api/accounts/import/grok-cli",
+        json={"accessToken": "tok-non-ascii-\u00e9"},
+    )
+    assert bad_non_ascii.status_code == 400
+
+    await async_client.post(
+        "/api/accounts/import/grok-cli",
+        json={"accessToken": "HEALTHY-FAILOVER", "seatKind": "xai"},
+    )
+    _STATE.token_raw_error["ROTATE-B"] = (500, b"\xff\xfe\x80\x81")
+    failover = await async_client.post(
+        "/grok-cli/v1/responses",
+        json={"model": "grok-4.7", "input": "binary 500 failover"},
+    )
+    assert failover.status_code == 200, failover.text
+    assert failover.json()["served_by_token"] == "HEALTHY-FAILOVER"
+
+    await async_client.post(
+        "/api/accounts/import/grok-cli",
+        json={"accessToken": "CURSOR-GATE-1", "seatKind": "cursor"},
+    )
+    await async_client.put("/api/settings", json={"apiKeyAuthEnabled": True})
+    key_allowed = (
+        await async_client.post("/api/api-keys/", json={"name": "grok47-only", "allowedModels": ["grok-4.7"]})
+    ).json()["key"]
+    key_enforced = (
+        await async_client.post("/api/api-keys/", json={"name": "grok47-enforced", "enforcedModel": "grok-4.7"})
+    ).json()["key"]
+
+    r_nested = await async_client.post(
+        "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat?key=dropme",
+        headers={"Authorization": f"Bearer {key_allowed}"},
+        json={"modelDetails": {"modelName": "claude-opus-5"}},
+    )
+    assert r_nested.status_code == 403
+
+    r_binary = await async_client.post(
+        "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat",
+        headers={"Authorization": f"Bearer {key_allowed}", "content-type": "application/connect+proto"},
+        content=b"\x00\x00\x00\x00\x05hello",
+    )
+    assert r_binary.status_code == 403
+
+    r_enforced = await async_client.post(
+        "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat",
+        headers={"Authorization": f"Bearer {key_enforced}"},
+        json={"model": "grok-5"},
+    )
+    assert r_enforced.status_code == 403
+
+    r_ok_cursor = await async_client.post(
+        "/grok-cli/cursor/aiserver.v1.ChatService/StreamUnifiedChat?key=should-be-stripped",
+        headers={"Authorization": f"Bearer {key_allowed}"},
+        json={"modelDetails": {"modelName": "grok-4.7"}},
+    )
+    assert r_ok_cursor.status_code == 200, r_ok_cursor.text
+    assert _STATE.requests[-1][1] == "/aiserver.v1.ChatService/StreamUnifiedChat"
+
+    _STATE.large_json_tokens.add("HEALTHY-FAILOVER")
+    capped_key = (
+        await async_client.post(
+            "/api/api-keys/",
+            json={
+                "name": "large-json-cap",
+                "limits": [{"limitType": "total_tokens", "limitWindow": "daily", "maxValue": 10}],
+            },
+        )
+    ).json()["key"]
+    r_big_1 = await async_client.post(
+        "/grok-cli/v1/responses",
+        headers={"Authorization": f"Bearer {capped_key}"},
+        json={"model": "grok-4.7", "input": "big response"},
+    )
+    assert r_big_1.status_code == 200
+    r_big_2 = await async_client.post(
+        "/grok-cli/v1/responses",
+        headers={"Authorization": f"Bearer {capped_key}"},
+        json={"model": "grok-4.7", "input": "must be capped"},
+    )
+    assert r_big_2.status_code == 429

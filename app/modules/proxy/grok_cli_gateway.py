@@ -33,6 +33,7 @@ from app.modules.proxy.grok_cli_support import (
     filter_grok_cli_response_headers,
     grok_cli_repo_factory,
     log_grok_cli_request,
+    parse_grok_cli_usage_from_tail,
     parse_retry_after_seconds,
     safe_read_error_text,
     scoped_grok_cli_account_ids,
@@ -77,6 +78,7 @@ class GrokCliOpenedAttempt:
     circuit_probe: bool
     api_key: ApiKeyData | None
     reservation: ApiKeyUsageReservationData | None = None
+    request_body_bytes: int = 0
     finished: bool = False
 
 
@@ -318,6 +320,7 @@ class GrokCliGateway:
                     circuit_probe=circuit_probe,
                     api_key=api_key,
                     reservation=reservation,
+                    request_body_bytes=len(raw_body),
                 )
             finally:
                 if not handed_off:
@@ -336,10 +339,15 @@ class GrokCliGateway:
         tail: bytes,
         failed: bool = False,
         cancelled: bool = False,
+        observed_usage: tuple[int | None, int | None] | None = None,
     ) -> None:
         if attempt.finished:
             return
         attempt.finished = True
+        if observed_usage is not None and (observed_usage[0] is not None or observed_usage[1] is not None):
+            input_tokens, output_tokens = observed_usage
+        else:
+            input_tokens, output_tokens = parse_grok_cli_usage_from_tail(tail)
         trimmed_tail = tail[-_TAIL_BYTES:]
         reservation = attempt.reservation
         attempt.reservation = None
@@ -349,7 +357,8 @@ class GrokCliGateway:
                 if attempt.http_lease is not None:
                     await attempt.http_lease.close()
                     attempt.http_lease = None
-            if not failed and not cancelled and attempt.status_code < 400:
+            succeeded = not failed and not cancelled and attempt.status_code < 400
+            if succeeded:
                 await self._load_balancer.record_success(attempt.account)
                 if attempt.circuit_breaker is not None:
                     await attempt.circuit_breaker.record_success()
@@ -362,8 +371,10 @@ class GrokCliGateway:
             await settle_grok_cli_reservation(
                 reservation,
                 model=attempt.model,
-                tail=trimmed_tail,
-                succeeded=not failed and not cancelled and attempt.status_code < 400,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
+                succeeded=succeeded,
+                fallback_input_tokens=max(1, attempt.request_body_bytes // 4),
             )
             log_status = "cancelled" if cancelled else ("error" if (failed or attempt.status_code >= 400) else "success")
             error_code = (
@@ -382,6 +393,8 @@ class GrokCliGateway:
                 error_code=error_code,
                 tail=trimmed_tail,
                 api_key_id=attempt.api_key.id if attempt.api_key is not None else None,
+                input_tokens=input_tokens,
+                output_tokens=output_tokens,
             )
         finally:
             with CancelScope(shield=True):
